@@ -29,15 +29,15 @@ WAIT_S = 20			# limit for a panel to load, seconds
 user32 = ctypes.windll.user32
 
 
-def find(win, ctype, match):
-    """First control of this type where match(name, class) is true."""
+def find(win, ctype, match, text=None):
+    """First control of this type where match(name, class) is true, and holding `text` if given."""
     uia = auto.uiautomation._AutomationClient.instance().IUIAutomation
     try:
         found = win.Element.FindAll(4, uia.CreatePropertyCondition(30003, ctype))
         for i in range(found.Length):
             try:
                 c = auto.Control.CreateControlFromElement(found.GetElement(i))
-                if match(c.Name, c.ClassName):
+                if match(c.Name, c.ClassName) and (text is None or text_of(c) == text):
                     return c
             except comtypes.COMError:
                 pass  # vanished while the page was loading
@@ -67,7 +67,7 @@ def press(c):
 
 def vscode_window(project):
     """Front-most match. EnumWindows also lists other virtual desktops; UI Automation's own list doesn't."""
-    end = f"{project} - Visual Studio Code" if project else "Visual Studio Code"
+    end = f" - {project} - Visual Studio Code" if project else "Visual Studio Code"
     hits = []
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -76,7 +76,7 @@ def vscode_window(project):
         user32.GetClassNameW(hwnd, buf, 512)
         if buf.value == "Chrome_WidgetWin_1" and user32.IsWindowVisible(hwnd):
             user32.GetWindowTextW(hwnd, buf, 512)
-            if buf.value.endswith(end):
+            if f" - {buf.value}".endswith(end):
                 hits.append(hwnd)
         return True
     user32.EnumWindows(check, 0)
@@ -118,7 +118,8 @@ def ask_claude(win, text, user_data_dir):
     link = "vscode://anthropic.claude-code/open?prompt=" + urllib.parse.quote(text, safe="")
     subprocess.Popen([str(CODE), *extra, "--open-url", "--", link],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return lambda: find(win, EDIT, lambda n, c: n == "Message input")
+    # Every open Claude tab has a box with this name, so look for the one holding the question
+    return lambda: find(win, EDIT, lambda n, c: n == "Message input", text)
 
 
 def ask_codex(win, text):
