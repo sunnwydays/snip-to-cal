@@ -6,6 +6,7 @@ token.json
 captures/
 log.jsonl
 bar.jsonl
+nicknames.json
 error.log
 run.out
 *.lnk

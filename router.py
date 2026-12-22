@@ -1,4 +1,4 @@
-"""Decides what a request means: exact app names directly, everything else through Haiku."""
+"""Decides what a request means: app names, nicknames and web searches directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -13,6 +13,16 @@ from snip_to_cal import MODEL, TZ
 ROOT = Path(__file__).resolve().parent
 LOG = ROOT / "bar.jsonl"    # every request and where it went
 _client = None
+
+
+def _load_history():
+    try:
+        return [json.loads(line) for line in LOG.read_text(encoding="utf-8").splitlines()[-500:]]
+    except (OSError, ValueError):
+        return []
+
+
+history = _load_history()   # recent requests, newest last
 
 
 def _tool(name, description, /, **props):
@@ -46,8 +56,10 @@ TOOLS = [
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
           days={"type": "integer", "description": "1 to 7"}),
-    _tool("cant_do", "Anything the other tools don't do: calendar events, email, web questions, controlling apps.",
-          needs={"type": "string", "enum": ["calendar", "email", "web", "other"]}),
+    _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
+          query={**STR, "description": "A good search query"}),
+    _tool("cant_do", "Anything the other tools don't do: calendar events, email, controlling apps.",
+          needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
 SYSTEM = """You route one spoken or typed request to a tool. Always call a tool; never answer in text.
@@ -61,10 +73,12 @@ Examples:
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my resume" -> find_files (a file, not an app)
 - "I called the dentist" -> complete_note search "dentist"
+- "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "put dentist on my calendar Tuesday at 3" -> cant_do calendar"""
 
 
 def log(row):
+    history.append(row)
     with LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -121,20 +135,41 @@ def _safely(row, fn):
         return Result("That didn't work", [str(e)[:300]], ok=False, seconds=12)
 
 
-def handle(text):
-    """Do the request and return a Result. Never raises."""
+def _direct(text):
+    """(calls, guessed phrase) when Haiku isn't needed, else (None, None)."""
+    phrase = actions.app_phrase(text)
+    learned = actions.nickname(phrase)
+    if learned:
+        return [("open_app", {"name": learned})], phrase
+    app = actions.exact_app(text)
+    if app:
+        return [("open_app", {"name": app})], None
+    query = actions.web_query(text)
+    if query:
+        return [("search_web", {"query": query})], None
+    return None, None
+
+
+def handle(text, call=None):
+    """Do the request and return a Result. Never raises. With call, run that tool instead of working it out."""
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
 
     def go():
-        app = actions.exact_app(text)
-        if app:
-            row["calls"] = [["open_app", {"name": app}]]
-            row["haiku"] = False
-            return actions.open_app(app)
-        calls = ask_haiku(text)
-        row.update(calls=calls, haiku_s=round(time.time() - t0, 1))
+        calls, guess = ([call], None) if call else _direct(text)
+        by_haiku = not calls
+        if by_haiku:
+            calls = ask_haiku(text)
+            row["haiku_s"] = round(time.time() - t0, 1)
+        row.update(calls=calls, haiku=by_haiku)
         # one failing part must not hide what the others already did
-        return merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
+        result = merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
+        if by_haiku and result.ok and len(calls) == 1 and calls[0][0] == "open_app":
+            guess = actions.app_phrase(text)
+            if actions.learn(guess, calls[0][1]["name"]):
+                result.lines.append(f"“{guess}” will open this from now on")
+        if result.ok and guess:
+            result.guess, result.seconds = guess, 6
+        return result
     result = _safely(row, go)
     row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
     log(row)

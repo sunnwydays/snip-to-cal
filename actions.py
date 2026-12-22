@@ -1,20 +1,25 @@
-"""What the bar can do: open apps, find files (Everything), and read/write Dash.
+"""What the bar can do: open apps, find files (Everything), search the web, and read/write Dash.
 
 Each action returns a Result, which bar.py shows as a card (or as a pick list for files).
 """
 import datetime as dt
 import glob
+import json
 import os
 import re
 import shutil
 import subprocess
 import threading
 import time
+import webbrowser
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote_plus
 
 HOME = Path.home()
+NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
+SEARCH_URL = "https://www.google.com/search?q="
 DASH_URL = "https://dash-notes.vercel.app"
 DASH_TIMEOUT_S = 10
 MAX_FILES = 5               # rows in the pick list
@@ -31,10 +36,12 @@ class Result:
     buttons: list = field(default_factory=list)   # (label, function returning a Result)
     seconds: int = 5                              # how long the card stays
     took_focus: bool = False                      # an app opened, so leave focus there
+    guess: str = None                             # what the user called the app, when its name was guessed
 
 # ---------------------------------------------------------------- apps
 
 _apps = {"at": 0.0, "list": []}
+_apps_lock = threading.Lock()
 
 
 def _load_apps():
@@ -45,14 +52,16 @@ def _load_apps():
     _apps["list"] = [(i.Name, i.Path) for i in folder.Items()]
 
 
-def apps():
+def apps(wait=True):
     """[(name, id)] of everything in the Start menu. Slow (~3 s), so an old list is refreshed in the background."""
-    if time.time() - _apps["at"] > 3600:
+    if not _apps["list"] and wait:
+        with _apps_lock:
+            if not _apps["list"]:
+                _load_apps()
+                _apps["at"] = time.time()
+    elif _apps["list"] and time.time() - _apps["at"] > 3600:
         _apps["at"] = time.time()
-        if _apps["list"]:
-            threading.Thread(target=_load_apps, daemon=True).start()
-        else:
-            _load_apps()
+        threading.Thread(target=_load_apps, daemon=True).start()
     return _apps["list"]
 
 
@@ -61,13 +70,38 @@ def _app_id(name):
     return next((i for n, i in apps() if n.casefold() == name), None)
 
 
+def app_phrase(text):
+    """What the user called the app: "Open up Chrome." -> "chrome"."""
+    words = re.sub(r"[.!?\s]+$", "", text.strip())
+    return re.sub(r"^(open|launch|start)( up)?\s+", "", words, flags=re.I).casefold()
+
+
 def exact_app(text):
     """The app's name if the request is just that, e.g. "Open Notepad." (no Haiku needed)."""
-    words = re.sub(r"[.!?\s]+$", "", text.strip())
-    for name in (words, re.sub(r"^(open|launch|start)( up)?\s+", "", words, flags=re.I)):
-        if name and _app_id(name):
-            return name
-    return None
+    phrase = app_phrase(text)
+    return next((n for n, _ in apps() if n.casefold() == phrase), None)
+
+
+def _nicknames():
+    try:
+        return json.loads(NICKNAMES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def nickname(phrase):
+    """The app learned for this phrase, or None."""
+    return _nicknames().get(phrase)
+
+
+def learn(phrase, app, replace=False):
+    """Remember what a phrase opens. app=None means the guess was wrong: don't learn this phrase by itself again."""
+    names = _nicknames()
+    if not phrase or len(phrase.split()) > 4 or (phrase in names and not replace):
+        return False
+    names[phrase] = app
+    NICKNAMES.write_text(json.dumps(names, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
 
 
 def open_app(name):
@@ -77,13 +111,31 @@ def open_app(name):
     os.startfile("shell:AppsFolder\\" + app)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
+# ---------------------------------------------------------------- web
+
+def web_query(text):
+    """The query if the request plainly asks for a web search, e.g. "google best ramen"."""
+    text = re.sub(r"[.!\s]+$", "", text.strip())
+    m = re.match(r"(?:google|look up|search (?:the )?(?:web|internet|online|google)(?: for)?)\s+(.+)", text, re.I)
+    if m:
+        return m[1]
+    m = re.match(r"search(?: for)?\s+(.+)", text, re.I)
+    if m and not re.search(r"\b(my|notes?|files?|folders?|pdfs?|dash|downloads|documents)\b", m[1], re.I):
+        return m[1]
+    return None
+
+
+def search_web(query):
+    webbrowser.open(SEARCH_URL + quote_plus(query))
+    return Result("Searching the web", [query], seconds=2, took_focus=True)
+
 # ---------------------------------------------------------------- files
 
 SKIP_DIRS = {"appdata", "node_modules", "site-packages", "__pycache__", "windows", "programdata",
              "program files", "program files (x86)", "$recycle.bin", "$windows.~bt"}
 
 
-def _es():
+def es_path():
     found = shutil.which("es") or next(iter(glob.glob(os.path.expandvars(
         r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\voidtools.Everything.Cli*\es.exe"))), None)
     if not found:
@@ -91,11 +143,11 @@ def _es():
     return found
 
 
-def _junk(path):
+def is_junk(path):
     return any(p.lower() in SKIP_DIRS or p.startswith(".") for p in Path(path).parts[1:])
 
 
-def _has(word, text):
+def has_word(word, text):
     """Word starts in text at a boundary: "lab" is in "Lab2" and "MyLab", not in "syllabus"."""
     w = re.escape(word)
     return bool(re.search(rf"(?<![a-z]){w}", text, re.I) or
@@ -103,10 +155,10 @@ def _has(word, text):
 
 
 @lru_cache(maxsize=5000)
-def _in_repo(folder):
+def in_repo(folder):
     """True inside a git repo, where files are more often copies and test data than the original."""
     parent = os.path.dirname(folder)
-    return os.path.exists(os.path.join(folder, ".git")) or (parent != folder and _in_repo(parent))
+    return os.path.exists(os.path.join(folder, ".git")) or (parent != folder and in_repo(parent))
 
 
 def find_files(any_of, also, extensions, folders_only):
@@ -118,19 +170,19 @@ def find_files(any_of, also, extensions, folders_only):
     exts = {e.lower().lstrip(".") for e in extensions}
     # Everything needs quotes around phrases, and es.exe wants them unescaped: pass a raw command line.
     query = "|".join(f'"{w}"' if " " in w else w for w in any_of)
-    out = subprocess.run(f'"{_es()}" -n 3000 -sort dm-descending -cp 65001 {query}', capture_output=True,
+    out = subprocess.run(f'"{es_path()}" -n 3000 -sort dm-descending -cp 65001 {query}', capture_output=True,
                          timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     if out.returncode:
         raise RuntimeError("Everything search failed: " + out.stderr.decode("utf-8", "replace").strip()[:200])
 
     hits, budget = {}, WALK_LIMIT
     for path in out.stdout.decode("utf-8", "replace").splitlines():
-        if _junk(path) or not any(_has(w, os.path.basename(path)) for w in any_of):
+        if is_junk(path) or not any(has_word(w, os.path.basename(path)) for w in any_of):
             continue
         hits.setdefault(path, os.path.isdir(path))
     for folder in [p for p, is_dir in hits.items() if is_dir]:
         for root, dirs, names in os.walk(folder):
-            dirs[:] = [d for d in dirs if not _junk("x:\\" + d)]
+            dirs[:] = [d for d in dirs if not is_junk("x:\\" + d)]
             hits.update({os.path.join(root, d): True for d in dirs})
             hits.update({os.path.join(root, n): False for n in names})
             budget -= len(names) + 1
@@ -146,17 +198,17 @@ def find_files(any_of, also, extensions, folders_only):
             continue
         if exts and is_dir and not folders_only:
             continue
-        named = any(_has(w, name) for w in any_of)
+        named = any(has_word(w, name) for w in any_of)
         if folders_only and not named:
             continue
         try:
             age = (time.time() - os.path.getmtime(path)) / 86400
         except OSError:
             continue  # deleted since it was indexed
-        score = sum(3 if _has(w, name) else 1 if _has(w, path) else 0 for w in also)
+        score = sum(3 if has_word(w, name) else 1 if has_word(w, path) else 0 for w in also)
         score += 2 * named + 1 / (1 + age / 90)
         score += 2 * (os.path.splitext(name)[0].lower() in {w.lower() for w in any_of})
-        score -= 2 * _in_repo(os.path.dirname(path))
+        score -= 2 * in_repo(os.path.dirname(path))
         scored.append((score, path))
     best = {}
     for score, path in sorted(scored, key=lambda s: (-s[0], len(s[1]))):
