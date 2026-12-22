@@ -148,9 +148,11 @@ class Spinner(tk.Canvas):
 
 
 class Card:
-    """Result card in the corner. With a parent it lives in that app (bar.py) and never takes focus."""
+    """Result card, in the corner or at spot = (center x, top). With a parent it lives in that app (bar.py)
+    and never takes focus."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, spot=None):
+        self.spot = spot
         make_dpi_aware()
         if not parent:
             load_fonts()
@@ -211,6 +213,8 @@ class Card:
         w, h = max(self.root.winfo_reqwidth(), int(240 * self.scale)), self.root.winfo_reqheight()
         x = self.root.winfo_screenwidth() - w - int(MARGIN * self.scale)
         y = self.root.winfo_screenheight() - h - int((48 + MARGIN) * self.scale)  # 48 = taskbar
+        if self.spot:
+            x, y = self.spot[0] - w // 2, self.spot[1]
         self.place = (w, h, x, y)
         draw_edge(self.root, w, h)
         if self.shown:
@@ -230,7 +234,7 @@ class Card:
         if not self.root.winfo_exists():
             return
         w, h, x, y = self.place  # read each step: the content can change meanwhile
-        left = (1 - step / steps) ** 3
+        left = 0 if self.spot else (1 - step / steps) ** 3  # in the middle it just appears
         self.root.geometry(f"{w}x{h}+{x}+{y + int(24 * self.scale * left)}")
         if step == 0:
             self.root.deiconify()

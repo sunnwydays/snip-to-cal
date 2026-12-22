@@ -9,6 +9,7 @@ import math
 import os
 import re
 import threading
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 import wave
@@ -31,6 +32,7 @@ MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
 ROW, TALL_ROW = 40, 52      # one and two line rows
+INSTANT_S = 1               # answers this quick show where the bar was, slower ones in the corner
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 GLYPHS = {suggest.APP: "\uecaa", suggest.ASK: "\ue945", suggest.WEB: "\ue774", suggest.FILE: "\ue8a5",
           suggest.FOLDER: "\ue8b7", suggest.RECENT: "\ue81c", suggest.SCHEDULE: "\ue787", suggest.LIST: "\ue7bf"}
@@ -280,15 +282,22 @@ class Bar:
             self.show_rows([], -1)
         else:
             self.close()
-            self.show_card(actions.Result(text, seconds=30), pending=True)
-        request = self.request
+            self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
+            waiting = self.card
+            self.root.after(INSTANT_S * 1000, lambda: self.card is waiting and self.show_card(
+                actions.Result(text, seconds=30), pending=True))
+        request, start = self.request, time.time()
 
         def work():
             result = self.handle(text, call)
-            self.root.after(0, lambda: self.done(result, request, stay))
+            self.root.after(0, lambda: self.done(result, request, stay, time.time() - start))
         threading.Thread(target=work, daemon=True).start()
 
-    def done(self, result, request, stay):
+    def spot(self):
+        """Where the bar is, for a card that takes its place."""
+        return self.x + self.width // 2, self.y
+
+    def done(self, result, request, stay, took):
         in_bar = stay and request == self.request
         if in_bar and result.files:
             self.waiting = False
@@ -300,7 +309,7 @@ class Bar:
         elif stay and result.files:
             return  # cancelled a search: nothing to report
         tone(result.ok)
-        self.show_card(result)
+        self.show_card(result, spot=self.spot() if took <= INSTANT_S else None)
 
     def open_path(self, path):
         try:
@@ -316,17 +325,17 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False):
+    def show_card(self, result, pending=False, spot=None):
         if self.card:
             self.card.close()
-        self.card = card = Card(self.root)
+        self.card = card = Card(self.root, spot)
 
         def press(fn):
             card.close()
 
             def work():
                 res = router._safely({}, fn)
-                self.root.after(0, lambda: (tone(res.ok), self.show_card(res)))
+                self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=spot)))
             threading.Thread(target=work, daemon=True).start()
 
         def build():
