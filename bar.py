@@ -71,6 +71,7 @@ class Bar:
         self.waiting = False
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.typed = 0          # goes up per edit, so late file results for older text are dropped
+        self.stale = False      # the text changed but the rows haven't yet
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
         self.quick = suggest.TypedFiles()
         self.card = None
@@ -106,6 +107,8 @@ class Bar:
         self.list.bind("<Button-1>", self.click)
         self.entry.bind("<Return>", self.submit)
         self.entry.bind("<Escape>", lambda e: self.close())
+        self.entry.bind("<Control-BackSpace>", lambda e: self.delete_word(-1))
+        self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
 
@@ -158,14 +161,24 @@ class Bar:
         self.entry.configure(state="normal")
         self.entry.delete(0, "end")
         self.edited()
+        self.refresh()
 
     # ---- suggestions
 
     def edited(self):
-        """The text changed: new rows right away, matching files after a short pause."""
+        """The text changed. Rows wait until all pending keys are in, so fast typing never lags."""
         self.show_hint()
         self.typed += 1
         self.quick.stop()
+        if not self.stale:
+            self.stale = True
+            self.root.after_idle(self.refresh)
+
+    def refresh(self):
+        """Bring the rows up to date with the text; matching files follow after a short pause."""
+        if not self.stale:
+            return
+        self.stale = False
         text = self.request_text()
         if self.fixing:
             self.show_rows(suggest.app_rows(text, limit=6), 0)
@@ -175,6 +188,19 @@ class Bar:
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
             self.show_rows(suggest.start_rows(), -1)
+
+    def delete_word(self, way):
+        """Ctrl+Backspace (-1) and Ctrl+Delete (1), which tkinter doesn't do itself."""
+        entry = self.entry
+        if entry.selection_present():
+            entry.delete("sel.first", "sel.last")
+            return "break"
+        at, text = entry.index("insert"), entry.get()
+        if way < 0:
+            entry.delete(len(re.sub(r"(\w+|[^\w\s]+)?\s*$", "", text[:at])), at)
+        else:
+            entry.delete(at, at + re.match(r"\s*(\w+|[^\w\s]+)?\s*", text[at:]).end())
+        return "break"
 
     def request_text(self):
         return " ".join(self.text.get().split())
@@ -240,6 +266,7 @@ class Bar:
             self.fit()
 
     def move(self, step):
+        self.refresh()
         if self.rows:
             start = self.pick if self.pick >= 0 or step > 0 else 0
             self.pick = (start + step) % len(self.rows)
@@ -258,6 +285,7 @@ class Bar:
     # ---- requests
 
     def submit(self, _event=None):
+        self.refresh()  # Enter goes with what's typed now, not with older rows
         if self.waiting or self.pick < 0:
             return
         row, text = self.rows[self.pick], self.request_text()
@@ -284,7 +312,7 @@ class Bar:
             self.close()
             self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
             waiting = self.card
-            self.root.after(INSTANT_S * 1000, lambda: self.card is waiting and self.show_card(
+            self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
                 actions.Result(text, seconds=30), pending=True))
         request, start = self.request, time.time()
 

@@ -1,0 +1,90 @@
+"""Finds an app's open window, so "Notepad" switches to it instead of opening another."""
+import os
+
+import pythoncom
+import win32api
+import win32con
+import win32gui
+import win32process
+from win32com.client import Dispatch
+from win32com.propsys import propsys, pscon
+
+SHELL_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd"}
+
+
+def _window_app_id(hwnd):
+    """The app id a window gives itself, or ''. Many apps don't set one."""
+    try:
+        store = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
+        return store.GetValue(pscon.PKEY_AppUserModel_ID).GetValue() or ""
+    except pythoncom.com_error:
+        return ""
+
+
+def _process_info(hwnd):
+    """(program path, Store app id) of the process behind a window; '' where unknown."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+    handle = wintypes.HANDLE(kernel.OpenProcess(0x1000, False, pid))  # limited information: works for most apps
+    if not handle:
+        return "", ""
+    try:
+        found = []
+        for ask in (lambda buf, size: kernel.QueryFullProcessImageNameW(handle, 0, buf, size) != 0,
+                    lambda buf, size: kernel.GetApplicationUserModelId(handle, size, buf) == 0):
+            buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            found.append(buf.value if ask(buf, ctypes.byref(size)) else "")
+        return tuple(found)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _is_real(hwnd):
+    import ctypes
+    if not win32gui.IsWindowVisible(hwnd) or not win32gui.GetWindowText(hwnd):
+        return False
+    if win32gui.GetClassName(hwnd) in SHELL_WINDOWS or win32gui.GetWindow(hwnd, win32con.GW_OWNER):
+        return False
+    if win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOOLWINDOW:
+        return False
+    cloaked = ctypes.c_int(0)  # suspended Store apps keep an invisible window
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
+    return not cloaked.value and win32process.GetWindowThreadProcessId(hwnd)[1] != win32api.GetCurrentProcessId()
+
+
+def _program(app_id):
+    """The program a Start menu entry runs, or '' if it passes arguments (then other apps may share the program)."""
+    item = Dispatch("Shell.Application").NameSpace("shell:AppsFolder").ParseName(app_id)
+    if not item or item.ExtendedProperty("System.Link.Arguments"):
+        return ""
+    return item.ExtendedProperty("System.Link.TargetParsingPath") or ""
+
+
+def find_window(app_id):
+    """The app's most recently used window, or None. If you are already in one and it has others, the next one."""
+    pythoncom.CoInitialize()
+    program, windows, found = os.path.normcase(_program(app_id)), [], []
+    win32gui.EnumWindows(lambda h, _: windows.append(h) if _is_real(h) else None, None)  # front to back
+    for hwnd in windows:
+        own_id = _window_app_id(hwnd)
+        path, store_id = _process_info(hwnd)
+        same_program = program.endswith(".exe") and os.path.normcase(path) == program and "_crx_" not in own_id  # web app
+        if same_program or app_id.lower() in (own_id.lower(), store_id.lower()):
+            found.append(hwnd)
+    if len(found) > 1 and found[0] == windows[0]:
+        return found[1]
+    return found[0] if found else None
+
+
+def bring_up(hwnd):
+    """Switch to a window. False if Windows refuses."""
+    if win32gui.IsIconic(hwnd):
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+    try:
+        win32gui.SetForegroundWindow(hwnd)
+        return True
+    except win32gui.error:
+        return False
