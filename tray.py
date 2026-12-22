@@ -1,4 +1,4 @@
-"""Tray app: the Alt+Space bar (bar.py), plus calendar snips.
+"""Tray app: the Alt+Space / F15 bar (bar.py), plus calendar snips.
 Click = snip the screen center; right-click for the menu.
 
 pythonw tray.py

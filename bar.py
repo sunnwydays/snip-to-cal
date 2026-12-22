@@ -1,4 +1,4 @@
-"""The bar: Alt+Space opens a box over any window, Enter sends it, focus goes back, a card shows the result.
+"""The bar: Alt+Space or F15 opens a box over any window, Enter sends it, focus goes back, a card shows the result.
 
 Runs inside tray.py. tkinter stays on the main thread; the hotkey and requests use their own threads.
 """
@@ -26,8 +26,7 @@ import suggest
 from glass import (DIM, DISPLAY, FG, FILL, GLASS, ICONS, SEARCH, TEXT, WARN, Card, Spinner, draw_edge, fit_text, hwnd_of,
                    load_fonts, make_dpi_aware, make_glass, rounded, scale_of)
 
-HOTKEY = (win32con.MOD_ALT, win32con.VK_SPACE)
-HOTKEY_NAME = "Alt+Space"
+HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
 MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
@@ -386,17 +385,19 @@ class Bar:
     def listen(self):
         """Hotkey loop, on its own thread because tkinter drops hotkey messages."""
         user32 = ctypes.windll.user32
-        if not user32.RegisterHotKey(None, 1, HOTKEY[0] | MOD_NOREPEAT, HOTKEY[1]):
+        taken = [name for i, (name, (mods, key)) in enumerate(HOTKEYS.items(), 1)
+                 if not user32.RegisterHotKey(None, i, mods | MOD_NOREPEAT, key)]
+        if taken:
             self.root.after(0, lambda: self.show_card(actions.Result(
-                f"{HOTKEY_NAME} is taken by another app", ["Change HOTKEY in bar.py"], ok=False, seconds=30)))
-            return
+                f"{' and '.join(taken)} taken by another app", ["Change HOTKEYS in bar.py"], ok=False, seconds=30)))
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == win32con.WM_HOTKEY:
-                # The window underneath saw Alt go down but not Space. Alt on its own opens menus (VS Code moves
-                # focus to its menu bar), so give it another key to see.
-                win32api.keybd_event(UNUSED_KEY, 0, 0, 0)
-                win32api.keybd_event(UNUSED_KEY, 0, win32con.KEYEVENTF_KEYUP, 0)
+                if msg.lParam & win32con.MOD_ALT:
+                    # The window underneath saw Alt go down but not Space. Alt on its own opens menus (VS Code moves
+                    # focus to its menu bar), so give it another key to see.
+                    win32api.keybd_event(UNUSED_KEY, 0, 0, 0)
+                    win32api.keybd_event(UNUSED_KEY, 0, win32con.KEYEVENTF_KEYUP, 0)
                 self.root.after(0, self.toggle)
 
     def run(self):
