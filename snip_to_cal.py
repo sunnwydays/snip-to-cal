@@ -23,6 +23,8 @@ import webbrowser
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from glass import DIM, FG, WARN, Card
+
 ROOT = Path(__file__).resolve().parent
 CAPTURES = ROOT / "captures"
 LOG = ROOT / "log.jsonl"
@@ -219,63 +221,6 @@ def when_text(ev):
         s += " (all day)"
     return s
 
-# ---------------------------------------------------------------- popup
-
-BG, FG, DIM, WARN, ACC = "#1f1f23", "#ececf1", "#9a9aa5", "#f2b84b", "#7aa2f7"
-
-
-class Card:
-    def __init__(self):
-        import tkinter as tk
-        self.tk = tk
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
-        except Exception:
-            pass
-        self.root = tk.Tk()
-        self.root.overrideredirect(True)
-        self.root.attributes("-topmost", True)
-        self.root.configure(bg=BG, highlightthickness=1, highlightbackground="#3a3a42")
-        self.frame = tk.Frame(self.root, bg=BG, padx=14, pady=10)
-        self.frame.pack(fill="both")
-        self.hover = False
-        self.root.bind("<Enter>", lambda e: setattr(self, "hover", True))
-        self.root.bind("<Leave>", lambda e: setattr(self, "hover", False))
-        self.root.withdraw()
-
-    def label(self, text, fg=FG, bold=False, size=10):
-        self.tk.Label(self.frame, text=text, fg=fg, bg=BG, justify="left", anchor="w", wraplength=380,
-                      font=("Segoe UI", size, "bold" if bold else "normal")).pack(fill="x", anchor="w")
-
-    def show(self, build, close_after=None):
-        for w in self.frame.winfo_children():
-            w.destroy()
-        build()
-        self.root.deiconify()
-        self.root.update_idletasks()
-        w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.root.geometry(f"+{sw - w - 16}+{sh - h - 64}")
-        if close_after:
-            self.deadline = time.time() + close_after
-            self.root.after(500, self._tick)
-
-    def _tick(self):
-        if self.hover:
-            self.deadline = max(self.deadline, time.time() + 5)
-        if time.time() >= self.deadline:
-            self.root.destroy()
-        else:
-            self.root.after(500, self._tick)
-
-    def buttons(self, specs):
-        row = self.tk.Frame(self.frame, bg=BG)
-        row.pack(fill="x", pady=(8, 0))
-        for text, fn in specs:
-            self.tk.Button(row, text=text, command=fn, fg=FG, bg="#33333b", activebackground="#44444e",
-                           activeforeground=FG, relief="flat", padx=10, pady=2,
-                           font=("Segoe UI", 9)).pack(side="left", padx=(0, 6))
-
 # ---------------------------------------------------------------- main
 
 def log(row):
@@ -295,7 +240,7 @@ def run(image_path=None, manual=False):
         return  # cancelled / timed out: stay silent
 
     card = Card()
-    card.show(lambda: card.label("Reading snip…", fg=DIM))
+    card.show(lambda: card.label("Reading snip…", fg=DIM), icon="busy")
     state = {}
 
     def work():
@@ -336,13 +281,13 @@ def run(image_path=None, manual=False):
             except Exception:
                 pass
         log({"ts": state["row"]["ts"], "undo": [c["id"] for c in state["created"]]})
-        card.show(lambda: card.label("Removed.", fg=DIM), close_after=2)
+        card.show(lambda: card.label("Removed.", fg=DIM), close_after=2, icon="good")
 
     def done():
         if "error" in state:
             card.show(lambda: (card.label("Snip to calendar failed", fg=WARN, bold=True),
                                card.label(state["error"][:300], fg=DIM),
-                               card.buttons([("Close", card.root.destroy)])), close_after=30)
+                               card.buttons([("Close", card.root.destroy)])), close_after=30, icon="bad")
             return
         created = state["created"]
         if not created:
@@ -363,7 +308,7 @@ def run(image_path=None, manual=False):
             card.buttons([("Undo", undo),
                           ("Open", lambda: (webbrowser.open(created[0]["link"]), card.root.destroy())),
                           ("Close", card.root.destroy)])
-        card.show(build, close_after=HIDE_TIME_EVENT_ADDED)
+        card.show(build, close_after=HIDE_TIME_EVENT_ADDED, icon="good")
 
     threading.Thread(target=work, daemon=True).start()
     card.root.mainloop()
