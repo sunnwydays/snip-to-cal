@@ -31,7 +31,7 @@ MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
 ROW, TALL_ROW = 40, 52      # one and two line rows
-INSTANT_S = 1               # answers this quick show where the bar was, slower ones in the corner
+INSTANT_S = 2.5               # answers this quick show where the bar was, slower ones in the corner
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 GLYPHS = {suggest.APP: "\uecaa", suggest.ASK: "\ue945", suggest.WEB: "\ue774", suggest.FILE: "\ue8a5",
           suggest.FOLDER: "\ue8b7", suggest.RECENT: "\ue81c", suggest.SCHEDULE: "\ue787", suggest.LIST: "\ue7bf"}
