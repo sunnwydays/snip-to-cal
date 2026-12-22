@@ -83,8 +83,12 @@ def bring_up(hwnd):
     """Switch to a window. False if Windows refuses."""
     if win32gui.IsIconic(hwnd):
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-    try:
-        win32gui.SetForegroundWindow(hwnd)
-        return True
-    except win32gui.error:
-        return False
+    for _ in range(2):
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+            return True
+        except win32gui.error:
+            # Refused because the last key press went to another app. A key no app reacts to makes it ours again.
+            win32api.keybd_event(0xE8, 0, 0, 0)
+            win32api.keybd_event(0xE8, 0, win32con.KEYEVENTF_KEYUP, 0)
+    return False

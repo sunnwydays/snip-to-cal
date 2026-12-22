@@ -112,8 +112,10 @@ def open_app(name, new_window=False):
         return Result(f"{name} isn't installed", ok=False)
     if not new_window:
         hwnd = windows.find_window(app)
-        if hwnd and windows.bring_up(hwnd):
-            return Result(f"Switched to {name}", seconds=2, took_focus=True)
+        if hwnd:
+            if windows.bring_up(hwnd):
+                return Result(f"Switched to {name}", seconds=2, took_focus=True)
+            return Result(f"{name} is already open", ["Windows didn't let me switch to it"], ok=False)
     os.startfile("shell:AppsFolder\\" + app)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
