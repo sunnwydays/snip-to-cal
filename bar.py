@@ -27,6 +27,7 @@ from glass import (DIM, DISPLAY, FG, FILE, FILL, FOLDER, GLASS, ICONS, SEARCH, T
 HOTKEY = (win32con.MOD_ALT, win32con.VK_SPACE)
 HOTKEY_NAME = "Alt+Space"
 MOD_NOREPEAT = 0x4000
+UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # bar width, at 100% scaling
 # These may list files to pick from, so the bar stays open until the answer is in.
 MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b", re.I)
@@ -271,6 +272,10 @@ class Bar:
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == win32con.WM_HOTKEY:
+                # The window underneath saw Alt go down but not Space. Alt on its own opens menus (VS Code moves
+                # focus to its menu bar), so give it another key to see.
+                win32api.keybd_event(UNUSED_KEY, 0, 0, 0)
+                win32api.keybd_event(UNUSED_KEY, 0, win32con.KEYEVENTF_KEYUP, 0)
                 self.root.after(0, self.toggle)
 
     def run(self):
