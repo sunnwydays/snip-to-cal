@@ -7,17 +7,26 @@ import ctypes
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageDraw, ImageTk
 
+FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
 FG, DIM, WARN, ACC, GOOD = "#ffffff", "#98989f", "#ffb340", "#0a84ff", "#30d158"
 FILL, FILL_HOVER = "#2c2c30", "#404046"     # buttons and the selected row
-TINT = 0xB4201E1E                           # opacity, blue, green, red: how dark the glass is
-TEXT, DISPLAY, BOLD = "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI Variable Text Semibold"
+TINT = 0xA02A2424                           # opacity, blue, green, red: how dark the glass is
+TEXT, DISPLAY, BOLD = "Inter", "Inter Display", "Inter SemiBold"
 ICONS = "Segoe Fluent Icons"
-SEARCH, CHECK, ALERT, FOLDER, FILE = "\ue721", "\ue73e", "\ue783", "\ue8b7", "\ue8a5"
+SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
+RADIUS = 8                                  # Windows' own corner size; the blur can't be cut any rounder
 MARGIN = 16                                 # gap between a card and the screen edge
+
+
+def load_fonts():
+    """Make the fonts in fonts/ usable by this app only. Call before the first window."""
+    for font in FONTS.glob("*.ttf"):
+        ctypes.windll.gdi32.AddFontResourceExW(str(font), 0x10, 0)  # 0x10 = private to this process
 
 
 def make_dpi_aware():
@@ -48,7 +57,7 @@ def make_glass(win):
     win.configure(bg=GLASS, highlightthickness=0)
     win.update_idletasks()
     hwnd = hwnd_of(win)
-    for attribute, value in ((33, 2), (34, 0x4A4646)):  # rounded corners, thin border color
+    for attribute, value in ((33, 2), (34, -2)):  # rounded corners; no border, draw_edge() makes a nicer one
         v = ctypes.c_int(value)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(v), 4)
     accent = Accent(4, 0, TINT, 0)  # 4 = acrylic blur; unlike the newer API it stays on without focus
@@ -64,6 +73,38 @@ def fit_text(text, font, width):
     while keep > 4 and font.measure(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > width:
         keep -= 1
     return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
+
+
+def draw_edge(win, w, h):
+    """Draw the frosted edge, brightest along the top. Call when the size changes."""
+    if getattr(win, "shaped", None) == (w, h):
+        return
+    win.shaped = (w, h)
+    r = int(RADIUS * scale_of(win))
+    if not hasattr(win, "rim"):
+        win.rim = tk.Canvas(win, bg=GLASS, highlightthickness=0)
+        win.rim.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Misc.lower(win.rim)
+    win.rim.delete("all")
+    k, side = 4, 0x46
+    win.rim_images = []
+    for top in (True, False):  # only the two rounded ends are drawn as images
+        mask = Image.new("L", (w * k, (r + 1) * k), 0)
+        y0 = 0 if top else -r * 4 * k
+        y1 = r * 5 * k if top else (r + 1) * k - 1
+        ImageDraw.Draw(mask).rounded_rectangle((0, y0, w * k - 1, y1), r * k, outline=255, width=int(1.3 * k))
+        mask = mask.resize((w, r + 1), Image.LANCZOS)
+        fade = Image.new("L", (1, r + 1))
+        bright = 0xA8 if top else 0x5C
+        for y in range(r + 1):
+            t = (y if top else r - y) / r
+            fade.putpixel((0, y), int(bright + (side - bright) * t))
+        img = ImageTk.PhotoImage(ImageChops.multiply(mask, fade.resize(mask.size)).convert("RGB"), master=win)
+        win.rim_images.append(img)
+        win.rim.create_image(0, 0 if top else h, anchor="nw" if top else "sw", image=img)
+    gray = f"#{side:02x}{side:02x}{side + 4:02x}"
+    for x in (0, w - 1):
+        win.rim.create_line(x, r + 1, x, h - r - 1, fill=gray)
 
 
 def _smooth(win, w, h, draw):
@@ -111,13 +152,15 @@ class Card:
 
     def __init__(self, parent=None):
         make_dpi_aware()
+        if not parent:
+            load_fonts()
         self.root = tk.Toplevel(parent) if parent else tk.Tk()
         self.root.withdraw()
         make_glass(self.root)
         self.scale = scale_of(self.root)
         px = lambda n: int(n * self.scale)
         self.frame = tk.Frame(self.root, bg=GLASS, padx=px(16), pady=px(14))
-        self.frame.pack(fill="both")
+        self.frame.pack(fill="both", padx=3, pady=3)
         self.side = tk.Frame(self.frame, bg=GLASS)
         self.body = tk.Frame(self.frame, bg=GLASS)
         self.body.pack(side="right", fill="both", expand=True)
@@ -169,6 +212,7 @@ class Card:
         x = self.root.winfo_screenwidth() - w - int(MARGIN * self.scale)
         y = self.root.winfo_screenheight() - h - int((48 + MARGIN) * self.scale)  # 48 = taskbar
         self.place = (w, h, x, y)
+        draw_edge(self.root, w, h)
         if self.shown:
             self.root.geometry(f"{w}x{h}+{x}+{y}")
         else:

@@ -14,6 +14,7 @@ import winerror
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw
 
+import actions
 from bar import Bar
 
 ROOT = Path(__file__).resolve().parent
@@ -37,6 +38,12 @@ def make_icon():
     return img
 
 
+def edit_nicknames():
+    if not actions.NICKNAMES.exists():
+        actions.NICKNAMES.write_text("{}", encoding="utf-8")
+    subprocess.Popen(["notepad.exe", str(actions.NICKNAMES)])
+
+
 def main():
     lock = win32event.CreateMutex(None, False, "snip-to-cal-tray")  # held until the app quits
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
@@ -51,6 +58,7 @@ def main():
     icon = pystray.Icon("snip-to-cal", make_icon(), "Snip to Calendar", pystray.Menu(
         pystray.MenuItem("Snip screen", lambda: run(), default=True),
         pystray.MenuItem("Manual snip", lambda: run("--snip")),
+        pystray.MenuItem("Edit app nicknames", edit_nicknames),
         pystray.MenuItem("Quit", quit_app),
     ))
     icon.run_detached()
