@@ -6,3 +6,4 @@ pywin32
 tzdata
 python-dotenv
 pystray
+requests

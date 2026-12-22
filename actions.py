@@ -1,0 +1,282 @@
+"""What the bar can do: open apps, find files (Everything), and read/write Dash.
+
+Each action returns a Result, which bar.py shows as a card (or as a pick list for files).
+"""
+import datetime as dt
+import glob
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+HOME = Path.home()
+DASH_URL = "https://dash-notes.vercel.app"
+DASH_TIMEOUT_S = 10
+MAX_FILES = 5               # rows in the pick list
+MAX_LINES = 10              # notes or schedule blocks on one card
+WALK_LIMIT = 20000          # most files looked at inside matching folders
+
+
+@dataclass
+class Result:
+    title: str
+    lines: list = field(default_factory=list)
+    ok: bool = True
+    files: list = field(default_factory=list)     # paths to pick from
+    buttons: list = field(default_factory=list)   # (label, function returning a Result)
+    seconds: int = 5                              # how long the card stays
+    took_focus: bool = False                      # an app opened, so leave focus there
+
+# ---------------------------------------------------------------- apps
+
+_apps = {"at": 0.0, "list": []}
+
+
+def _load_apps():
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    folder = win32com.client.Dispatch("Shell.Application").NameSpace("shell:AppsFolder")
+    _apps["list"] = [(i.Name, i.Path) for i in folder.Items()]
+
+
+def apps():
+    """[(name, id)] of everything in the Start menu. Slow (~3 s), so an old list is refreshed in the background."""
+    if time.time() - _apps["at"] > 3600:
+        _apps["at"] = time.time()
+        if _apps["list"]:
+            threading.Thread(target=_load_apps, daemon=True).start()
+        else:
+            _load_apps()
+    return _apps["list"]
+
+
+def _app_id(name):
+    name = name.casefold().strip()
+    return next((i for n, i in apps() if n.casefold() == name), None)
+
+
+def exact_app(text):
+    """The app's name if the request is just that, e.g. "Open Notepad." (no Haiku needed)."""
+    words = re.sub(r"[.!?\s]+$", "", text.strip())
+    for name in (words, re.sub(r"^(open|launch|start)( up)?\s+", "", words, flags=re.I)):
+        if name and _app_id(name):
+            return name
+    return None
+
+
+def open_app(name):
+    app = _app_id(name)
+    if not app:
+        return Result(f"{name} isn't installed", ok=False)
+    os.startfile("shell:AppsFolder\\" + app)
+    return Result(f"Opened {name}", seconds=2, took_focus=True)
+
+# ---------------------------------------------------------------- files
+
+SKIP_DIRS = {"appdata", "node_modules", "site-packages", "__pycache__", "windows", "programdata",
+             "program files", "program files (x86)", "$recycle.bin", "$windows.~bt"}
+
+
+def _es():
+    found = shutil.which("es") or next(iter(glob.glob(os.path.expandvars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\voidtools.Everything.Cli*\es.exe"))), None)
+    if not found:
+        raise RuntimeError("Everything's es.exe is missing: winget install voidtools.Everything.Cli")
+    return found
+
+
+def _junk(path):
+    return any(p.lower() in SKIP_DIRS or p.startswith(".") for p in Path(path).parts[1:])
+
+
+def _has(word, text):
+    """Word starts in text at a boundary: "lab" is in "Lab2" and "MyLab", not in "syllabus"."""
+    w = re.escape(word)
+    return bool(re.search(rf"(?<![a-z]){w}", text, re.I) or
+                re.search(rf"(?<=[a-z]){re.escape(word.capitalize())}", text))
+
+
+@lru_cache(maxsize=5000)
+def _in_repo(folder):
+    """True inside a git repo, where files are more often copies and test data than the original."""
+    parent = os.path.dirname(folder)
+    return os.path.exists(os.path.join(folder, ".git")) or (parent != folder and _in_repo(parent))
+
+
+def find_files(any_of, also, extensions, folders_only):
+    """One name search for any_of, plus everything inside folders that match; ranked by also."""
+    clean = lambda w: re.sub(r'[<>|"!*?:;\\/]', " ", w).strip()
+    any_of = [w for w in map(clean, any_of) if w]
+    if not any_of:
+        return Result("Couldn't tell what to look for", ok=False)
+    exts = {e.lower().lstrip(".") for e in extensions}
+    # Everything needs quotes around phrases, and es.exe wants them unescaped: pass a raw command line.
+    query = "|".join(f'"{w}"' if " " in w else w for w in any_of)
+    out = subprocess.run(f'"{_es()}" -n 3000 -sort dm-descending -cp 65001 {query}', capture_output=True,
+                         timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    if out.returncode:
+        raise RuntimeError("Everything search failed: " + out.stderr.decode("utf-8", "replace").strip()[:200])
+
+    hits, budget = {}, WALK_LIMIT
+    for path in out.stdout.decode("utf-8", "replace").splitlines():
+        if _junk(path) or not any(_has(w, os.path.basename(path)) for w in any_of):
+            continue
+        hits.setdefault(path, os.path.isdir(path))
+    for folder in [p for p, is_dir in hits.items() if is_dir]:
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not _junk("x:\\" + d)]
+            hits.update({os.path.join(root, d): True for d in dirs})
+            hits.update({os.path.join(root, n): False for n in names})
+            budget -= len(names) + 1
+            if budget < 0:
+                break
+        if budget < 0:
+            break
+
+    scored = []
+    for path, is_dir in hits.items():
+        name, ext = os.path.basename(path), os.path.splitext(path)[1].lower().lstrip(".")
+        if (folders_only and not is_dir) or (exts and not is_dir and ext not in exts):
+            continue
+        if exts and is_dir and not folders_only:
+            continue
+        named = any(_has(w, name) for w in any_of)
+        if folders_only and not named:
+            continue
+        try:
+            age = (time.time() - os.path.getmtime(path)) / 86400
+        except OSError:
+            continue  # deleted since it was indexed
+        score = sum(3 if _has(w, name) else 1 if _has(w, path) else 0 for w in also)
+        score += 2 * named + 1 / (1 + age / 90)
+        score += 2 * (os.path.splitext(name)[0].lower() in {w.lower() for w in any_of})
+        score -= 2 * _in_repo(os.path.dirname(path))
+        scored.append((score, path))
+    best = {}
+    for score, path in sorted(scored, key=lambda s: (-s[0], len(s[1]))):
+        best.setdefault(os.path.basename(path).lower(), path)  # copies of a file count once
+    if not best:
+        return Result("No files found", [f"Looked for: {', '.join(any_of)}"], ok=False)
+    return Result("Files", files=list(best.values())[:MAX_FILES], seconds=20)
+
+
+def open_path(path):
+    os.startfile(path)
+
+# ---------------------------------------------------------------- Dash
+
+# Used in the prompt until the real list has been read from Dash.
+CATEGORIES = ["Todo", "Buy", "Bring", "Working on", "Back burner", "Journal"]
+_categories = {"at": 0.0, "list": []}
+
+
+def _dash(method, path, **kw):
+    import requests
+    key = os.environ.get("DASH_API_KEY")
+    if not key:
+        raise RuntimeError("Dash isn't connected: add DASH_API_KEY to .env")
+    r = requests.request(method, DASH_URL + path, timeout=DASH_TIMEOUT_S, allow_redirects=False,
+                         headers={"Authorization": f"Bearer {key}"}, **kw)
+    if not r.ok:
+        try:
+            why = r.json()["error"]
+        except (ValueError, KeyError, TypeError):
+            why = r.reason
+        raise RuntimeError(f"Dash: {why} ({r.status_code})")
+    return r.json()
+
+
+def categories():
+    """Dash categories with what each allows; [] if Dash can't be reached."""
+    if time.time() - _categories["at"] > 3600 and os.environ.get("DASH_API_KEY"):
+        try:
+            _categories["list"] = _dash("GET", "/api/categories")["categories"]
+        except Exception:
+            pass  # the action itself will report the problem
+        _categories["at"] = time.time()
+    return _categories["list"]
+
+
+def _text(note):
+    return re.sub(r"^\s*-\s+", "", note["text"])
+
+
+def add_note(text, category, force=False):
+    body = {"text": text, "force": force}
+    if category:
+        body["category"] = category
+    out = _dash("POST", "/api/notes", json=body)
+    added, skipped, similar = (out.get(k) or [] for k in ("added", "skipped", "similar"))
+    lines = [_text(n) for n in added]
+    lines += [f"Already there: {s['input']}" for s in skipped]
+    for s in similar:
+        lines.append(f"Not added: {s['input']}. Looks like: {', '.join(_text(m) for m in s['matches'][:2])}")
+    where = (added or skipped or similar or [{}])[0].get("category") or category or "Dash"
+    res = Result(f"Added to {where}" if added else f"Nothing new in {where}", lines, ok=bool(added or skipped))
+    if similar:
+        again = "\n".join(s["input"] for s in similar)
+        res.buttons = [("Add anyway", lambda: add_note(again, where, True))]
+        res.seconds = 12
+    return res
+
+
+def read_notes(category, search, open_only):
+    params = {"limit": MAX_LINES}
+    if category:
+        params["category"] = category
+    if search:
+        params["search"] = search
+    if open_only and (category or "").lower() == "todo":
+        params["openOnly"] = "true"
+    out = _dash("GET", "/api/notes", params=params)
+    lines = [_text(n) + (f" · {n['scheduled']}" if n.get("scheduled") else "") for n in out["notes"]]
+    if out["total"] > len(lines):
+        lines.append(f"+ {out['total'] - len(lines)} more")
+    title = category or "Notes"
+    return Result(title if lines else f"{title}: nothing found", lines, seconds=12)
+
+
+def complete_note(search, category):
+    params = {"search": search, "limit": 200}
+    if category:
+        params["category"] = category
+    allowed = {c["name"] for c in categories() if c.get("checkable")}
+    notes = [n for n in _dash("GET", "/api/notes", params=params)["notes"]
+             if not allowed or n["category"] in allowed]
+    if not notes:
+        return Result(f'No open note matches "{search}"', ok=False)
+
+    def tick(note):
+        out = _dash("POST", "/api/notes/complete", json={"ids": [note["id"]]})
+        if out.get("errors"):
+            return Result("Couldn't tick it off", [out["errors"][0]["error"]], ok=False)
+        return Result("Done", [_text(note)])
+    if len(notes) == 1:
+        return tick(notes[0])
+    return Result("Which one?", buttons=[(f"{_text(n)[:60]} · {n['category']}", lambda n=n: tick(n))
+                                         for n in notes[:MAX_FILES]], seconds=20)
+
+
+def read_schedule(date, days):
+    out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
+    now = dt.datetime.now()
+    lines = []
+    for day in out["days"]:
+        today = day["date"] == f"{now:%Y-%m-%d}"
+        if len(out["days"]) > 1:
+            lines.append(day["heading"])
+        # today: only what's left
+        blocks = [b for b in day["blocks"] if not today or b["end"] > now.hour * 60 + now.minute]
+        lines += [f"{b['startTime']}–{b['endTime']}  {b['title']}" for b in blocks]
+        if day["shelf"]:
+            lines.append("Any time: " + ", ".join(day["shelf"]))
+        if not blocks and not day["shelf"]:
+            lines.append("Nothing left today" if today else "Nothing planned")
+    title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
+    return Result(title, lines, seconds=12)

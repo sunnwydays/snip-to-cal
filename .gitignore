@@ -5,6 +5,7 @@ credentials.json
 token.json
 captures/
 log.jsonl
+bar.jsonl
 error.log
 run.out
 *.lnk

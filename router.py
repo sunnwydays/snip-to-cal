@@ -1,0 +1,141 @@
+"""Decides what a request means: exact app names directly, everything else through Haiku."""
+import datetime as dt
+import json
+import time
+import traceback
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import actions
+from actions import Result
+from snip_to_cal import MODEL, TZ
+
+ROOT = Path(__file__).resolve().parent
+LOG = ROOT / "bar.jsonl"    # every request and where it went
+_client = None
+
+
+def _tool(name, description, /, **props):
+    return {"name": name, "description": description, "strict": True,
+            "input_schema": {"type": "object", "properties": props, "required": list(props),
+                             "additionalProperties": False}}
+
+
+STR = {"type": "string"}
+OPT = {"type": ["string", "null"]}
+WORDS = {"type": "array", "items": STR}
+
+TOOLS = [
+    _tool("open_app", "Open an installed app.",
+          name={**STR, "description": "Exactly as written in the app list. If it isn't in the list, the name the user said"}),
+    _tool("find_files", "Find files or folders on this PC by name. Not by their contents.",
+          any_of={**WORDS, "description": "The one distinctive term, plus other spellings of it. The file's name or a "
+                                          "folder it is in must contain one of these. e.g. ['ece345', 'ece 345']"},
+          also={**WORDS, "description": "Other words likely in the name, with synonyms, best first. e.g. ['lab', 'report']"},
+          extensions={**WORDS, "description": "Only if the kind of file is clear, e.g. ['pdf', 'docx'] for a report. Else []"},
+          folders_only={"type": "boolean"}),
+    _tool("add_note", "Add notes or to-dos to Dash. Also for 'remind me to ...'.",
+          text={**STR, "description": "Just the item, in the user's words, without the list name. One per line"},
+          category={**OPT, "description": "A Dash category. null if unclear"}),
+    _tool("read_notes", "Show notes from Dash.",
+          category={**OPT, "description": "'Todo' for what they have to do. null only for a search across everything"},
+          search={**OPT, "description": "Words every note must contain"},
+          open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
+    _tool("complete_note", "Tick a Dash note off as done.",
+          search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
+    _tool("read_schedule", "Show the user's planned day.",
+          date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
+          days={"type": "integer", "description": "1 to 7"}),
+    _tool("cant_do", "Anything the other tools don't do: calendar events, email, web questions, controlling apps.",
+          needs={"type": "string", "enum": ["calendar", "email", "web", "other"]}),
+]
+
+SYSTEM = """You route one spoken or typed request to a tool. Always call a tool; never answer in text.
+The text comes from dictation, so expect misheard words and fix obvious ones.
+Use one tool per task. Only call several when the user clearly asks for several things.
+Never use a near miss: if no tool really does it, use cant_do.
+
+Examples:
+- "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
+- "I need to email Sam tomorrow" -> add_note (a to-do, not a request to send email)
+- "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
+- "open my resume" -> find_files (a file, not an app)
+- "I called the dentist" -> complete_note search "dentist"
+- "put dentist on my calendar Tuesday at 3" -> cant_do calendar"""
+
+
+def log(row):
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def client():
+    """Shared Haiku client. Importing the SDK is slow the first time, so bar.py calls this at startup."""
+    global _client
+    if _client is None:
+        import anthropic
+        _client = anthropic.Anthropic(timeout=15, max_retries=1)
+    return _client
+
+
+def ask_haiku(text):
+    """[(tool name, input)] for the request."""
+    now = dt.datetime.now(ZoneInfo(TZ))
+    cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
+    system = (f"{SYSTEM}\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
+              f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
+              f"Now: {now:%A %Y-%m-%d %H:%M}")
+    msg = client().messages.create(
+        model=MODEL, max_tokens=2000, system=system, tools=TOOLS,
+        tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
+        messages=[{"role": "user", "content": text}])
+    calls = [(b.name, b.input) for b in msg.content if b.type == "tool_use"]
+    if msg.stop_reason != "tool_use" or not calls:
+        raise RuntimeError(f"Haiku gave no usable answer ({msg.stop_reason})")
+    return calls
+
+
+def run_tool(name, args):
+    if name == "cant_do":
+        return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
+    return getattr(actions, name)(**args)
+
+
+def merge(results):
+    """Several results on one card."""
+    if len(results) == 1:
+        return results[0]
+    lines = []
+    for r in results:
+        lines += [r.title] + [f"  {x}" for x in r.lines]
+    return Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
+                  [f for r in results for f in r.files], [b for r in results for b in r.buttons],
+                  max(r.seconds for r in results), any(r.took_focus for r in results))
+
+
+def _safely(row, fn):
+    try:
+        return fn()
+    except Exception as e:
+        row["error"] = traceback.format_exc()
+        return Result("That didn't work", [str(e)[:300]], ok=False, seconds=12)
+
+
+def handle(text):
+    """Do the request and return a Result. Never raises."""
+    t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
+
+    def go():
+        app = actions.exact_app(text)
+        if app:
+            row["calls"] = [["open_app", {"name": app}]]
+            row["haiku"] = False
+            return actions.open_app(app)
+        calls = ask_haiku(text)
+        row.update(calls=calls, haiku_s=round(time.time() - t0, 1))
+        # one failing part must not hide what the others already did
+        return merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
+    result = _safely(row, go)
+    row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
+    log(row)
+    return result
