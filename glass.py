@@ -658,9 +658,12 @@ def _cached_mask_and_shadow(w, h, rad, pad):
     shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     shadow.putalpha(shadow_a)
 
-    sheen = _vertical_sheen(w, h)
-    rim = _prismatic_rim(w, h, rad)
-    return mask, shadow, sheen, rim
+    highlights = Image.alpha_composite(_vertical_sheen(w, h), _prismatic_rim(w, h, rad))
+    # Only the outer few pixels pick up the refracted view.
+    inset = min(5, rad // 3)
+    edge = Image.new("L", (w, h), 245)
+    ImageDraw.Draw(edge).rounded_rectangle((inset, inset, w - inset - 1, h - inset - 1), rad - inset, fill=0)
+    return mask, shadow, highlights, edge.filter(ImageFilter.GaussianBlur(3))
 
 
 _SURFACES = []      # the latest few (backdrop, key, canvas), so redrawing over an unchanged screen is quick
@@ -676,7 +679,7 @@ def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0),
     for behind, k, canvas in _SURFACES:
         if behind is backdrop and k == key:
             return canvas.copy(), pad
-    mask, shadow, sheen, rim = _cached_mask_and_shadow(w, h, rad, pad)
+    mask, shadow, highlights, edge = _cached_mask_and_shadow(w, h, rad, pad)
 
     canvas = shadow.copy()
 
@@ -694,11 +697,15 @@ def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0),
             bg_rgb = ImageEnhance.Brightness(bg_rgb).enhance(1 + 0.18 * min(1.0, (65 - luma) / 20))
         tint = readable_tint(bg_rgb)
 
+    # Sample a little farther inside the panel at the rim. Leave the text layer untouched.
+    n = min(14, rad // 2)
+    if n:
+        shifted = bg_rgb.resize((w, h), Image.BILINEAR, box=(n, n, w - n, h - n))
+        bg_rgb.paste(shifted, (0, 0), edge)
     bg = bg_rgb.convert("RGBA")
     tint_layer = Image.new("RGBA", (w, h), tint)
     glass = Image.alpha_composite(bg, tint_layer)
-    glass = Image.alpha_composite(glass, sheen)
-    glass = Image.alpha_composite(glass, rim)
+    glass = Image.alpha_composite(glass, highlights)
 
     glass.putalpha(mask.copy())
     canvas.alpha_composite(glass, (pad, pad))
