@@ -31,7 +31,7 @@ import router
 import suggest
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
-                   draw_glass_pill, draw_icon, draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
+                   draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
@@ -131,8 +131,6 @@ class Bar:
         self._scroll_x = 0
         self._caret_on = True
         self._caret_timer = None
-        self._spin_angle = 0
-        self._spin_timer = None
         self._has_focus = True
         self._clear_hit = None
         self._clear_hover = False
@@ -205,7 +203,7 @@ class Bar:
     def px(self, n):
         return int(round(n * self.scale))
 
-    # ---- caret & busy orb timers
+    # ---- caret
 
     def _on_focus_in(self, _e=None):
         self._has_focus = True
@@ -257,23 +255,6 @@ class Bar:
         self.render_pill(show=False)
         self._caret_timer = self.root.after(CARET_BLINK_MS, self._blink_caret)
 
-    def _set_busy_timer(self):
-        if self.waiting and self.pill_lw.shown:
-            if not self._spin_timer:
-                self._spin_timer = self.root.after(50, self._tick_spinner)
-        else:
-            if self._spin_timer:
-                self.root.after_cancel(self._spin_timer)
-                self._spin_timer = None
-
-    def _tick_spinner(self):
-        self._spin_timer = None
-        if not self.waiting or not self.pill_lw.shown:
-            return
-        self._spin_angle = (self._spin_angle + 24) % 360
-        self.render_pill(show=False)
-        self._spin_timer = self.root.after(50, self._tick_spinner)
-
     # ---- rendering
 
     def render_pill_image(self, backdrop=None, bg_offset=(0, 0)):
@@ -288,10 +269,8 @@ class Bar:
         draw_glass_pill(canvas, orb_x, orb_y, orb_sz, orb_sz, orb_sz // 2,
                         fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 100))
         ocx, ocy = orb_x + orb_sz // 2, orb_y + orb_sz // 2
-        if self.waiting:
-            draw_spinner_arc(canvas, ocx, ocy, self.px(8), self._spin_angle,
-                             color=(255, 255, 255, 240), width=max(2, self.px(2)))
-        else:
+        self.pill_lw.spinner = (ocx, ocy, self.px(8), max(2, self.px(2))) if self.waiting else None
+        if not self.waiting:
             draw_icon(canvas, "search", ocx, ocy, self.px(16), color=(255, 255, 255, 232))
 
         # Right-side controls (NO Alt+Space hint!)
@@ -709,7 +688,6 @@ class Bar:
         set_focus(self.pill_lw.hwnd)
         self.entry.focus_force()
         self._reset_caret()
-        self._set_busy_timer()
         if not fixing and self.dictating is None:
             self.dictate()
 
@@ -797,9 +775,6 @@ class Bar:
         if self._caret_timer:
             self.root.after_cancel(self._caret_timer)
             self._caret_timer = None
-        if self._spin_timer:
-            self.root.after_cancel(self._spin_timer)
-            self._spin_timer = None
         had_focus = win32gui.GetForegroundWindow() in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
         if give_back and had_focus and self.prev:
             set_focus(self.prev)
@@ -831,7 +806,6 @@ class Bar:
         self._scroll_x = 0
         self.entry.configure(state="normal")
         self.entry.delete(0, "end")
-        self._set_busy_timer()
         self.edited()
         self.refresh()
 
@@ -918,7 +892,6 @@ class Bar:
 
     def draw_rows(self):
         """Redraw pill chrome + detached sheet."""
-        self._set_busy_timer()
         if self.pill_lw.shown:
             self.render_pill(show=False)
             self.render_sheet(show=True)

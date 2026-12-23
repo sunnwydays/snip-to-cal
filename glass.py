@@ -8,6 +8,7 @@ ACC, BOLD, CHECK, ALERT, Button, Spinner, draw_edge, fit_text, hwnd_of, load_fon
 no_focus, rounded, scale_of) are preserved for compatibility with snip_to_cal.py.
 """
 import ctypes
+import math
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -36,6 +37,7 @@ TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
+SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
 _FONT_FILES = {
     "regular": FONTS / "Inter-Regular.ttf",
@@ -770,8 +772,18 @@ def draw_bullet_dot(canvas, cx, cy, dot_r=3):
     canvas.alpha_composite(dot, (int(round(cx - dot.width / 2)), int(round(cy - dot.height / 2))))
 
 
-def draw_spinner_arc(canvas, cx, cy, radius, angle, color=(255, 255, 255, 235), width=2):
-    """Draw a smooth 4x-supersampled rotating arc centered at (cx, cy)."""
+def _spinner_angles(phase):
+    """The arc stretches as it accelerates. Both ends keep moving forward across the loop."""
+    angle = math.tau * phase
+    middle = 360 * phase - 32 * math.sin(angle) - 90
+    half = 85 - 40 * math.cos(angle)
+    return middle - half, middle + half
+
+
+def draw_spinner_arc(canvas, cx, cy, radius, width):
+    """Draw a rounded arc at the current time, even if the last frame ran late."""
+    start, end = _spinner_angles(time.perf_counter() % 1)
+    color = (255, 255, 255, 240)
     k = 4
     sz = max(6, int(round((radius + width + 2) * 2)))
     layer = Image.new("RGBA", (sz * k, sz * k), (0, 0, 0, 0))
@@ -780,7 +792,13 @@ def draw_spinner_arc(canvas, cx, cy, radius, angle, color=(255, 255, 255, 235), 
     box = (pad, pad, sz * k - 1 - pad, sz * k - 1 - pad)
     # Faint track ring
     d.ellipse(box, outline=(255, 255, 255, 52), width=max(1, width * k))
-    d.arc(box, angle, angle + 255, fill=color, width=max(1, width * k))
+    d.arc(box, start, end, fill=color, width=width * k)
+    center = (sz * k - 1) / 2
+    cap = (width * k - 1) / 2
+    r = center - pad - cap
+    for a in (math.radians(start), math.radians(end)):
+        x, y = center + r * math.cos(a), center + r * math.sin(a)
+        d.ellipse((x - cap, y - cap, x + cap, y + cap), fill=color)
     small = layer.resize((sz, sz), Image.LANCZOS)
     canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
 
@@ -999,6 +1017,30 @@ class LayeredWindow:
         self._opacity = 255
         self._leaving = False
         self._blending = False
+        self.spinner = None  # (cx, cy, radius, stroke) in this window's bitmap
+        self._spin_timer = None
+
+    def _paint(self, img, x, y, opacity=255):
+        # Keep the wheel out of cached text and backdrop blends. A spin only needs a bitmap copy.
+        if self.spinner:
+            img = img.copy()
+            draw_spinner_arc(img, *self.spinner)
+            if self.shown and self._spin_timer is None:
+                self._spin_timer = self.win.after(SPINNER_MS, self._spin)
+        elif self._spin_timer:
+            self._stop_spin()
+        _update_layered(self.hwnd, img, x, y, opacity)
+
+    def _spin(self):
+        self._spin_timer = None
+        # Fades and backdrop blends already paint the wheel and schedule its next tick.
+        if self.spinner and self.shown and not self.animating():
+            self._paint(self.last_img, *self.rect[:2])
+
+    def _stop_spin(self):
+        if self._spin_timer:
+            self.win.after_cancel(self._spin_timer)
+            self._spin_timer = None
 
     def _cancel_frame(self):
         self._blending = False
@@ -1039,7 +1081,7 @@ class LayeredWindow:
 
         def draw(t):
             self.last_img = target if t == 1 else Image.blend(start, target, t)
-            _update_layered(self.hwnd, self.last_img, x, y)
+            self._paint(self.last_img, x, y)
 
         self._animate(ms, draw, first_frame_visible=True)
         self._blending = True
@@ -1085,17 +1127,18 @@ class LayeredWindow:
                     cut_x, cut_y = round(grow_x * (1 - t)), round(grow_y * (1 - t))
                     img = _reveal_card(img, cut_x, cut_y)
                     dx, dy = (cut_x, cut_y) if anchor_bottom else (cut_x // 2, 0)
-                _update_layered(self.hwnd, img, x + dx, y + dy, self._opacity)
+                self._paint(img, x + dx, y + dy, self._opacity)
 
             if from_size:
                 self._animate(176, enter, ease_in_out=True)
             else:
                 self._animate(110, enter)
         else:
-            _update_layered(self.hwnd, img_rgba, x, y, self._opacity)
+            self._paint(img_rgba, x, y, self._opacity)
 
     def hide(self, fade=False, destroy=False):
         self._cancel_frame()
+        self._stop_spin()
         visible = self.shown
         self.shown = False
         finish = self.destroy if destroy else self.win.withdraw
@@ -1109,7 +1152,7 @@ class LayeredWindow:
                     self._click_through(False)
                     finish()
                 else:
-                    _update_layered(self.hwnd, self.last_img, x, y, round(opacity * (1 - t)))
+                    self._paint(self.last_img, x, y, round(opacity * (1 - t)))
 
             self._animate(90, leave, first_frame_visible=True)
         else:
@@ -1123,6 +1166,7 @@ class LayeredWindow:
 
     def destroy(self):
         self._cancel_frame()
+        self._stop_spin()
         if self.win.winfo_exists():
             _OURS.discard(self.hwnd)
             self.win.destroy()
@@ -1231,8 +1275,6 @@ class Card:
         self.hover = False
         self.timer = None
         self.shown = False
-        self._busy_timer = None
-        self._busy_angle = 0
         self._items = []          # recorded layout ops from build()
         self._scroll = 0          # first line of a long body shown
         self._scroll_max = 0
@@ -1276,12 +1318,6 @@ class Card:
             except tk.TclError:
                 pass
             self.timer = None
-        if self._busy_timer:
-            try:
-                self.root.after_cancel(self._busy_timer)
-            except tk.TclError:
-                pass
-            self._busy_timer = None
         self.lw.hide(fade=fade, destroy=True)
 
     # ---- builder API
@@ -1320,7 +1356,7 @@ class Card:
 
     # ---- layout & rendering
 
-    def _measure_and_render(self, backdrop=None, busy_angle=0, measure_only=False):
+    def _measure_and_render(self, backdrop=None, measure_only=False):
         px = self.px
         pad_x = px(20)
         pad_y = px(18)
@@ -1446,6 +1482,7 @@ class Card:
         bx_start = ox + icon_col
         body_right = pad + card_w - pad_x
 
+        self.lw.spinner = None
         if self._icon:
             ic_sz = px(BADGE_SIZE)
             ic_cx = ox + ic_sz // 2
@@ -1453,7 +1490,7 @@ class Card:
             if self._icon == "busy":
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 92))
-                draw_spinner_arc(canvas, ic_cx, ic_cy, px(7), busy_angle, color=(255, 255, 255, 235), width=max(2, px(2)))
+                self.lw.spinner = (ic_cx, ic_cy, px(7), max(2, px(2)))
             elif self._icon == "good":
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(48, 209, 88, 42), border=(48, 209, 88, 128), top_sheen=(140, 255, 175, 95))
@@ -1577,7 +1614,7 @@ class Card:
 
     def _redraw(self, blend_ms=0):
         if self.shown and self._items:
-            img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
+            img = self._measure_and_render(backdrop=self._live.blurred)
             if blend_ms:
                 self.lw.blend_to(img, blend_ms)
             else:
@@ -1623,24 +1660,12 @@ class Card:
             fn = self._btn_hits[key[1]][4]
             fn()
 
-    def _spin_busy(self):
-        if self._icon != "busy" or not self.root.winfo_exists():
-            self._busy_timer = None
-            return
-        self._busy_angle = (self._busy_angle + 24) % 360
-        img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
-        self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
-        self._busy_timer = self.root.after(50, self._spin_busy)
-
     def show(self, build, close_after=None, icon=None, from_size=None):
         """icon: "good", "bad", "busy", "list", "schedule", or None."""
         asked = time.time()     # drawing the card counts towards close_after
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
-        if self._busy_timer:
-            self.root.after_cancel(self._busy_timer)
-            self._busy_timer = None
         self._items = []
         self._track = None
         self._has_list = False
@@ -1658,12 +1683,9 @@ class Card:
 
         self._place = (w, h, x, y)
         self._live.grab()
-        img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
+        img = self._measure_and_render(backdrop=self._live.blurred)
 
         self._present(img, from_size)
-
-        if icon == "busy":
-            self._busy_timer = self.root.after(50, self._spin_busy)
 
         if self.timer:
             self.root.after_cancel(self.timer)
@@ -1682,7 +1704,7 @@ class Card:
         y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
         self._place = (w, h, x, y)
         self._live.grab()
-        self._present(self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle), docking=True)
+        self._present(self._measure_and_render(backdrop=self._live.blurred), docking=True)
 
     def _present(self, img, from_size=None, docking=False):
         self._pos = x, y = self._place[2:]
