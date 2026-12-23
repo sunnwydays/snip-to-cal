@@ -31,6 +31,10 @@ RADIUS = 8
 MARGIN = 16
 BODY_SHARE = 0.45      # most of the screen's height a card's long text takes
 SHADOW_PAD = 44    # physical pixels, like the blur and offset below
+PANEL_RADIUS, BADGE_SIZE, CONTROL_GAP = 22, 28, 8
+TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
+PRIMARY = (255, 255, 255, 250)
+SECONDARY = (255, 255, 255, 200)
 
 _FONT_FILES = {
     "regular": FONTS / "Inter-Regular.ttf",
@@ -1267,7 +1271,8 @@ class Card:
     def footer(self, text):
         self._items.append(("footer", text))
 
-    def label(self, text, fg=FG, bold=False, size=10):
+    def label(self, text, fg=FG, bold=False, size=None):
+        size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
 
     def buttons(self, specs):
@@ -1284,12 +1289,10 @@ class Card:
         max_w = px(468 if self._has_list else 410)
         max_body = max_w - pad_x * 2 - icon_col
 
-        f_header = gdi_font("semibold", px(16))
-        f_sub = gdi_font("regular", px(12))
-        f_bullet = gdi_font("regular", px(14))
-        f_tag = gdi_font("semibold", px(12))
-        f_footer = gdi_font("regular", px(12))
-        f_btn = gdi_font("semibold", px(12))
+        f_header = gdi_font("semibold", px(TITLE_SIZE))
+        f_sub = f_footer = gdi_font("regular", px(CAPTION_SIZE))
+        f_bullet = gdi_font("regular", px(BODY_SIZE))
+        f_tag = f_btn = gdi_font("semibold", px(CAPTION_SIZE))
 
         ops = []
         y = pad_y
@@ -1301,6 +1304,7 @@ class Card:
             if kind == "header":
                 _, title, subtitle = item
                 sub_w = f_sub.measure(subtitle) + px(12) if subtitle else 0
+                title = fit_text_gdi(title, f_header, max_body - sub_w - close_reserve)
                 needed = f_header.measure(title) + sub_w + close_reserve
                 content_w = max(content_w, min(max_body, needed))
                 lh = f_header.height
@@ -1332,7 +1336,7 @@ class Card:
                 y += px(9)
             elif kind == "body":
                 _, text = item
-                fnt = gdi_font("regular", px(14))
+                fnt = f_bullet
                 lines = []
                 for raw in text.splitlines():       # keep indentation, as in code
                     indent = raw[:len(raw) - len(raw.lstrip())][:12]
@@ -1352,8 +1356,7 @@ class Card:
                 y += lh + px(4)
             elif kind == "label":
                 _, text, fg, bold, size = item
-                pt = px(max(12, int(round(size * 1.3))))
-                fnt = gdi_font("semibold" if bold else "regular", pt)
+                fnt = gdi_font("semibold" if bold else "regular", px(size))
                 lines = wrap_text_gdi(text, fnt, max_body)
                 for ln in lines:
                     content_w = max(content_w, min(max_body, fnt.measure(ln)))
@@ -1363,14 +1366,19 @@ class Card:
                 y += lh + (len(lines) - 1) * step + px(4)
             elif kind == "buttons":
                 _, specs = item
-                bh = px(28)
+                bh, gap = px(30), px(CONTROL_GAP)
                 btn_infos = []
                 bx = 0
                 for label, fn in specs:
-                    bw = f_btn.measure(label) + px(26)
+                    label = fit_text_gdi(label, f_btn, max_body - px(28), middle=True)
+                    bw = f_btn.measure(label) + px(28)
+                    if bx and bx + bw > max_body:
+                        ops.append(("buttons", y + px(6), btn_infos, bh))
+                        y += bh + gap
+                        btn_infos, bx = [], 0
                     btn_infos.append((bx, bw, bh, label, fn))
-                    bx += bw + px(7)
-                content_w = max(content_w, min(max_body, bx - px(7) if btn_infos else 0))
+                    content_w = max(content_w, bx + bw)
+                    bx += bw + gap
                 ops.append(("buttons", y + px(6), btn_infos, bh))
                 y += px(6) + bh + px(4)
 
@@ -1392,16 +1400,16 @@ class Card:
             ops[0] = ("label", (card_h - block) // 2, lines, fnt, fg, step)
             icon_mid = card_h // 2
 
-        canvas, pad = glass_surface(card_w, card_h, px(22), backdrop=backdrop, pad=self.pad)
+        canvas, pad = glass_surface(card_w, card_h, px(PANEL_RADIUS), backdrop=backdrop, pad=self.pad)
 
         ox = pad + pad_x
         bx_start = ox + icon_col
         body_right = pad + card_w - pad_x
 
         if self._icon:
-            ic_sz = px(28)
+            ic_sz = px(BADGE_SIZE)
             ic_cx = ox + ic_sz // 2
-            ic_cy = pad + (icon_mid or pad_y + (f_header.height // 2 if self._has_list else px(13)))
+            ic_cy = pad + (icon_mid or pad_y + f_header.height // 2)
             if self._icon == "busy":
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 92))
@@ -1429,7 +1437,7 @@ class Card:
             kind = op[0]
             if kind == "header":
                 _, oy, title, subtitle, lh = op
-                text_ops.append((bx_start, pad + oy, title, f_header, (255, 255, 255, 250)))
+                text_ops.append((bx_start, pad + oy, title, f_header, PRIMARY))
                 csz = px(22)
                 cx0 = body_right - csz
                 cy0 = pad + oy + (lh - csz) // 2
@@ -1444,7 +1452,7 @@ class Card:
                 if subtitle:
                     sw = f_sub.measure(subtitle)
                     text_ops.append((cx0 - px(10) - sw, pad + oy + (lh - f_sub.height) // 2,
-                                     subtitle, f_sub, (255, 255, 255, 200)))
+                                     subtitle, f_sub, SECONDARY))
             elif kind == "divider":
                 _, oy = op
                 ly = pad + oy + px(2)
@@ -1483,7 +1491,7 @@ class Card:
                     self._track = (body_right - px(12), top, body_right + px(6), top + tall, ty + thumb // 2)
             elif kind == "footer":
                 _, oy, text, _ = op
-                text_ops.append((bx_start, pad + oy, text, f_footer, (255, 255, 255, 195)))
+                text_ops.append((bx_start, pad + oy, text, f_footer, SECONDARY))
             elif kind == "label":
                 _, oy, lines, fnt, fg, step = op
                 col = _hex_rgba(fg, 250 if fg == FG else 240)

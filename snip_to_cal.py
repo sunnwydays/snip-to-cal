@@ -23,7 +23,7 @@ import webbrowser
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from glass import DIM, FG, WARN, Card
+from glass import CAPTION_SIZE, DIM, Card
 
 ROOT = Path(__file__).resolve().parent
 CAPTURES = ROOT / "captures"
@@ -299,29 +299,29 @@ def run(image_path=None, manual=False):
 
     def done():
         if "error" in state:
-            card.show(lambda: (card.label("Snip to calendar failed", fg=WARN, bold=True),
+            card.show(lambda: (card.label("Snip to calendar failed", bold=True),
                                card.label(state["error"][:300], fg=DIM),
-                               card.buttons([("Close", card.root.destroy)])), close_after=30, icon="bad")
+                               card.buttons([("Close", card.close)])), close_after=30, icon="bad")
             return
         created = state["created"]
         if not created:
             card.show(lambda: (card.label("No events found", bold=True),
                                card.label(state.get("none_reason") or "", fg=DIM),
-                               card.buttons([("Close", card.root.destroy)])), close_after=HIDE_TIME_NO_EVENT)
+                               card.buttons([("Close", card.close)])), close_after=HIDE_TIME_NO_EVENT)
             return
 
         def build():
             n = len(created)
-            card.label(f"Added {n} event{'s' if n > 1 else ''} · {REMINDER_MIN} min reminder", fg=DIM, size=9)
+            card.label(f"Added {n} event{'s' if n > 1 else ''} · {REMINDER_MIN} min reminder", fg=DIM, size=CAPTION_SIZE)
             for c in created:
                 ev = c["ev"]
-                card.label(ev["title"], fg=WARN if ev.get("unsure") else FG, bold=True, size=11)
+                card.label(ev["title"], bold=True)
                 card.label(when_text(ev) + (f" · {ev['location']}" if ev.get("location") else ""), fg=DIM)
                 if ev.get("unsure"):
-                    card.label("?? " + ev["unsure"], fg=WARN, size=9)
+                    card.label("Please check · " + ev["unsure"], fg=DIM, size=CAPTION_SIZE)
             card.buttons([("Undo", undo),
-                          ("Open", lambda: (webbrowser.open(created[0]["link"]), card.root.destroy())),
-                          ("Close", card.root.destroy)])
+                          ("Open", lambda: (webbrowser.open(created[0]["link"]), card.close())),
+                          ("Close", card.close)])
         card.show(build, close_after=HIDE_TIME_EVENT_ADDED, icon="good")
 
     threading.Thread(target=work, daemon=True).start()

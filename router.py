@@ -192,7 +192,11 @@ def run_tool(name, args, words="", shot=None):
     if problem:
         return problem
     if name == "cant_do":
-        return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
+        if args["needs"] == "calendar":
+            return Result("I can only add calendar events", ["I can’t read or change existing events."], ok=False)
+        if args["needs"] == "email":
+            return Result("I can’t search or send email yet", ok=False)
+        return Result("I can’t do that yet", ok=False)
     if name == "ask_agent":
         return agents.ask_agent(**args)
     if name == "ask_screen":

@@ -29,7 +29,8 @@ import corrections
 import reminders
 import router
 import suggest
-from glass import (DIM, FG, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
+from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
+                   Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of)
 
@@ -39,7 +40,6 @@ MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
 PILL_H = 60                 # true semicircular pill (radius = 30)
-SHEET_RADIUS = 22           # detached results sheet corner radius
 GAP = 10                    # gap between the pill and detached results sheet
 ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
@@ -156,13 +156,13 @@ class Bar:
 
         # 2x-supersampled gamma-lifted Inter fonts matching V2 Liquid Glass typography
         self.f_input = gdi_font("display", self.px(20))
-        self.f_name = gdi_font("regular", self.px(14))
-        self.f_name_sel = gdi_font("semibold", self.px(14))
-        self.f_path = gdi_font("regular", self.px(12))
+        self.f_name = gdi_font("regular", self.px(BODY_SIZE))
+        self.f_name_sel = gdi_font("semibold", self.px(BODY_SIZE))
+        self.f_path = gdi_font("regular", self.px(CAPTION_SIZE))
         self.f_chip = gdi_font("regular", self.px(13))
         self.f_section = gdi_font("semibold", self.px(11))
         self.f_nick = gdi_font("regular", self.px(11))
-        self.f_badge = gdi_font("regular", self.px(12))
+        self.f_badge = gdi_font("regular", self.px(CAPTION_SIZE))
 
         # ---- top floating Liquid Glass pill window
         self.pill_lw = LayeredWindow(self.root, no_focus_flag=False)
@@ -339,7 +339,7 @@ class Bar:
         if not text:
             hint = f"Which app is “{self.fixing}”?" if self.fixing else \
                 "What did you mean?" if self.correcting else "What do you need?"
-            text_ops.append((tx0 + cw + self.px(5), ty, hint, self.f_input, (255, 255, 255, 185), clip_rect))
+            text_ops.append((tx0 + cw + self.px(5), ty, hint, self.f_input, SECONDARY, clip_rect))
             self._scroll_x = 0
             if not self.waiting and self._caret_on and self._has_focus:
                 caret_d.rectangle((tx0, cy0, tx0 + cw - 1, cy1), fill=(255, 255, 255, 232))
@@ -368,7 +368,7 @@ class Bar:
             except tk.TclError:
                 pass
 
-            text_ops.append((tx0 - self._scroll_x, ty, text, self.f_input, (255, 255, 255, 250), clip_rect))
+            text_ops.append((tx0 - self._scroll_x, ty, text, self.f_input, PRIMARY, clip_rect))
             if not self.waiting and self._caret_on and self._has_focus:
                 cx = tx0 + caret_x_raw - self._scroll_x
                 if tx0 <= cx <= tx1:
@@ -386,7 +386,7 @@ class Bar:
         bx, by = right - sz + px(6), y - px(6)
         draw_glass_pill(canvas, bx, by, sz, sz, sz // 2, border=(255, 255, 255, 130),
                         fill=(200, 60, 60, 255) if self._shot_hover else (44, 48, 58, 245))
-        draw_icon(canvas, "clear", bx + sz // 2, by + sz // 2, px(9), color=(255, 255, 255, 250))
+        draw_icon(canvas, "clear", bx + sz // 2, by + sz // 2, px(9), color=PRIMARY)
         self._shot_hit = (bx - px(3), by - px(3), bx + sz + px(3), by + sz + px(3))
         return tw + px(22)
 
@@ -412,7 +412,7 @@ class Bar:
             if chips:
                 chip_h = px(CHIP_H)
                 cx = 0
-                gap_x, gap_y = px(8), px(6)
+                gap_x, gap_y = px(CONTROL_GAP), px(6)
                 for i, row in chips:
                     cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16))
                     if cx > 0 and cx + cw > inner_w:
@@ -447,7 +447,7 @@ class Bar:
         sheet_h = max(px(48), y + pad_y)
 
         # ---- Pass 2: render onto Liquid Glass surface
-        canvas, pad = glass_surface(w, sheet_h, px(SHEET_RADIUS), backdrop=backdrop, bg_offset=bg_offset)
+        canvas, pad = glass_surface(w, sheet_h, px(PANEL_RADIUS), backdrop=backdrop, bg_offset=bg_offset)
         text_ops = []
         self.hits, self.fix_hits = [], []
 
@@ -456,7 +456,7 @@ class Bar:
             if kind == "section":
                 _, label, oy = op
                 text_ops.append((pad + pad_x + px(12), pad + oy + (px(SECTION_H) - self.f_section.height) // 2,
-                                 label, self.f_section, (255, 255, 255, 185)))
+                                 label, self.f_section, SECONDARY))
             elif kind == "chip":
                 _, i, row, cx_rel, oy, cw, ch = op
                 cx0 = pad + pad_x + cx_rel
@@ -492,7 +492,7 @@ class Bar:
                     draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
                                     fill=(255, 255, 255, 24), border=(255, 255, 255, 36))
 
-                bsz = px(28)
+                bsz = px(BADGE_SIZE)
                 bcx = rx0 + px(24)
                 bcy = ry0 + rh // 2
                 draw_glass_pill(canvas, bcx - bsz // 2, bcy - bsz // 2, bsz, bsz, bsz // 2,
@@ -515,9 +515,9 @@ class Bar:
                     sub = fit_text_gdi(row.sub or row.detail, self.f_path, room, middle=True)
                     block_h = nlh + px(2) + plh
                     top_y = bcy - block_h // 2
-                    text_ops.append((tx, top_y, title, name_font, (255, 255, 255, 250)))
+                    text_ops.append((tx, top_y, title, name_font, PRIMARY))
                     text_ops.append((tx, top_y + nlh + px(2), sub, self.f_path,
-                                     (255, 255, 255, 205 if is_sel else 185)))
+                                     SECONDARY))
                 else:
                     if row.app and row.detail:
                         right_label, nick = "App", row.detail
@@ -553,7 +553,7 @@ class Bar:
                     if right_label:
                         rw = self.f_path.measure(right_label)
                         text_ops.append((right_edge - enter_space - rw, bcy - self.f_path.height // 2,
-                                         right_label, self.f_path, (255, 255, 255, 205 if is_sel else 185)))
+                                         right_label, self.f_path, SECONDARY))
 
                 if is_sel:
                     ex = right_edge - enter_w
@@ -1107,16 +1107,16 @@ class Bar:
                 card.label(result.title, fg=DIM)
                 return
             if result.entries:
-                card.label(result.title, fg=DIM, size=9)
+                card.label(result.title, fg=DIM, size=CAPTION_SIZE)
                 for title, detail, warning, buttons in result.entries:
-                    card.label(title, fg=WARN if warning else FG, bold=True, size=11)
+                    card.label(title, bold=True)
                     card.label(detail, fg=DIM)
                     if warning:
-                        card.label("?? " + warning, fg=WARN, size=9)
+                        card.label("Please check · " + warning, fg=DIM, size=CAPTION_SIZE)
                     if buttons:
                         card.buttons([(text, lambda fn=fn: press(fn)) for text, fn in buttons])
                 for line in result.lines:
-                    card.label(line, fg=WARN)
+                    card.label(line, fg=DIM)
             elif result.items:
                 card.header(result.title, subtitle=result.subtitle)
                 card.divider()
@@ -1133,7 +1133,7 @@ class Bar:
                 for line in result.lines:
                     card.label(line, fg=DIM)
             else:
-                card.label(result.title, fg=FG if result.ok else WARN, bold=True, size=11)
+                card.label(result.title, bold=True)
                 for line in result.lines:
                     card.label(line, fg=DIM)
             for path in result.files:
@@ -1241,7 +1241,7 @@ class Bar:
                 late = self.late.setdefault((r["id"], r["due"]), (now - dt.datetime.fromisoformat(r["due"]))
                                             .total_seconds() > reminders.LATE_S)
                 at = reminders.time_text(r["due"])
-                card.label(r["text"], bold=True, size=12)
+                card.label(r["text"], bold=True)
                 card.label(f"Late: it was due at {at}" if late else f"Reminder · {at}", fg=WARN if late else DIM)
                 card.buttons([(f"Snooze {reminders.SNOOZE_MIN} min", lambda i=r["id"]: press(reminders.snooze, i)),
                               ("Dismiss", lambda i=r["id"]: press(reminders.cancel, i))])
