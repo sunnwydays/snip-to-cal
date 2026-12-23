@@ -45,7 +45,7 @@ def parse(text):
     if not m:
         return None
     question, project = m[2].strip(), None
-    where = re.match(r"in\s+(?:my\s+|the\s+)?(?=\S)", question, re.I)
+    where = re.match(r"(?:in|an)\s+(?:my\s+|the\s+)?(?=\S)", question, re.I)
     if where:
         names = _project_names()
         ends = [w.end() for w in re.finditer(r"\S+", question[where.end():])][:6]
