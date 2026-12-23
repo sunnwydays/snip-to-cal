@@ -127,7 +127,6 @@ class Bar:
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
         self.x, self.y = 0, 0
-        self._bg_origin = (0, 0)
         self._scroll_x = 0
         self._caret_on = True
         self._caret_timer = None
@@ -572,16 +571,16 @@ class Bar:
         return render_gdi_texts(canvas, text_ops)
 
     def _area(self):
-        return *self._bg_origin, self.width, self.px(680)
+        return self.x, self.y, self.width, self.px(680)
 
     def _backdrop_changed(self):
-        self.render_pill(show=False)
+        bg = self._live.blurred
+        self.pill_lw.blend_to(self.render_pill_image(bg))
         if self.sheet_lw.shown:
-            self.render_sheet(show=False)
+            self.sheet_lw.blend_to(self.render_sheet_image(bg, (0, self.pill_h + self.px(GAP))))
 
     def render_pill(self, show=True):
-        ox, oy = self._bg_origin
-        img = self.render_pill_image(backdrop=self._live.blurred, bg_offset=(self.x - ox, self.y - oy))
+        img = self.render_pill_image(backdrop=self._live.blurred)
         self.pill_lw.present(img, self.x - self.pad, self.y - self.pad, show=show)
 
     def render_sheet(self, show=True):
@@ -590,8 +589,7 @@ class Bar:
             self.sheet_lw.hide()
             return
         sy = self.y + self.pill_h + self.px(GAP)
-        ox, oy = self._bg_origin
-        img = self.render_sheet_image(backdrop=self._live.blurred, bg_offset=(self.x - ox, sy - oy))
+        img = self.render_sheet_image(backdrop=self._live.blurred, bg_offset=(0, sy - self.y))
         if img is not None:
             self.sheet_lw.present(img, self.x - SHADOW_PAD, sy - SHADOW_PAD, show=show)
             self.sheet_lw.lift()
@@ -673,7 +671,6 @@ class Bar:
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
         # One blurred strip behind both the pill and the sheet
-        self._bg_origin = (self.x, self.y)
         self._live.grab()
         self._live.start()
         self._has_focus = True
@@ -817,6 +814,7 @@ class Bar:
         self.quick.stop()
         self.heard()
         if self.pill_lw.shown:
+            self._live.start()   # let a burst of typing finish before the next screen grab
             self._reset_caret()
         if not self.stale:
             self.stale = True

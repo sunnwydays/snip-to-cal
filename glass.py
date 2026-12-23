@@ -500,8 +500,11 @@ class LiveBackdrop:
 
     def _look(self):
         self.timer = None
+        if self.paused():
+            self.timer = self.root.after(20, self._look)
+            return
         began = time.perf_counter()
-        if not self.paused() and self.grab():
+        if self.grab():
             self.changed()
         took = int((time.perf_counter() - began) * 1000)
         self.timer = self.root.after(max(self.EVERY_MS, took * 3), self._look)   # never most of the main thread
@@ -540,14 +543,19 @@ _TINT_RGB = (16, 18, 28)
 _MAX_LIGHT = 0.055      # how bright (0 to 1) the glass may get behind text; lower is darker and easier to read
 
 
+@lru_cache(maxsize=128)
+def _tinted_channels(alpha):
+    t = alpha / 255
+    return tuple([_LINEAR[int(v * (1 - t) + c * t)] for v in range(256)] for c in _TINT_RGB)
+
+
 def readable_tint(bg_rgb):
     """The lightest tint that keeps text readable over the brighter parts of this background."""
     raw = bg_rgb.resize((16, 8), Image.BOX).tobytes()
     pixels = [raw[i:i + 3] for i in range(0, len(raw), 3)]
 
     def light(alpha):
-        t = alpha / 255
-        r, g, b = ([_LINEAR[int(v * (1 - t) + c * t)] for v in range(256)] for c in _TINT_RGB)
+        r, g, b = _tinted_channels(alpha)
         return sorted(0.2126 * r[p[0]] + 0.7152 * g[p[1]] + 0.0722 * b[p[2]] for p in pixels)[-6]
 
     lo, hi = 48, 225
@@ -946,8 +954,10 @@ class LayeredWindow:
         self._frame = None
         self._opacity = 255
         self._leaving = False
+        self._blending = False
 
     def _cancel_frame(self):
+        self._blending = False
         if self._frame:
             self.win.after_cancel(self._frame)
             self._frame = None
@@ -969,6 +979,24 @@ class LayeredWindow:
 
         tick()
 
+    def blend_to(self, target, ms=135):
+        """Blend two finished renders, including their tints. Input supersedes the blend."""
+        if not self.shown:
+            return
+        x, y, w, h = self.rect
+        if target.size != (w, h) or self._opacity != 255:
+            self.present(target, x, y, show=False)
+            return
+        start = self.last_img
+        self.last_img = target
+
+        def draw(t):
+            frame = target if t == 1 else Image.blend(start, target, t)
+            _update_layered(self.hwnd, frame, x, y)
+
+        self._animate(ms, draw)
+        self._blending = True
+
     def _click_through(self, leaving):
         import win32con
         import win32gui
@@ -983,7 +1011,7 @@ class LayeredWindow:
             self._cancel_frame()
             self._click_through(False)
         animate = opening or rise or from_height is not None
-        if animate or self.rect != (x, y, *img_rgba.size):
+        if self._blending or animate or self.rect != (x, y, *img_rgba.size):
             self._cancel_frame()
             self._opacity = 255
         w, h = img_rgba.size
@@ -1166,7 +1194,7 @@ class Card:
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._icon = None
         self._has_list = False
-        self._live = LiveBackdrop(self.root, self._area, self._redraw, self.lw.animating)
+        self._live = LiveBackdrop(self.root, self._area, lambda: self._redraw(blend=True), self.lw.animating)
         self._card_size = (0, 0)
         self._pos = (0, 0)
         self._place = (0, 0, 0, 0)  # (card_w, card_h, screen_x, screen_y)
@@ -1490,10 +1518,13 @@ class Card:
                 return ("btn", i)
         return None
 
-    def _redraw(self):
+    def _redraw(self, blend=False):
         if self.shown and self._items:
             img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
-            self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+            if blend:
+                self.lw.blend_to(img)
+            else:
+                self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
     def _on_motion(self, event):
         key = self._hit_at(event.x, event.y)
