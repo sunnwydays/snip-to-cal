@@ -16,7 +16,6 @@ import winsound
 from ctypes import wintypes
 
 import win32api
-import win32clipboard
 import win32con
 import win32gui
 import win32ui
@@ -35,7 +34,7 @@ from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_
                    render_gdi_texts, scale_of)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
-DICTATE = (win32con.VK_LWIN, 0xC0)     # Win+`, Wispr Flow's hands-free shortcut. None: opening the bar doesn't start it
+DICTATE = (win32con.VK_LWIN, ord("H"))  # Windows voice typing. Set to None for typing only.
 MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
@@ -53,7 +52,6 @@ MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
-DICTATED_MS = 150           # dictated text shows this long before it is sent
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -119,13 +117,10 @@ class Bar:
         self.stale = False      # the text changed but the rows haven't yet
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
         self.correcting = None  # the log row being corrected, after "Wrong" or "Fix"
-        self.dictating = None   # the clipboard's number when Wispr Flow was started, until its text arrives
+        self._dictate_timer = None  # wait for the opening hotkey to be released
         self.shortcut = None    # the one that is on, e.g. after "yt" and Space
         self.shortcut_typed = ""    # what was typed to turn it on, which Backspace brings back
         self.before = ""        # the text before the latest edit
-        self.length = 0         # of the text before the latest edit
-        self.sending = None     # the timer that sends dictated text
-        self.after_cancel = None    # what to do once Wispr Flow has seen our Esc
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
@@ -717,10 +712,10 @@ class Bar:
         front = win32gui.GetForegroundWindow()
         ours = front in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
         if self.pill_lw.shown and ours and not (fixing or correcting):
-            if self.waiting or not self.can_dictate():
-                self.close()
+            if DICTATE and not self.waiting and not self.fixing and self.request_text():
+                self.submit()  # Windows types directly into the entry as you speak.
             else:
-                self.dictate()      # the second tap stops Wispr Flow, which then puts the text in
+                self.close()
             return
         if not ours:
             self.prev = front
@@ -742,65 +737,27 @@ class Bar:
         set_focus(self.pill_lw.hwnd)
         self.entry.focus_force()
         self._reset_caret()
-        if not fixing and self.dictating is None:
-            self.dictate()
+        if not fixing and DICTATE and not self._dictate_timer:
+            self._dictate_timer = self.root.after(15, self.dictate)
         problem = shortcuts.take_problem()
         if problem:
             self.show_card(actions.Result("shortcuts.json has a mistake", [problem], ok=False, seconds=12))
 
     # ---- dictation
 
-    @staticmethod
-    def can_dictate():
-        return bool(DICTATE and win32gui.FindWindow(None, "Wispr Flow"))
-
     def dictate(self):
-        """Press Wispr Flow's shortcut, which starts or stops it. Its text is sent when it arrives."""
-        if not self.can_dictate():
+        """Send Win+H only while the bar has focus and the opening keys are up."""
+        self._dictate_timer = None
+        if self.waiting or win32gui.GetForegroundWindow() != self.pill_lw.hwnd:
             return
-        if self.dictating is None:
-            self.dictating = win32clipboard.GetClipboardSequenceNumber()
-        self.root.after(15, self._press_dictate)
-
-    def _press_dictate(self):
-        if self.dictating is None or win32gui.GetForegroundWindow() != self.pill_lw.hwnd:
-            self.dictating = None
-        elif held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL, *(key for _, key in HOTKEYS.values())):
-            self.root.after(15, self._press_dictate)    # with Alt still down it would be another shortcut
+        if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL, *(key for _, key in HOTKEYS.values())):
+            self._dictate_timer = self.root.after(15, self.dictate)
         else:
             press_keys(*DICTATE)
 
-    def heard(self):
-        """Send the text if this edit was Wispr Flow's: a paste of something copied since it was started."""
-        length, self.length = self.length, len(self.text.get())
-        if self.sending:
-            self.root.after_cancel(self.sending)
-            self.sending = None
-        elif self.dictating is None or self.length < length + 2 \
-                or win32clipboard.GetClipboardSequenceNumber() == self.dictating:
-            return
-        self.dictating = None
-        self.sending = self.root.after(DICTATED_MS, self._send_heard)
-
-    def _send_heard(self):
-        self.sending = None
-        if self.pill_lw.shown:
-            self.submit()
-
-    def cancel_dictation(self, then):
-        """Esc makes Wispr Flow drop what it heard. Wait for it to reach us too, so no other window gets it."""
-        self.dictating = None
-        self.after_cancel = then
-        press_keys(win32con.VK_ESCAPE)
-        self.root.after(300, self.escape, None)     # in case it never does
-
-    def escape(self, event):
+    def escape(self, _event):
         self.escaped_at = time.time()
-        then, self.after_cancel = self.after_cancel, None
-        if then:
-            then()
-        elif event:
-            self.close()
+        self.close()
 
     def take_shot(self, hwnd):
         """Keep the window's whole monitor in memory. It is saved only if a request uses it."""
@@ -840,10 +797,9 @@ class Bar:
         self.pill_lw.hide(fade=fade and not fold_to)
         self.shot = None
         self.correcting = None
-        self.dictating = None
-        if self.sending:
-            self.root.after_cancel(self.sending)
-            self.sending = None
+        if self._dictate_timer:
+            self.root.after_cancel(self._dictate_timer)
+            self._dictate_timer = None
 
     def correct(self, row):
         """Reopen the bar to hear what was meant instead. Esc drops it."""
@@ -851,8 +807,6 @@ class Bar:
         if self.pill_lw.shown:  # "Fix" was clicked in the open bar
             self.reset(correcting=row)
             self.entry.focus_force()
-            if self.dictating is None:
-                self.dictate()
         else:
             self.toggle(correcting=row)
 
@@ -874,7 +828,6 @@ class Bar:
         """The text changed. Rows wait until all pending keys are in, so fast typing never lags."""
         self.typed += 1
         self.quick.stop()
-        self.heard()
         self.word_by_word()
         if self.pill_lw.shown:
             self._live.start()   # let a burst of typing finish before the next screen grab
@@ -929,11 +882,10 @@ class Bar:
         return "break"
 
     def word_by_word(self):
-        """Windows voice typing puts words in as you say them, with no Space key. Only whole words count here, and not
-        Wispr Flow's text, which comes all at once and is sent as it is."""
+        """Windows voice typing inserts whole words without a Space key press."""
         old, self.before = self.before, self.text.get()
         new = self.before
-        if self.sending or old == new:
+        if old == new:
             return
         word = old if new.startswith(old + " ") else new[:-1] if not old and new.endswith(" ") else ""
         if word and shortcuts.find_word(word) and self._shortcut_for(word):
@@ -953,7 +905,7 @@ class Bar:
         self.shortcut = shortcut
         self._scroll_x = 0
         self.entry.delete(0, "end")
-        self.before, self.length = rest, len(rest)
+        self.before = rest
         self.entry.insert(0, rest)
         self.edited()       # a chip is clicked with no text, so nothing else says so
         self.entry.focus_force()
@@ -964,7 +916,6 @@ class Bar:
             return None
         self.shortcut = None
         self.before = self.shortcut_typed + self.text.get()     # so it isn't taken for dictated text
-        self.length = len(self.before)
         self.entry.insert(0, self.shortcut_typed)
         self.edited()
         return "break"
@@ -1096,13 +1047,10 @@ class Bar:
 
     def submit(self, _event=None):
         self.refresh()
-        if self.waiting or self.pick < 0 or self.after_cancel:
+        if self.waiting or self.pick < 0:
             return
         if self.rows[self.pick].shortcut:
-            self.shortcut_on(self.rows[self.pick].shortcut)     # Wispr Flow carries on, so you can say the rest
-            return
-        if self.dictating is not None and win32gui.GetForegroundWindow() == self.pill_lw.hwnd:
-            self.cancel_dictation(self.submit)  # typed or clicked instead of speaking
+            self.shortcut_on(self.rows[self.pick].shortcut)
             return
         row, text = self.rows[self.pick], self.request_text()
         if row.path:
