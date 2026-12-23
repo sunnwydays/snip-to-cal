@@ -1,0 +1,44 @@
+# Snip to Cal: project instructions
+
+## What this is
+A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar, Sunny says or types a request, it gets done, and a card says what happened. It began as a tool that turned screenshots into calendar events, and the tray icon still does that.
+
+- [docs/bar.md](docs/bar.md): every feature, key and setting, and what each file does. Update it when behaviour changes.
+- [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.
+- [ARCHITECTURE.md](ARCHITECTURE.md): why it's built this way, and later ideas.
+- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn.
+
+## Who Sunny is
+- 3rd-year Computer Engineering student at UofT, most at home in Python. The only user of this app.
+- Dictates, so odd words are transcription errors. Read for meaning.
+- Wants to learn while building: explain a new piece in a line or two, in plain words.
+- Favourite part: the app learning Sunny's words. Protect it when changing the router.
+
+## Scope guard
+- The goal is to say it and get back to work. Prefer fewer steps, less to read and no setup.
+- A simple version that gets used beats better technology. Requests it couldn't do are in `bar.jsonl`; the frequent ones are what to build next.
+- Ideas under "Later" in ARCHITECTURE.md wait until Sunny asks.
+
+## Running it
+- Start: `.venv\Scripts\pythonw.exe tray.py`. Python 3.12, keys in `.env`.
+- The running app keeps its old code. After a change, choose Quit in the tray menu and start it again. A second copy exits silently while the first is running.
+
+## How it fits together
+- `_direct` in `router.py` handles exact phrases without Haiku; the first match wins. Anything else goes to Haiku, which only picks a tool. A function does the work.
+- To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
+- Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
+- Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
+- Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
+- The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
+
+## Testing
+There is no test suite. Write a small temporary script outside the repo for what you changed, and use stand-ins for Dash, Calendar, the clipboard and agents.
+- Never test against real Dash or Calendar data, and never lock, sleep or mute the PC.
+- Keep tests away from the real `bar.jsonl`, `nicknames.json`, `corrections.json` and `reminders.json`.
+- Send Haiku only made-up content, never Sunny's real screen, and keep the number of calls small.
+- Sunny may be using the PC. Avoid real key presses and taking focus unless the test needs them.
+- After changing `SYSTEM` or `TOOLS`, `scripts/replay_corrections.py` shows which saved corrections now come out differently. It sends the saved phrases to Haiku and runs nothing.
+
+## Process
+- Plans are in `plans/` (gitignored). Finished ones go in `plans/done/`.
+- Never commit or quote what's in the logs, saved files or `captures/`. Use made-up examples in docs.
