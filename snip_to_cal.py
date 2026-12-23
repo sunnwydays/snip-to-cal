@@ -126,8 +126,21 @@ EVENT_TOOL = {
                         "remarks": {"type": ["string", "null"], "description": "Anything assumed, e.g. the year, or where the user's words differ. Not shown to the user"},
                         "in_doubt": {"type": "string", "enum": ["nothing", "day", "time", "place"], "description": "What the user must check because it may be wrong. Usually 'nothing'"},
                         "unsure": {"type": ["string", "null"], "description": "If something is in doubt, what: max 12 words. Else null"},
+                        "choices": {
+                            "type": "array",
+                            "description": "If something is in doubt and it could be one of 2 or 3 things, each of them in full, so the user can pick. Else []",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "date": {"type": "string", "description": "YYYY-MM-DD"},
+                                    "start": {"type": ["string", "null"], "description": "HH:MM 24h, null if all-day"},
+                                    "location": {"type": ["string", "null"]},
+                                },
+                                "required": ["date", "start", "location"],
+                            },
+                        },
                     },
-                    "required": ["title", "date", "start", "end", "zone", "location", "notes", "remarks", "in_doubt", "unsure"],
+                    "required": ["title", "date", "start", "end", "zone", "location", "notes", "remarks", "in_doubt", "unsure", "choices"],
                 },
             },
             "none_reason": {"type": ["string", "null"], "description": "If no events: why"},
@@ -241,6 +254,8 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         for k, v in ev.items():
             if isinstance(v, str) and v.strip().lower() in ("", "null", "none"):
                 ev[k] = None
+        choices = [{**c, "zone": ev.get("zone")} for c in ev.get("choices") or [] if isinstance(c, dict)]
+        ev["choices"] = [c for c in choices if to_local(c)]
         if not to_local(ev):
             ev.update(in_doubt="time", unsure=f"Time zone not converted: {ev['zone']}")
         doubt = ev.get("in_doubt") or "nothing"     # a remark alone must not mark the event "??"

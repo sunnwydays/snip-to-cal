@@ -1291,7 +1291,7 @@ class Bar:
                     card.label(title, bold=True)
                     card.label(detail, fg=DIM)
                     if warning:
-                        card.label("Please check · " + warning, fg=DIM, size=CAPTION_SIZE)
+                        card.label(("Which one? · " if buttons else "Please check · ") + warning, fg=DIM, size=CAPTION_SIZE)
                     if buttons:
                         card.buttons([(text, lambda fn=fn: press(fn)) for text, fn in buttons])
                 for line in result.lines:

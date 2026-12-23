@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 import webbrowser
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
@@ -33,6 +33,7 @@ DASH_TIMEOUT_S = 10
 MAX_FILES = 5               # rows in the pick list
 MAX_LINES = 10              # notes or schedule blocks on one card
 ANSWER_S = 60               # how long an answer card stays
+ASK_S = 30              # a calendar card that asks which one
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
@@ -546,7 +547,7 @@ def _length(minutes):
     return f"{minutes} min"
 
 
-def add_event(source, title, date, start, end, location, unsure, remind_minutes="", said="", shot=None):
+def add_event(source, title, date, start, end, location, unsure, choices=(), remind_minutes="", said="", shot=None):
     """Add what was said, or what is on screen (shot) or copied, to Google Calendar. What was said also picks
     which events, and wins over what they show."""
     import snip_to_cal
@@ -555,7 +556,7 @@ def add_event(source, title, date, start, end, location, unsure, remind_minutes=
         source = "screen"       # no day said: the event is on screen
     if source == "words":
         ev = {"title": title.strip(), "date": date, "start": start or None, "end": end or None,
-              "location": location or None, "notes": None, "unsure": unsure or None}
+              "location": location or None, "notes": None, "unsure": unsure or None, "choices": list(choices)}
         try:
             ev["date"] = _coming(date, ev["start"], said)
             snip_to_cal.to_body(ev), snip_to_cal.when_text(ev)     # are the date and times usable?
@@ -579,8 +580,42 @@ def add_event(source, title, date, start, end, location, unsure, remind_minutes=
         return Result("No events found", [out.get("none_reason") or ""], ok=False, seconds=8)
     if len(out["events"]) == 1:     # a day, time or place they said wins, even if Haiku kept the one shown
         said_values = {"date": date, "start": start, "end": end, "location": location}
-        out["events"][0].update({k: v for k, v in said_values.items() if v})
+        said_values = {k: v for k, v in said_values.items() if v}
+        ev = out["events"][0]
+        ev.update(said_values)
+        asking = len(_choices(ev)) > 1
+        ev["choices"] = [{**c, **said_values} for c in ev.get("choices") or []]
+        if asking and len(_choices(ev)) < 2:    # what they said already answers it
+            ev["unsure"] = None
     return create_events(out["events"], minutes)
+
+
+def _choices(ev):
+    """[(button text, event)] for what an unsure event could be. The text is only what tells them apart."""
+    import snip_to_cal
+    found = []
+    for c in ev.get("choices") or []:
+        new = {**ev, "date": c.get("date"), "start": c.get("start") or None,
+               "location": c.get("location") or ev.get("location"), "unsure": None, "choices": []}
+        try:
+            if not new["start"]:
+                new["end"] = None
+            elif ev.get("start") and ev.get("end"):     # as long as before
+                at = lambda t: dt.datetime.combine(dt.date.fromisoformat(new["date"]), dt.time.fromisoformat(t))
+                new["end"] = f"{at(new['start']) + (at(ev['end']) - at(ev['start'])):%H:%M}"
+            snip_to_cal.to_body(new), snip_to_cal.when_text(new)
+        except (ValueError, TypeError):
+            continue
+        if all(any(new[k] != f[k] for k in ("date", "start", "location")) for f in found):
+            found.append(new)
+    found = found[:3]
+    differ = [k for k in ("date", "start", "location") if len({f[k] for f in found}) > 1]
+
+    def text(f):
+        day, _, clock = snip_to_cal.when_text({**f, "end": None}).partition(", ")
+        parts = {"date": day, "start": clock or "All day", "location": (f["location"] or "No place")[:24]}
+        return ", ".join(parts[k] for k in differ)
+    return [(text(f), f) for f in found]
 
 
 def create_events(events, minutes=None):
@@ -607,11 +642,25 @@ def events_result(created, failed=()):
     import snip_to_cal
     n, minutes = len(created), created[0]["minutes"]
     reminder = f"{_length(minutes)} reminder" if minutes else "reminder at that time"
-    entries = []
+    entries, asks = [], False
+
+    def pick(c, new):
+        """The answer to "which one?": change the event that was added."""
+        body = snip_to_cal.to_body(new)
+        body["reminders"]["overrides"][0]["minutes"] = c["minutes"]
+        snip_to_cal.calendar_service().events().update(calendarId="primary", eventId=c["id"], body=body).execute()
+        c["ev"] = new
+        return replace(events_result(created, failed), changed="")      # it was already noted as added
     for c in created:
         ev = c["ev"]
         detail = snip_to_cal.when_text(ev) + (f" · {ev['location']}" if ev.get("location") else "")
-        entries.append((ev["title"], detail, ev.get("unsure"), []))
+        picks = _choices(ev) if ev.get("unsure") else []
+        if len(picks) > 1:
+            asks = True
+            entries.append((ev["title"], detail, ev["unsure"], [(text, lambda c=c, new=new: pick(c, new))
+                                                                for text, new in picks]))
+        else:
+            entries.append((ev["title"], detail, ev.get("unsure"), []))
     changed = f"“{', '.join(c['ev']['title'] for c in created)}” was added to your calendar"
 
     def undo():
@@ -630,7 +679,7 @@ def events_result(created, failed=()):
     if link:
         buttons.append(("Open", lambda: webbrowser.open(link) and None))
     return Result(f"Added {n} event{'s' if n > 1 else ''} · {reminder}", list(failed), ok=not failed,
-                  entries=entries, buttons=buttons, row=True, events=created, changed=changed, seconds=10)
+                  entries=entries, buttons=buttons, row=True, events=created, changed=changed, seconds=ASK_S if asks else 10)
 
 # ---------------------------------------------------------------- reminders
 

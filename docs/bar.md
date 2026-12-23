@@ -79,7 +79,7 @@ For requests with "open", "find", "show" or similar words, the bar stays open un
 
 ## What "this" means
 
-"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. An event with no day said also means the screen. A title starting with "??" means the day, time or place may be wrong; the card and the event say why. Times in another time zone are converted to Toronto time. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
+"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. An event with no day said also means the screen. A title starting with "??" means the day, time or place may be wrong; the card and the event say why. If it could be one of 2 or 3 things, the card asks which, with a button for each, and stays 30 seconds. The event is already added, so you can ignore it; picking one corrects it and removes the "??". Times in another time zone are converted to Toronto time. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
 

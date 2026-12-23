@@ -90,6 +90,14 @@ TOOLS = [
           location={**STR, "description": "Only if said, else ''"},
           unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
                                         "Else ''"},
+          choices={"type": "array",
+                   "description": "With unsure, if it could be one of 2 or 3 things: each of them in full, so the "
+                                  "user can pick. Else []",
+                   "items": {"type": "object", "additionalProperties": False,
+                             "required": ["date", "start", "location"],
+                             "properties": {"date": {**STR, "description": "YYYY-MM-DD"},
+                                            "start": {**STR, "description": "HH:MM 24h, '' if all day"},
+                                            "location": STR}}},
           remind_minutes={**STR, "description": "Only if they say how long before the event to be reminded, in "
                                                 "minutes, e.g. '120' for 2 hours before. Else ''"}),
     _tool("remind", "Remind the user at a time. Only if they give a time or a delay.",
