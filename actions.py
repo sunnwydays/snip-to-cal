@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
 import win32api
+import win32clipboard
 import win32con
 
 HOME = Path.home()
@@ -180,6 +181,76 @@ def control_pc(action):
             win32api.keybd_event(key, 0, flag, 0)
     return Result(title, seconds=2, changed=f"“{title}” was already done")
 
+# ---------------------------------------------------------------- clipboard
+
+# Haiku writes this where the copied text belongs, and it is filled in here, so the clipboard isn't sent to it
+CLIPBOARD = "{clipboard}"
+# Words that point at the clipboard. Without one, it isn't read.
+POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
+# What may be taken from the clipboard into each input, in characters
+CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000}
+
+
+def clipboard_phrase(text):
+    """(tool, input) if the request plainly means what is copied, e.g. "Google this." """
+    words = " ".join(re.findall(r"[a-z]+", text.lower()))
+    if re.fullmatch(r"(google|search( the web)?( for)?|look up) (this|that|it|what i copied|(the |my )?clipboard)", words):
+        return "search_web", {"query": CLIPBOARD}
+    if re.fullmatch(r"(open|go to) (this|that|what i copied|(the |my )?clipboard|"
+                    r"((this|that|the|my) )?(copied )?(link|url|website|address))", words):
+        return "open_url", {"url": CLIPBOARD}
+    return None
+
+
+def clipboard_text():
+    """(text, None), or (None, what is wrong with the clipboard)."""
+    for attempt in range(20):
+        try:
+            win32clipboard.OpenClipboard()
+            break
+        except win32clipboard.error:    # another app is holding it
+            if attempt == 19:
+                return None, "The clipboard is busy. Ask again"
+            time.sleep(0.05)
+    try:
+        if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+            text = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT).strip()
+            return (text, None) if text else (None, "The clipboard is empty")
+        if not win32clipboard.CountClipboardFormats():
+            return None, "The clipboard is empty"
+        if win32clipboard.IsClipboardFormatAvailable(win32con.CF_HDROP):
+            return None, "The clipboard has files, not text"
+        if win32clipboard.IsClipboardFormatAvailable(win32con.CF_DIB):
+            return None, "The clipboard has a picture, not text"
+        return None, "The clipboard has no text"
+    finally:
+        win32clipboard.CloseClipboard()
+
+
+def fill_clipboard(args, said):
+    """(args with the copied text filled in, None), or (None, a Result saying why not)."""
+    def uses(v):
+        return any(map(uses, v)) if isinstance(v, list) else isinstance(v, str) and CLIPBOARD in v
+
+    wanting = [k for k, v in args.items() if uses(v)]
+    if not wanting:
+        return args, None
+    if not POINTS.search(said):
+        return None, Result("Say “this” or “clipboard” to use what you copied", ok=False)
+    text, problem = clipboard_text()
+    if problem:
+        return None, Result(problem, ok=False)
+    filled = dict(args)
+    for key in wanting:
+        value = text if key == "text" else " ".join(text.split())   # notes keep one item per line
+        if len(value) > CLIPBOARD_MAX.get(key, 100):
+            return None, Result("What you copied is too long for that", [f"{len(value)} characters"], ok=False)
+        if key == "url" and not web_link(value):
+            return None, Result("The clipboard isn't a link", [value[:100]], ok=False)
+        fill = lambda v: v.replace(CLIPBOARD, value)
+        filled[key] = [fill(v) for v in args[key]] if isinstance(args[key], list) else fill(args[key])
+    return filled, None
+
 # ---------------------------------------------------------------- web
 
 def web_query(text):
@@ -210,20 +281,27 @@ def url_phrase(text):
     return words if ADDRESS.fullmatch(words) else None
 
 
-def open_url(url):
-    """Open a website. Only http and https: other links can start programs."""
-    url = url.strip()
+def web_link(url):
+    """The address to open, or None. Only http and https: other links can start programs."""
+    url = url.strip().strip("<>")
     if not re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):      # no scheme; "localhost:3000" has a port, not one
         url = "https://" + url
     try:
         parts = urlsplit(url)
-        ok = parts.scheme in ("http", "https") and parts.hostname and not re.search(r"[\s\\]", url)
+        host = parts.hostname or ""
+        ok = parts.scheme in ("http", "https") and ("." in host or host == "localhost") \
+            and not re.search(r"[\s\\]", url)
     except ValueError:
         ok = False
-    if not ok:
+    return url if ok else None
+
+
+def open_url(url):
+    link = web_link(url)
+    if not link:
         return Result("That isn't a web link", [url[:200]], ok=False)
-    webbrowser.open(url)
-    return Result("Opening website", [url[:200]], seconds=2, took_focus=True)
+    webbrowser.open(link)
+    return Result("Opening website", [link[:200]], seconds=2, took_focus=True)
 
 # ---------------------------------------------------------------- files
 

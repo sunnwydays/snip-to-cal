@@ -95,7 +95,7 @@ def typed_rows(text):
     query = actions.web_query(text)
     web = Row(WEB, f"Search the web for “{query or text}”", call=("search_web", {"query": query or text}))
     # Enter must run what was meant or commanded, not an app or search row
-    if corrections.replay(text) or actions.system_phrase(text):
+    if corrections.replay(text) or actions.system_phrase(text) or actions.clipboard_phrase(text):
         return [Row(ASK, text, "Ask", ask=text), web]
     if query:
         return [web]

@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, app names, nicknames, system controls, web
-addresses and web searches go directly, everything else through Haiku."""
+addresses, web searches and "google this" go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -83,11 +83,17 @@ The text comes from dictation, so expect misheard words and fix obvious ones.
 Use one tool per task. Only call several when the user clearly asks for several things.
 Never use a near miss: if no tool really does it, use cant_do.
 
+"this" or "that" with nothing else to refer to, "what I copied" and "clipboard" mean the copied text. You can't see it:
+write {clipboard} wherever it belongs and it is filled in afterwards. "on screen" means the screen instead, which only
+the tools that say so can read.
+
 Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
 - "I need to email Sam tomorrow" -> add_note (a to-do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
+- "add this to Buy" -> add_note text "{clipboard}", category "Buy"
+- "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
 - "open my resume" -> find_files (a file, not an app)
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
 - "I called the dentist" -> complete_note search "dentist"
@@ -130,7 +136,11 @@ def ask_haiku(text, fix=None, examples=True):
     return calls
 
 
-def run_tool(name, args):
+def run_tool(name, args, words=""):
+    """words is what was said."""
+    args, problem = actions.fill_clipboard(args, words)
+    if problem:
+        return problem
     if name == "cant_do":
         return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
     if name == "ask_agent":
@@ -175,6 +185,9 @@ def _direct(text):
     saved = corrections.replay(text)
     if saved:
         return saved, None
+    copied = actions.clipboard_phrase(text)
+    if copied:
+        return [copied], None
     phrase = actions.app_phrase(text)
     learned = actions.nickname(phrase)
     if learned:
@@ -267,7 +280,8 @@ def handle(text, call=None, shot=None, wrong=None):
         if fix:     # the saved pair, if any, has just been called wrong
             corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
-        results = [_safely(row, lambda: run_tool(n, a)) for n, a in calls]
+        said = f"{fix['said']} {words}" if fix else words
+        results = [_safely(row, lambda: run_tool(n, a, said)) for n, a in calls]
         result = merge(results)
         left = [r.changed for r in results if r.changed]
         if left:
