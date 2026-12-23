@@ -570,6 +570,8 @@ class Bar:
             self.sheet_lw.blend_to(self._sheet_image())
 
     def render_pill(self, show=True):
+        if self.waiting and self._quick_control:
+            return  # A key release or focus change mustn't redraw the frozen search frame.
         img = self.render_pill_image(backdrop=self._live.blurred)
         self.pill_lw.present(img, self.x - self.pad, self.y - self.pad, show=show)
 
@@ -765,7 +767,7 @@ class Bar:
             self.render_pill(show=show)
             self.render_sheet(show=show)
 
-    def close(self, give_back=True, fade=True):
+    def close(self, give_back=True, fade=True, fold_to=None):
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
@@ -779,8 +781,8 @@ class Bar:
         if give_back and had_focus and self.prev:
             set_focus(self.prev)
         self._live.stop()
-        self.sheet_lw.hide(fade=fade)
-        self.pill_lw.hide(fade=fade)
+        self.sheet_lw.hide(fade=fade, fold_to=fold_to)
+        self.pill_lw.hide(fade=fade and not fold_to)
         self.shot = None
         self.correcting = None
         self.dictating = None
@@ -922,7 +924,7 @@ class Bar:
             self._ease_sheet()
 
     def _ease_sheet(self):
-        if self.sheet_lw.shown:
+        if self.sheet_lw.shown and not self.waiting:
             self.sheet_lw.blend_to(self._sheet_image(), HOVER_MS)
 
     def move(self, step):
@@ -997,21 +999,28 @@ class Bar:
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         stay = stay or self._quick_control
-        snipping = not stay and actions.snip_phrase(text)
         if stay:
             self.request += 1
             self.typed += 1
             self.waiting = True
             self.entry.configure(state="disabled")
-            self.show_rows([], -1)
+            if self._quick_control:
+                # Keep the last search frame intact until we know the target card's size.
+                self._live.stop()
+                self.rows, self.pick, self.hits, self.fix_hits = [], -1, [], []
+                self._clear_hit = self._shot_hit = None
+            else:
+                self.show_rows([], -1)
         else:
-            self.close(fade=not snipping)
-        # a snip needs the screen to itself
-        if not stay and not snipping and (wrong or not router.shows_itself(text, call)):
-            self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
-            waiting = self.card
-            self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
-                actions.Result(text, seconds=30), pending=True))
+            snipping = actions.snip_phrase(text)
+            fold_to = None
+            if not snipping and (wrong or not router.shows_itself(text, call)):
+                fold_to = self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot(),
+                                         from_bar=True)
+                waiting = self.card
+                self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
+                    actions.Result(text, seconds=30), pending=True))
+            self.close(fade=not snipping, fold_to=fold_to)
         request, start = self.request, time.time()
 
         def work():
@@ -1067,14 +1076,15 @@ class Bar:
         if not in_bar and stay and result.files and not left:     # Esc dropped the search
             return
         tone(result.ok)
+        fold_to = None
         if result.ok and result.shows_itself and not (result.notes or result.saved or result.guess):
             if self.card and self.card._icon == "busy":
                 self.card.close()
         else:
-            self.show_card(result, spot=self.spot() if took <= INSTANT_S and not left else None)
+            spot = self.spot() if took <= INSTANT_S and not left else None
+            fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
-            # The replacement is already on screen before the pill starts to fade.
-            self.close(give_back=not result.took_focus)
+            self.close(give_back=not result.took_focus, fold_to=fold_to)
 
     def open_path(self, path):
         try:
@@ -1091,7 +1101,7 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None):
+    def show_card(self, result, pending=False, spot=None, from_bar=False):
         from_size = None
         previous = self.card
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
@@ -1201,8 +1211,10 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not pending and (not seconds or seconds > QUICK_CARD_S)
-        strip = self._live.blurred if (self.pill_lw.shown or pending) and spot == self.spot() else None
-        card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip)
+        replacing_bar = from_bar and self.pill_lw.shown and spot == self.spot()
+        strip = self._live.blurred if replacing_bar else None
+        pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
+        fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill)
         if previous:
             previous.close(fade=False)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
@@ -1211,6 +1223,7 @@ class Bar:
                 self.root.after(DOCK_MS, self._dock_unless_hovered, card)
         if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
+        return fold_to
 
     def _watch_click(self, card, was_down):
         """A loading card where the bar was moves to the corner when you click outside it.

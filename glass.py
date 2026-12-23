@@ -37,6 +37,8 @@ TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
+COLLAPSE_MS = 192
+QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
 _FONT_FILES = {
@@ -1015,6 +1017,34 @@ def _reveal_card(img, cut_x, cut_y):
     return img
 
 
+def _collapse_frame(pill, empty, result, t):
+    """One outline throughout. Fade the query out before bringing the confirmation in."""
+    if t == 1:
+        return result
+    width = round(pill.width + (result.width - pill.width) * t)
+    # Keep both end caps intact. Scaling the shadow margins would produce two visible rims.
+    surface = Image.blend(pill, empty, t / QUERY_FADE) if t < QUERY_FADE else empty
+    edge = pill.height // 2
+    middle = surface.crop((edge, 0, pill.width - edge, pill.height))
+    right = surface.crop((pill.width - edge, 0, *pill.size))
+    surface = surface.crop((0, 0, width, pill.height))
+    surface.paste(middle.resize((width - 2 * edge, pill.height),
+                                Image.BILINEAR if t < QUERY_FADE else Image.NEAREST), (edge, 0))
+    surface.paste(right, (width - edge, 0))
+    if t <= QUERY_FADE:
+        return surface
+
+    # Insert spare width just inside the right rim so the icon and type stay at native size.
+    extra = width - result.width
+    seam = result.width - SHADOW_PAD - (result.height - SHADOW_PAD * 2) // 3
+    expanded = result.crop((0, 0, width, result.height))
+    if extra:
+        column = result.crop((seam, 0, seam + 1, result.height))
+        expanded.paste(column.resize((extra, result.height), Image.NEAREST), (seam, 0))
+        expanded.paste(result.crop((seam, 0, *result.size)), (seam + extra, 0))
+    return Image.blend(surface, expanded, (t - QUERY_FADE) / (1 - QUERY_FADE))
+
+
 class LayeredWindow:
     """Borderless, topmost, per-pixel alpha Win32 window backed by a tk.Toplevel."""
 
@@ -1045,9 +1075,9 @@ class LayeredWindow:
         self.spinner = None  # (cx, cy, radius, stroke) in this window's bitmap
         self._spin_timer = None
 
-    def _paint(self, img, x, y, opacity=255):
+    def _paint(self, img, x, y, opacity=255, *, spin=True):
         # Keep the wheel out of cached text and backdrop blends. A spin only needs a bitmap copy.
-        if self.spinner:
+        if spin and self.spinner:
             img = img.copy()
             draw_spinner_arc(img, *self.spinner)
             if self.shown and self._spin_timer is None:
@@ -1076,20 +1106,30 @@ class LayeredWindow:
     def animating(self):
         return self._frame is not None
 
-    def _animate(self, ms, draw, *, first_frame_visible=False, ease_in_out=False):
+    def _animate(self, ms, draw, *, first_frame_visible=False, ease_in_out=False, after_setup=False):
         """One clock per window. Drop late frames instead of queuing work behind input."""
         self._cancel_frame()
         start = time.perf_counter()
 
         def tick():
             self._frame = None
-            t = min(1, (time.perf_counter() - start) * 1000 / ms)
-            # Smoothstep for expanding cards. Fades and hover keep their fast start.
+            began = time.perf_counter()
+            t = min(1, (began - start) * 1000 / ms)
+            # Smoothstep for size changes. Fades and hover keep their fast start.
             draw(t * t * (3 - 2 * t) if ease_in_out else 1 - (1 - t) ** 3)
             if t < 1:
-                self._frame = self.win.after(16, tick)
+                cost = (time.perf_counter() - began) * 1000
+                self._frame = self.win.after(max(1, round(16 - cost)), tick)
 
-        if first_frame_visible:
+        def begin():
+            # Withdrawing the old Tk window can block. Don't skip ahead on the first tick.
+            nonlocal start
+            start = time.perf_counter()
+            self._frame = self.win.after(14, tick)
+
+        if after_setup:
+            self._frame = self.win.after(1, begin)
+        elif first_frame_visible:
             self._frame = self.win.after(16, tick)
         else:
             tick()
@@ -1119,7 +1159,7 @@ class LayeredWindow:
         flag = win32con.WS_EX_TRANSPARENT
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
 
-    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False):
+    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None):
         opening = show and not self.shown
         if self._leaving:
             self._cancel_frame()
@@ -1142,7 +1182,18 @@ class LayeredWindow:
             grow_x = max(0, w - 2 * SHADOW_PAD - from_size[0])
             grow_y = max(0, h - 2 * SHADOW_PAD - from_size[1])
             animate = grow_x or grow_y
-        if animate:
+        if collapse:
+            source, clear, on_visible = collapse
+            self._paint(source, x + w // 2 - source.width // 2, y, spin=False)
+
+            def shrink(t):
+                frame = _collapse_frame(source, clear, img_rgba, t)
+                self._paint(frame, x + w // 2 - frame.width // 2, y, spin=t > QUERY_FADE)
+                if t > QUERY_FADE:
+                    on_visible()
+
+            self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True)
+        elif animate:
             def enter(t):
                 # Use the latest text, even if the user typed during the fade.
                 img = self.last_img
@@ -1161,7 +1212,7 @@ class LayeredWindow:
         else:
             self._paint(img_rgba, x, y, self._opacity)
 
-    def hide(self, fade=False, destroy=False):
+    def hide(self, fade=False, destroy=False, fold_to=None):
         self._cancel_frame()
         self._stop_spin()
         visible = self.shown
@@ -1169,17 +1220,26 @@ class LayeredWindow:
         finish = self.destroy if destroy else self.win.withdraw
         if fade and visible:
             self._click_through(True)
-            x, y, _, _ = self.rect
+            x, y, w, h = self.rect
             opacity = self._opacity
 
             def leave(t):
                 if t == 1:
                     self._click_through(False)
                     finish()
+                elif fold_to:
+                    tx, ty, tw, th = fold_to
+                    size = round(w + (tw - w) * t), round(h + (th - h) * t)
+                    # Bound resampling work for tall sheets and high display scaling.
+                    method = Image.BILINEAR if w * h < 200_000 and t < 0.5 else Image.NEAREST
+                    frame = self.last_img.resize(size, method)
+                    self._paint(frame, round(x + (tx - x) * t), round(y + (ty - y) * t),
+                                round(opacity * (1 - t) ** 2))
                 else:
                     self._paint(self.last_img, x, y, round(opacity * (1 - t)))
 
-            self._animate(90, leave, first_frame_visible=True)
+            self._animate(COLLAPSE_MS if fold_to else 90, leave, first_frame_visible=True,
+                          ease_in_out=bool(fold_to), after_setup=bool(fold_to))
         else:
             if self._leaving:
                 self._click_through(False)
@@ -1713,8 +1773,8 @@ class Card:
             fn = self._btn_hits[key[1]][4]
             fn()
 
-    def show(self, build, close_after=None, icon=None, from_size=None, strip=None):
-        """icon: "good", "bad", "busy", "list", "schedule", or None."""
+    def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None):
+        """Show the card. Return its window rectangle if the results sheet should fold into it."""
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
@@ -1742,16 +1802,32 @@ class Card:
             self._live.grab()
         img = self._measure_and_render(backdrop=self._live.blurred)
 
-        self._quick = bool(close_after and close_after <= 0.5)
-        self._present(img, from_size)
-
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
-        if close_after:
-            # Neither the request nor drawing the first frame spends the user's reading time.
+        self._quick = bool(close_after and close_after <= 0.5)
+
+        def start_timer():
+            if self.timer or not close_after:
+                return
             self.deadline = time.perf_counter() + close_after
             self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)
+
+        collapse = None
+        if pill and (self._quick or icon == "busy") and strip is not None:
+            source, pad = pill
+            pw, ph = source.width - 2 * pad, source.height - 2 * pad
+            if pw > w and ph == h:
+                clear, _ = glass_surface(pw, ph, ph // 2, backdrop=strip, pad=pad)
+                # Match the card's larger shadow margin without scaling the search bar.
+                margin = self.pad - pad
+                box = (-margin, -margin, source.width + margin, source.height + margin)
+                collapse = source.crop(box), clear.crop(box), start_timer
+
+        self._present(img, from_size, collapse=collapse)
+        if not (collapse and self._quick):
+            start_timer()
+        return self.lw.rect if collapse else None
 
     def dock(self):
         """Move a card that took the bar's place to the corner. Its close timer carries on."""
@@ -1763,12 +1839,12 @@ class Card:
         self._live.grab()
         self._present(self._measure_and_render(backdrop=self._live.blurred), docking=True)
 
-    def _present(self, img, from_size=None, docking=False):
+    def _present(self, img, from_size=None, docking=False, collapse=None):
         self._pos = x, y = self._place[2:]
         rise = self.px(12) if not self.spot and (docking or not self.shown) and from_size is None else 0
         self.shown = True
         self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
-                        anchor_bottom=not self.spot)
+                        anchor_bottom=not self.spot, collapse=collapse)
         if not self._quick:  # a capture on the Tk thread can delay a half-second timeout
             self._live.start()
 

@@ -64,7 +64,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **Where the answer shows** depends on how long the request takes. Up to 3 seconds, the answer replaces the bar. Slower answers appear in the bottom-right corner. A simple confirmation that replaces the bar stays for **0.5 seconds from when it first appears**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
 
-For recognised media controls, the bar stays in place while the key is sent. Play/pause and next/previous fade straight into a confirmation without a loading wheel.
+For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation. The half-second starts when the confirmation text appears. There is no loading wheel for these controls.
 
 **No card** for successful web searches, opening a website, volume, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 

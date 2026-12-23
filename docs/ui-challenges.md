@@ -58,6 +58,7 @@ The app keeps its own motion settings even when Windows animation effects are of
 | Open the bar, sheet or card | 110 ms cubic ease-out | Draw the first frame immediately. Use the latest input on every frame. |
 | Hover | 75 ms cubic ease-out | Keep the target in place while its highlight changes. |
 | Background change | 135 ms cubic ease-out | Leave the glass still if the capture hasn't changed. |
+| Bar and results shrink into a single-line notification | 192 ms smoothstep | Hold the top centre fixed. Fade the query, then reveal the new label at its final text size. |
 | Loading card grows into an answer | 176 ms smoothstep | Accelerate and settle in both dimensions. Keep the top centre fixed at the bar or the bottom right fixed in the corner. |
 | Dismiss | 90 ms cubic ease-out | Let clicks through while fading. Skip the exit fade for quick timeouts, snips and immediate replacements. |
 
@@ -67,7 +68,13 @@ The original 110 ms ease-out covered most of the expansion in the first few fram
 
 Previously the bar subtracted the request time, then the card counted capture and drawing against the time left. A slow first frame could turn the confirmation into a flash. `Card.show()` now starts a monotonic timer after presenting the first frame. Quick confirmations skip further screen grabs, hover extensions and the exit fade so the half-second timeout stays predictable.
 
-For recognised media keys, keep the pill visible without a spinner until the result is ready. Present the new card before fading the pill or removing a busy card. When a card fits inside the bar's blurred strip, crop the first backdrop from that strip using their shared top centre. This saves a screen grab during the transition. Longer cards resume live capture after the entrance.
+For recognised media keys, keep both windows visible until the result is ready. Disable their controls and stop live capture while waiting. A single-line confirmation or loading card takes over the last pill image before the original window disappears. The sheet shrinks toward the same rectangle, fades and lets clicks through. Start the motion clock after Tk withdraws the old pill, since that call can take several frames.
+
+`_collapse_frame()` preserves the pill's end caps and both shadow margins. The outgoing query fades over the first quarter of the width change. The incoming label stays sharp by adding temporary space near the right edge of the finished card. Start the timeout only after presenting a frame with the new label. A taller result uses the normal card entrance. When a card fits inside the bar's blurred strip, crop the first backdrop from that strip using their shared top centre. This saves a screen grab during the transition. Longer cards resume live capture after the entrance.
+
+### File notifications
+
+Give the parent folder about a third of the row and the filename the rest. Measure both fonts in pixels, let a short component give up unused space and shorten long names in the middle. This keeps distinguishing suffixes and file extensions visible. The whole row still opens the original path. Check identical names in different folders, a long name on each side, and a file directly under a drive root.
 
 ### Loading wheel
 
