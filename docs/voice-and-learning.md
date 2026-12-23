@@ -12,7 +12,7 @@ The goal is to say what you want from any window and go back to work, without le
 
 - Websites, system controls, clipboard actions, calendar events and reminders ([plan 5](../plans/5-more-actions.md))
 - Copying text from the screen, and asking about what's on it ([plan 6](../plans/6-screen-tools.md))
-- Asking Claude in VS Code ([plan 2](../plans/2-ask-agents.md)) and Muse ([plan 3](../plans/3-muse.md))
+- Asking Claude in VS Code ([plan 2](../plans/done/2-ask-agents.md)) and Muse ([plan 3](../plans/3-muse.md))
 - Speaking without the bar ([later list](../ARCHITECTURE.md#later))
 
 ## Understanding different wordings
