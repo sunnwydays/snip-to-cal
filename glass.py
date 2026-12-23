@@ -29,6 +29,7 @@ ICONS = "Segoe Fluent Icons"
 SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
 RADIUS = 8
 MARGIN = 16
+BODY_SHARE = 0.45      # most of the screen's height a card's long text takes
 SHADOW_PAD = 24
 
 _FONT_FILES = {
@@ -916,6 +917,10 @@ class Card:
         self._busy_timer = None
         self._busy_angle = 0
         self._items = []          # recorded layout ops from build()
+        self._scroll = 0          # first line of a long body shown
+        self._scroll_max = 0
+        self._page = 1
+        self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self._close_hit = None    # (x0, y0, x1, y1)
         self._hover_key = None    # ("close",) or ("btn", idx) or None
@@ -930,6 +935,7 @@ class Card:
         self.root.bind("<Leave>", self._on_leave)
         self.root.bind("<Motion>", self._on_motion)
         self.root.bind("<ButtonRelease-1>", self._on_click)
+        self.root.bind("<MouseWheel>", lambda e: self.scroll(-3 if e.delta > 0 else 3))
 
     def px(self, n):
         return int(round(n * self.scale))
@@ -961,6 +967,17 @@ class Card:
     def bullet(self, text, tag=None):
         self._has_list = True
         self._items.append(("bullet", text, tag))
+
+    def body(self, text):
+        """Long text: as much as fits, and the wheel or the scrollbar shows the rest."""
+        self._has_list = True
+        self._items.append(("body", text))
+
+    def scroll(self, lines):
+        to = max(0, min(self._scroll_max, self._scroll + lines))
+        if to != self._scroll and self.shown:
+            self._scroll = to
+            self._redraw()
 
     def footer(self, text):
         self._items.append(("footer", text))
@@ -1028,6 +1045,21 @@ class Card:
                 if tag_mode == "below":
                     y += px(3) + f_tag.height
                 y += px(9)
+            elif kind == "body":
+                _, text = item
+                fnt = gdi_font("regular", px(14))
+                lines = []
+                for raw in text.splitlines():       # keep indentation, as in code
+                    indent = raw[:len(raw) - len(raw.lstrip())][:12]
+                    lines += [indent + x for x in wrap_text_gdi(raw, fnt, max_body - px(12) - fnt.measure(indent))]
+                step = fnt.height + px(3)
+                room = int(self.root.winfo_screenheight() * BODY_SHARE)
+                shown = max(3, min(len(lines), room // step))
+                self._page, self._scroll_max = shown - 1, len(lines) - shown
+                self._scroll = min(self._scroll, self._scroll_max)
+                content_w = max_body
+                ops.append(("body", y, lines[self._scroll:self._scroll + shown], fnt, step, len(lines)))
+                y += shown * step + px(4)
             elif kind == "footer":
                 _, text = item
                 lh = f_footer.height
@@ -1095,7 +1127,7 @@ class Card:
         draw = ImageDraw.Draw(canvas)
         text_ops = []
         self._btn_hits = []
-        self._close_hit = None
+        self._close_hit = self._track = None
         btn_global_idx = 0
 
         for op in ops:
@@ -1140,6 +1172,20 @@ class Card:
                     else:
                         ty = pad + oy + lh + (len(lines) - 1) * step + px(2)
                         text_ops.append((tx, ty, tag, f_tag, (148, 200, 255, 240)))
+            elif kind == "body":
+                _, oy, lines, fnt, step, total = op
+                for li, ln in enumerate(lines):
+                    text_ops.append((bx_start + fnt.measure(ln[:len(ln) - len(ln.lstrip())]), pad + oy + li * step,
+                                     ln.lstrip(), fnt, (255, 255, 255, 242)))
+                if total > len(lines):
+                    top, tall = pad + oy, len(lines) * step
+                    thumb = max(px(24), tall * len(lines) // total)
+                    ty = top + (tall - thumb) * self._scroll // self._scroll_max
+                    draw.rounded_rectangle((body_right - px(4), top, body_right, top + tall), px(2),
+                                           fill=(255, 255, 255, 30))
+                    draw.rounded_rectangle((body_right - px(4), ty, body_right, ty + thumb), px(2),
+                                           fill=(255, 255, 255, 170))
+                    self._track = (body_right - px(12), top, body_right + px(6), top + tall, ty + thumb // 2)
             elif kind == "footer":
                 _, oy, text, _ = op
                 text_ops.append((bx_start, pad + oy, text, f_footer, (255, 255, 255, 155)))
@@ -1153,7 +1199,7 @@ class Card:
                 for bx_rel, bw, bh, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
-                    is_primary = (label in ("Open", "Add anyway"))
+                    is_primary = (label in ("Open", "Add anyway", "Copy"))
                     hov = self._hover_key == ("btn", btn_global_idx)
                     if is_primary:
                         fill = (255, 255, 255, 245 if hov else 230)
@@ -1184,6 +1230,11 @@ class Card:
                 return ("btn", i)
         return None
 
+    def _redraw(self):
+        if self.shown and self._items:
+            img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+            self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+
     def _on_motion(self, event):
         key = self._hit_at(event.x, event.y)
         self.root.configure(cursor="hand2" if key else "")
@@ -1203,6 +1254,11 @@ class Card:
 
     def _on_click(self, event):
         key = self._hit_at(event.x, event.y)
+        if self._track:     # a click on the scrollbar, above or below its thumb
+            x0, y0, x1, y1, middle = self._track
+            if x0 <= event.x <= x1 and y0 <= event.y <= y1:
+                self.scroll(-self._page if event.y < middle else self._page)
+                return
         if key == ("close",):
             self.close()
         elif key and key[0] == "btn":
@@ -1224,6 +1280,7 @@ class Card:
             self.root.after_cancel(self._busy_timer)
             self._busy_timer = None
         self._items = []
+        self._track = None
         self._has_list = False
         self._icon = icon
         self._hover_key = None
