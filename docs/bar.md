@@ -67,7 +67,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows** depends on how long the request takes. Up to 3 seconds, the answer replaces the bar. Slower answers appear in the bottom-right corner. A simple confirmation that replaces the bar stays for **0.5 seconds from when it first appears**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
+**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **0.5 seconds from when it first appears**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 160 ms. The half-second starts when the confirmation text appears. There is no loading wheel for these controls.
 
@@ -162,7 +162,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | --- | --- |
 | Hotkeys | `HOTKEYS` in `bar.py` |
 | Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
-| How long before results move to the corner | `INSTANT_S` in `bar.py` |
+| How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
 | How long an answer stays | `ANSWER_S` in `actions.py` |

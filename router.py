@@ -336,6 +336,18 @@ def shows_itself(text, call=None):
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 
+def needs_haiku(text, call=None):
+    """Whether working out the request takes Haiku, so it starts in the corner."""
+    if call:
+        return False
+    if corrections.is_correction(text):
+        return True
+    try:
+        return not _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return False
+
+
 def _save_shot(shot, ts):
     CAPTURES.mkdir(exist_ok=True)
     path = CAPTURES / f"ask_{ts}.png"

@@ -45,7 +45,7 @@ ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
-INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
+INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 QUICK_CARD_S = 0.5          # time on screen, starting with the first result frame
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
@@ -1132,6 +1132,8 @@ class Bar:
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         stay = stay or self._quick_control
+        # Haiku takes long enough that you've moved on, so its card never starts where the bar was
+        corner = bool(wrong) or router.needs_haiku(text, call)
         if stay:
             self.request += 1
             self.typed += 1
@@ -1148,17 +1150,18 @@ class Bar:
             snipping = actions.snip_phrase(text)
             fold_to = None
             if not snipping and (wrong or not router.shows_itself(text, call)):
-                fold_to = self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot(),
-                                         from_bar=True)
+                fold_to = self.show_card(actions.Result(text, seconds=30), pending=True,
+                                         spot=None if corner else self.spot(), from_bar=True)
                 waiting = self.card
-                self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and waiting.shown and self.show_card(
-                    actions.Result(text, seconds=30), pending=True))
+                if not corner:
+                    self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and waiting.shown
+                                    and self.show_card(actions.Result(text, seconds=30), pending=True))
             self.close(fade=not snipping, fold_to=fold_to)
         request, start = self.request, time.time()
 
         def work():
             result = self.handle(text, call, shot, wrong=wrong) if wrong else self.handle(text, call, shot)
-            self.root.after(0, lambda: self.done(result, request, stay, start))
+            self.root.after(0, lambda: self.done(result, request, stay, start, corner))
         threading.Thread(target=work, daemon=True).start()
 
     def copy_text(self):
@@ -1188,7 +1191,7 @@ class Bar:
         """Where the bar is, for a card that takes its place."""
         return self.x + self.width // 2, self.y
 
-    def done(self, result, request, stay, start):
+    def done(self, result, request, stay, start, corner):
         took = time.time() - start
         in_bar = stay and request == self.request
         left = self.left_at >= start      # you clicked away, so it all goes to the corner
@@ -1214,7 +1217,7 @@ class Bar:
             if self.card and self.card._icon == "busy":
                 self.card.close()
         else:
-            spot = self.spot() if took <= INSTANT_S and not left else None
+            spot = self.spot() if took <= INSTANT_S and not (left or corner) else None
             fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
             self.close(give_back=not result.took_focus, fold_to=fold_to)
