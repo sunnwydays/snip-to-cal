@@ -14,7 +14,7 @@ import shortcuts
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 MAX_APPS = 3
 MAX_TYPED_FILES = 3
-MAX_RECENT = 2
+MAX_RECENT = 3
 NOISE = re.compile(r"uninstall|help|documentation|readme|release notes|website|manual|faq|eula|sample|license", re.I)
 FILLER = {"find", "open", "show", "me", "my", "the", "a", "for", "where", "is", "search", "look", "locate", "file",
           "files", "folder", "folders"}
