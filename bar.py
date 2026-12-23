@@ -147,7 +147,8 @@ class Bar:
         load_fonts()
         self.root = tk.Tk()
         self.root.withdraw()
-        self._live = LiveBackdrop(self.root, self._area, self._backdrop_changed)
+        self._live = LiveBackdrop(self.root, self._area, self._backdrop_changed,
+                                  lambda: self.pill_lw.animating() or self.sheet_lw.animating())
         capture_behind(0, 0, 1, 1)      # the first grab is slow, so do it before the bar is needed
         self.scale = scale_of(self.root)
         self.width = self.px(WIDTH)
@@ -761,7 +762,7 @@ class Bar:
             self.render_pill(show=show)
             self.render_sheet(show=show)
 
-    def close(self, give_back=True):
+    def close(self, give_back=True, fade=True):
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
@@ -777,8 +778,8 @@ class Bar:
         if give_back and had_focus and self.prev:
             set_focus(self.prev)
         self._live.stop()
-        self.sheet_lw.hide()
-        self.pill_lw.hide()
+        self.sheet_lw.hide(fade=fade)
+        self.pill_lw.hide(fade=fade)
         self.shot = None
         self.correcting = None
         self.dictating = None
@@ -974,7 +975,7 @@ class Bar:
             self.entry.configure(state="disabled")
             self.show_rows([], -1)
         else:
-            self.close()
+            self.close(fade=False)
         if not stay and not actions.snip_phrase(text):      # a snip needs the screen to itself
             self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
             waiting = self.card
@@ -1001,9 +1002,9 @@ class Bar:
 
         def hide():
             if self.pill_lw.shown:
-                self.close()
+                self.close(fade=False)
             if self.card:
-                self.card.close()
+                self.card.close(fade=False)
                 self.card = None
             done.set()
         self.root.after(0, hide)
@@ -1033,7 +1034,7 @@ class Bar:
                                               request=result.request, seconds=10))
             return
         if in_bar:
-            self.close(give_back=not result.took_focus)
+            self.close(give_back=not result.took_focus, fade=False)
         elif stay and result.files and not left:     # Esc dropped the search
             return
         tone(result.ok)
@@ -1056,8 +1057,11 @@ class Bar:
 
     def show_card(self, result, pending=False, spot=None, start=None):
         """start: when the request was sent, which a plain success counts its time from."""
+        from_height = None
         if self.card:
-            self.card.close()
+            if self.card.shown and self.card._icon == "busy" and self.card.spot == spot and not pending:
+                from_height = self.card._card_size[1]
+            self.card.close(fade=False)
         self.card = card = Card(self.root, spot)
         if self.popup:      # sit above the reminder, which stays in the corner
             card.lift = self.popup._card_size[1] + self.px(10)
@@ -1159,7 +1163,7 @@ class Bar:
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.show(build, close_after=seconds, icon=icon)
+        card.show(build, close_after=seconds, icon=icon, from_height=from_height)
         if not pending and not seconds:     # it doesn't time out, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:
@@ -1220,7 +1224,7 @@ class Bar:
     def show_popup(self, due):
         """One card for everything due. It stays until dismissed and never takes focus."""
         if self.popup:
-            self.popup.close()
+            self.popup.close(fade=not due)
             self.popup = None
         if not due:
             return

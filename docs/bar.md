@@ -46,6 +46,8 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 
 **Before you type**, the bar offers today's schedule, the Buy list and your last two requests.
 
+The bar, suggestions and cards fade in even when Windows animation effects are off. You can type immediately. A loading card expands to fit a taller answer.
+
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
 
 | Key | Does |

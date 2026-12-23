@@ -462,9 +462,10 @@ class LiveBackdrop:
 
     EVERY_MS = 120
 
-    def __init__(self, root, area, changed):
+    def __init__(self, root, area, changed, paused):
         """area() gives (x, y, w, h), or None to skip a turn. changed() redraws the window."""
         self.root, self.area, self.changed = root, area, changed
+        self.paused = paused
         self.raw = self.blurred = self.timer = None
         self.box = None
 
@@ -500,7 +501,7 @@ class LiveBackdrop:
     def _look(self):
         self.timer = None
         began = time.perf_counter()
-        if self.grab():
+        if not self.paused() and self.grab():
             self.changed()
         took = int((time.perf_counter() - began) * 1000)
         self.timer = self.root.after(max(self.EVERY_MS, took * 3), self._look)   # never most of the main thread
@@ -895,7 +896,7 @@ _typed(g32, "DeleteObject", ctypes.c_int, _P)
 _typed(g32, "DeleteDC", ctypes.c_int, _P)
 
 
-def _update_layered(hwnd, img_rgba, x, y):
+def _update_layered(hwnd, img_rgba, x, y, opacity=255):
     """Push a premultiplied-alpha RGBA PIL image directly to a WS_EX_LAYERED Win32 window."""
     w, h = img_rgba.size
     raw = img_rgba.convert("RGBa").tobytes("raw", "BGRa")
@@ -909,7 +910,7 @@ def _update_layered(hwnd, img_rgba, x, y):
     pt_d = _POINT(int(x), int(y))
     pt_s = _POINT(0, 0)
     sz = _SIZE(w, h)
-    bf = _BLENDFUNCTION(0, 0, 255, 1)  # AC_SRC_OVER, AC_SRC_ALPHA
+    bf = _BLENDFUNCTION(0, 0, opacity, 1)  # AC_SRC_OVER, AC_SRC_ALPHA
     ok = u32.UpdateLayeredWindow(hwnd, hdc_s, ctypes.byref(pt_d), ctypes.byref(sz),
                                  hdc_m, ctypes.byref(pt_s), 0, ctypes.byref(bf), 2)
     g32.SelectObject(hdc_m, old)
@@ -942,12 +943,52 @@ class LayeredWindow:
         self.last_img = None
         self.rect = (0, 0, 0, 0)
         self._placed = None     # the size and place tkinter was last given
+        self._frame = None
+        self._opacity = 255
+        self._leaving = False
 
-    def present(self, img_rgba, x, y, show=True):
+    def _cancel_frame(self):
+        if self._frame:
+            self.win.after_cancel(self._frame)
+            self._frame = None
+
+    def animating(self):
+        return self._frame is not None
+
+    def _animate(self, ms, draw):
+        """One clock per window. Drop late frames instead of queuing work behind input."""
+        self._cancel_frame()
+        start = time.perf_counter()
+
+        def tick():
+            self._frame = None
+            t = min(1, (time.perf_counter() - start) * 1000 / ms)
+            draw(1 - (1 - t) ** 3)
+            if t < 1:
+                self._frame = self.win.after(16, tick)
+
+        tick()
+
+    def _click_through(self, leaving):
+        import win32con
+        import win32gui
+        self._leaving = leaving
+        style = win32gui.GetWindowLong(self.hwnd, win32con.GWL_EXSTYLE)
+        flag = win32con.WS_EX_TRANSPARENT
+        win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
+
+    def present(self, img_rgba, x, y, show=True, rise=0, from_height=None, anchor_bottom=False):
+        opening = show and not self.shown
+        if self._leaving:
+            self._cancel_frame()
+            self._click_through(False)
+        animate = opening or rise or from_height is not None
+        if animate or self.rect != (x, y, *img_rgba.size):
+            self._cancel_frame()
+            self._opacity = 255
         w, h = img_rgba.size
         self.last_img = img_rgba
         self.rect = (int(x), int(y), w, h)
-        opening = show and not self.shown
         if opening or self.rect != self._placed:    # this also runs waiting redraws, so not on every key
             self._placed = self.rect
             self.win.geometry(f"{w}x{h}+{int(x)}+{int(y)}")
@@ -955,26 +996,58 @@ class LayeredWindow:
                 self.win.deiconify()
                 self.shown = True
             self.win.update_idletasks()
-        return _update_layered(self.hwnd, img_rgba, int(x), int(y))
+        if animate and (from_height is None or from_height < h):
+            def enter(t):
+                # Use the latest text, even if the user typed during the fade.
+                img = self.last_img
+                self._opacity = round(110 + 145 * t) if from_height is None else 255
+                dy = round(rise * (1 - t))
+                if from_height is not None:
+                    # Reveal the answer from the top, keeping its bottom edge and shadow intact.
+                    cut = round((h - from_height) * (1 - t))
+                    if cut:
+                        seam = h - SHADOW_PAD - 14
+                        img = img.crop((0, 0, w, h - cut))
+                        img.paste(self.last_img.crop((0, seam, w, h)), (0, seam - cut))
+                        if anchor_bottom:
+                            dy += cut
+                _update_layered(self.hwnd, img, x, y + dy, self._opacity)
 
-    def move(self, x, y):
-        if self.last_img is not None:
-            w, h = self.last_img.size
-            self.rect = (int(x), int(y), w, h)
-            _update_layered(self.hwnd, self.last_img, int(x), int(y))
+            self._animate(110, enter)
+        else:
+            _update_layered(self.hwnd, img_rgba, x, y, self._opacity)
 
-    def hide(self):
-        if self.win.winfo_exists():
-            self.win.withdraw()
+    def hide(self, fade=False, destroy=False):
+        self._cancel_frame()
+        visible = self.shown
         self.shown = False
+        finish = self.destroy if destroy else self.win.withdraw
+        if fade and visible:
+            self._click_through(True)
+            x, y, _, _ = self.rect
+            opacity = self._opacity
+
+            def leave(t):
+                if t == 1:
+                    self._click_through(False)
+                    finish()
+                else:
+                    _update_layered(self.hwnd, self.last_img, x, y, round(opacity * (1 - t)))
+
+            self._animate(90, leave)
+        else:
+            if self._leaving:
+                self._click_through(False)
+            finish()
 
     def lift(self):
         if self.win.winfo_exists():
             self.win.lift()
 
     def destroy(self):
-        _OURS.discard(self.hwnd)
+        self._cancel_frame()
         if self.win.winfo_exists():
+            _OURS.discard(self.hwnd)
             self.win.destroy()
         self.shown = False
 
@@ -1093,7 +1166,7 @@ class Card:
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._icon = None
         self._has_list = False
-        self._live = LiveBackdrop(self.root, self._area, self._redraw)
+        self._live = LiveBackdrop(self.root, self._area, self._redraw, self.lw.animating)
         self._card_size = (0, 0)
         self._pos = (0, 0)
         self._place = (0, 0, 0, 0)  # (card_w, card_h, screen_x, screen_y)
@@ -1111,7 +1184,12 @@ class Card:
         w, h, x, y = self._place
         return x, y, w, h
 
-    def close(self):
+    def close(self, fade=True):
+        if not self.shown:
+            if not fade:
+                self.lw.destroy()
+            return
+        self.shown = False
         self._live.stop()
         if self.timer:
             try:
@@ -1125,7 +1203,7 @@ class Card:
             except tk.TclError:
                 pass
             self._busy_timer = None
-        self.lw.destroy()
+        self.lw.hide(fade=fade, destroy=True)
 
     # ---- builder API
 
@@ -1162,7 +1240,7 @@ class Card:
 
     # ---- layout & rendering
 
-    def _measure_and_render(self, backdrop=None, busy_angle=0):
+    def _measure_and_render(self, backdrop=None, busy_angle=0, measure_only=False):
         px = self.px
         pad_x = px(20)
         pad_y = px(18)
@@ -1268,6 +1346,8 @@ class Card:
             y -= px(4)
         card_h = max(px(60), y + pad_y)
         self._card_size = (card_w, card_h)
+        if measure_only:
+            return
 
         # A lone message (e.g. while a request runs) sits level with its icon
         icon_mid = None
@@ -1454,9 +1534,12 @@ class Card:
         self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
         self._busy_timer = self.root.after(50, self._spin_busy)
 
-    def show(self, build, close_after=None, icon=None):
+    def show(self, build, close_after=None, icon=None, from_height=None):
         """icon: "good", "bad", "busy", "list", "schedule", or None."""
         asked = time.time()     # drawing the card counts towards close_after
+        if self.shown and self._icon == "busy":
+            from_height = self._card_size[1]
+        self._live.stop()
         if self._busy_timer:
             self.root.after_cancel(self._busy_timer)
             self._busy_timer = None
@@ -1468,24 +1551,18 @@ class Card:
         build()
 
         # First pass to get dimensions
-        self._measure_and_render(backdrop=None, busy_angle=self._busy_angle)
+        self._measure_and_render(measure_only=True)
         w, h = self._card_size
         x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
         y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
         if self.spot:
             x, y = self.spot[0] - w // 2, self.spot[1]
 
-        self._pos = (x, y)
         self._place = (w, h, x, y)
         self._live.grab()
         img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
 
-        if self.shown:
-            self.lw.present(img, x - self.pad, y - self.pad, show=True)
-            self._live.start()
-        else:
-            self.shown = True
-            self._rise(img)
+        self._present(img, from_height)
 
         if icon == "busy":
             self._busy_timer = self.root.after(50, self._spin_busy)
@@ -1494,6 +1571,7 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         if close_after:
+            self._quick = close_after <= 0.5
             self.deadline = asked + close_after
             left = int((self.deadline - time.time()) * 1000)
             self.timer = self.root.after(max(1, min(500, left)), self._tick)
@@ -1506,27 +1584,24 @@ class Card:
         y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
         self._place = (w, h, x, y)
         self._live.grab()
-        self._rise(self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle))
+        self._present(self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle), docking=True)
 
-    def _rise(self, img, step=0, steps=9):
-        if not self.root.winfo_exists():
-            return
-        self._live.stop()       # until it has stopped moving
-        w, h, x, y = self._place
-        left = 0 if self.spot else (1 - step / steps) ** 3
-        self._pos = (x, y + self.px(22 * left))
-        self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=True)
-        if step < steps:
-            self.root.after(14, self._rise, img, step + 1, steps)
-        else:
-            self._live.start()
+    def _present(self, img, from_height=None, docking=False):
+        self._pos = x, y = self._place[2:]
+        rise = self.px(12) if not self.spot and (docking or not self.shown) and from_height is None else 0
+        self.shown = True
+        if from_height is not None:
+            from_height += self.pad * 2
+        self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_height=from_height,
+                        anchor_bottom=not self.spot)
+        self._live.start()
 
     def _tick(self):
         self.timer = None
         if self.hover:
             self.deadline = max(self.deadline, time.time() + 5)
         if time.time() >= self.deadline:
-            self.close()
+            self.close(fade=not self._quick)
         else:
             left = int((self.deadline - time.time()) * 1000) + 1
             self.timer = self.root.after(max(1, min(500, left)), self._tick)
