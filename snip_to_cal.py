@@ -15,13 +15,14 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import sys
 import threading
 import time
 import traceback
 import webbrowser
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from glass import CAPTION_SIZE, DIM, Card
 
@@ -119,12 +120,14 @@ EVENT_TOOL = {
                         "date": {"type": "string", "description": "YYYY-MM-DD"},
                         "start": {"type": ["string", "null"], "description": "HH:MM 24h, null if all-day"},
                         "end": {"type": ["string", "null"], "description": "HH:MM 24h, null if unknown"},
+                        "zone": {"type": ["string", "null"], "description": "Time zone written next to the time, as an IANA name ('America/Los_Angeles' for Pacific Time) or an offset ('UTC-5'). null if none is written"},
                         "location": {"type": ["string", "null"]},
                         "notes": {"type": ["string", "null"], "description": "Useful details from the image, 1-2 lines"},
-                        "differs": {"type": ["string", "null"], "description": "Where the user's words differ from what is shown, else null. Never repeat this in unsure"},
-                        "unsure": {"type": ["string", "null"], "description": "What you could not read or had to guess, else null"},
+                        "remarks": {"type": ["string", "null"], "description": "Anything assumed, e.g. the year, or where the user's words differ. Not shown to the user"},
+                        "in_doubt": {"type": "string", "enum": ["nothing", "day", "time", "place"], "description": "What the user must check because it may be wrong. Usually 'nothing'"},
+                        "unsure": {"type": ["string", "null"], "description": "If something is in doubt, what: max 12 words. Else null"},
                     },
-                    "required": ["title", "date", "start", "end", "location", "notes", "differs", "unsure"],
+                    "required": ["title", "date", "start", "end", "zone", "location", "notes", "remarks", "in_doubt", "unsure"],
                 },
             },
             "none_reason": {"type": ["string", "null"], "description": "If no events: why"},
@@ -143,6 +146,29 @@ def png_for_haiku(img):
     return buf.getvalue()
 
 
+def to_local(ev):
+    """Change an event's times from the zone they were shown in to TZ. False if the zone isn't known."""
+    zone = ev.get("zone")
+    if not zone or not ev.get("start"):
+        return True
+    offset = re.fullmatch(r"(?:UTC|GMT)?\s*([+\-−–])(\d{1,2})(?::?(\d{2}))?", zone.strip(), re.I)
+    try:
+        if offset:
+            size = dt.timedelta(hours=int(offset[2]), minutes=int(offset[3] or 0))
+            tz = dt.timezone(size if offset[1] == "+" else -size)
+        else:
+            tz = ZoneInfo(zone.strip())
+        moved = {}
+        for k in ("start", "end"):
+            if ev.get(k):
+                shown = dt.datetime.combine(dt.date.fromisoformat(ev["date"]), dt.time.fromisoformat(ev[k]), tz)
+                moved[k] = shown.astimezone(ZoneInfo(TZ))
+    except (ValueError, OSError, ZoneInfoNotFoundError):
+        return False
+    ev.update({k: f"{t:%H:%M}" for k, t in moved.items()}, date=moved["start"].date().isoformat())
+    return True
+
+
 def extract_events(png: bytes = None, text: str = None, request: str = None):
     """Events in a screenshot, or in text. request is what the user asked for, to pick which ones."""
     import anthropic
@@ -159,12 +185,16 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         "- One event per dated item. Skip things with no date.\n"
         "- No year shown: use the next occurrence on or after today.\n"
         "- Deadline with a time ('due 11:59 pm'): title 'Due: <thing>', start = due time, end null.\n"
+        "- A time shown in another time zone: write date, start and end exactly as shown, and the zone in `zone`. "
+        "It is converted afterwards.\n"
         "- No time at all: start and end null (all-day).\n"
         "- Course codes (e.g. ECE345) go at the start of the title.\n"
         "- Relative dates in a dated post/email resolve from that post's date, not today.\n"
-        "- `unsure`: only when you genuinely could not read something or two readings are plausible "
-        "(blurry digit, AM vs PM unclear, which week 'next Friday' means). Max 12 words. "
-        "Picking the next occurrence for a missing year is normal, not unsure. Otherwise null.\n"
+        "- `in_doubt`: only when what you wrote may well be wrong: a day, time or place you could not read, or two "
+        "readings are plausible (blurry digit, AM vs PM unclear, which week 'next Friday' means). `unsure` says "
+        "what. Anything you settled goes in `remarks` and leaves `in_doubt` 'nothing': the next occurrence for a "
+        "missing year, a time zone, a place that isn't given, picking one of "
+        "several sessions.\n"
         "- Skip cancellations and non-events ('office hours cancelled'); mention them nowhere.\n"
         "- Ignore dates that are only context (e.g. 'posted on', email sent date).\n"
         "- Only use dates actually written in the image or derivable from it. If an item has no visible date "
@@ -183,7 +213,7 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
             "length or place for the event, or add a note, output theirs and take only the rest from what is shown. "
             "'the midterm but in BA 1130' -> location 'BA 1130', whatever room is shown. 'but it starts at 3' -> "
             "start '15:00'; if the end shown no longer fits, end null. 'save this as X' or 'call it X' -> title X. "
-            "Such a change is what they want: note it in `differs`, never in `unsure`."
+            "Such a change is what they want: note it in `remarks`, and it is not in doubt."
         )
     client = anthropic.Anthropic()
     if png:
@@ -205,10 +235,16 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         messages=[{"role": "user", "content": content + [{"type": "text", "text": ask}]}],
     )
     out = next(b for b in msg.content if b.type == "tool_use").input
-    for ev in out.get("events", []):
+    if msg.stop_reason == "refusal" or "events" not in out:
+        raise RuntimeError(f"Haiku gave no usable answer ({msg.stop_reason})")
+    for ev in out["events"]:
         for k, v in ev.items():
             if isinstance(v, str) and v.strip().lower() in ("", "null", "none"):
                 ev[k] = None
+        if not to_local(ev):
+            ev.update(in_doubt="time", unsure=f"Time zone not converted: {ev['zone']}")
+        doubt = ev.get("in_doubt") or "nothing"     # a remark alone must not mark the event "??"
+        ev["unsure"] = None if doubt == "nothing" else ev.get("unsure") or f"The {doubt} may be wrong"
     return out
 
 # ---------------------------------------------------------------- Calendar
