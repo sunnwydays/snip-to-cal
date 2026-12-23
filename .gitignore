@@ -7,6 +7,8 @@ captures/
 log.jsonl
 bar.jsonl
 nicknames.json
+corrections.json
+words.txt
 error.log
 run.out
 *.lnk

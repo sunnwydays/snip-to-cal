@@ -41,6 +41,10 @@ class Result:
     footer: str = ""                              # subtle footer text (e.g. "+ 3 more")
     icon: str = None                              # optional card icon override ("list", "schedule", etc.)
     subtitle: str = ""                            # optional right-aligned header subtitle (e.g. "7 items")
+    changed: str = ""           # what it left behind, told to the user if the request turns out to be wrong
+    notes: list = field(default_factory=list)     # lines under any card, about corrections
+    saved: str = None           # the words a correction was just saved for
+    request: dict = None        # the log row, so the card can offer "Wrong"
 
 # ---------------------------------------------------------------- apps
 
@@ -285,6 +289,8 @@ def add_note(text, category, force=False):
         lines.append(f"Not added: {s['input']}. Looks like: {', '.join(_text(m) for m in s['matches'][:2])}")
     where = (added or skipped or similar or [{}])[0].get("category") or category or "Dash"
     res = Result(f"Added to {where}" if added else f"Nothing new in {where}", lines, ok=bool(added or skipped))
+    if added:
+        res.changed = f"“{', '.join(_text(n) for n in added)}” was added to {where} in Dash"
     if similar:
         again = "\n".join(s["input"] for s in similar)
         res.buttons = [("Add anyway", lambda: add_note(again, where, True))]
@@ -327,7 +333,7 @@ def complete_note(search, category):
         out = _dash("POST", "/api/notes/complete", json={"ids": [note["id"]]})
         if out.get("errors"):
             return Result("Couldn't tick it off", [out["errors"][0]["error"]], ok=False)
-        return Result("Done", [_text(note)])
+        return Result("Done", [_text(note)], changed=f"“{_text(note)}” is ticked off in Dash")
     if len(notes) == 1:
         return tick(notes[0])
     return Result("Which one?", buttons=[(f"{_text(n)[:60]} · {n['category']}", lambda n=n: tick(n))

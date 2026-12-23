@@ -1,5 +1,5 @@
-"""Decides what a request means. Questions for agents, app names, nicknames and web searches go directly,
-everything else through Haiku."""
+"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames and web searches go
+directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import actions
 import agents
+import corrections
 from actions import Result
 from snip_to_cal import CAPTURES, MODEL, TZ
 
@@ -67,6 +68,10 @@ TOOLS = [
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
+corrections.ENUMS.update((t["name"], k) for t in TOOLS for k, v in t["input_schema"]["properties"].items()
+                         if "enum" in v)
+NEW_REQUEST = _tool("new_request", "The new words are a separate request, not about the earlier one.")
+
 SYSTEM = """You route one spoken or typed request to a tool. Always call a tool; never answer in text.
 The text comes from dictation, so expect misheard words and fix obvious ones.
 Use one tool per task. Only call several when the user clearly asks for several things.
@@ -98,17 +103,17 @@ def client():
     return _client
 
 
-def ask_haiku(text):
-    """[(tool name, input)] for the request."""
+def ask_haiku(text, fix=None, examples=True):
+    """[(tool name, input)] for the request. With fix, text corrects the request described there."""
     now = dt.datetime.now(ZoneInfo(TZ))
     cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
     system = (f"{SYSTEM}\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
-              f"Now: {now:%A %Y-%m-%d %H:%M}")
+              f"Now: {now:%A %Y-%m-%d %H:%M}{corrections.prompt(examples)}")
     msg = client().messages.create(
-        model=MODEL, max_tokens=2000, system=system, tools=TOOLS,
+        model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
-        messages=[{"role": "user", "content": text}])
+        messages=[{"role": "user", "content": corrections.question(fix, text) if fix else text}])
     calls = [(b.name, b.input) for b in msg.content if b.type == "tool_use"]
     if msg.stop_reason != "tool_use" or not calls:
         raise RuntimeError(f"Haiku gave no usable answer ({msg.stop_reason})")
@@ -157,6 +162,9 @@ def _direct(text):
     asked = agents.parse(text)
     if asked:
         return [("ask_agent", asked)], None
+    saved = corrections.replay(text)
+    if saved:
+        return saved, None
     phrase = actions.app_phrase(text)
     learned = actions.nickname(phrase)
     if learned:
@@ -177,32 +185,96 @@ def _save_shot(shot, ts):
     return str(path)
 
 
-def handle(text, call=None, shot=None):
+def _last_request():
+    return next((row for row in reversed(history) if row.get("text")), None)
+
+
+def _reroute(text, fix):
+    """(calls, is it a correction) for words said after a wrong result. calls is None for an unrelated request."""
+    meant = corrections.is_correction(text)
+    asked = agents.parse(corrections.without_meant(text))
+    if asked:   # goes word for word; only "no, I meant ask ..." makes it a correction
+        return [("ask_agent", asked)], meant
+    calls = ask_haiku(text, fix)
+    if any(name == "new_request" for name, _ in calls):
+        return None, False
+    return calls, True
+
+
+def _save(fix, calls, row, result):
+    """After a corrected action works, remember it."""
+    wanted = [(name, {k: v for k, v in args.items() if k != "image"}) for name, args in calls]
+    pair = {"said": fix["said"], "did": fix["tried"][0]["calls"], "wanted": wanted}
+    failed = [t["calls"] for t in fix["tried"][1:]]
+    if failed:
+        pair["failed"] = failed
+    try:
+        saved = corrections.add(pair)
+    except OSError:
+        saved = False
+    if saved:
+        result.saved = row["saved"] = fix["said"]
+        result.notes.append(f"Saved what you meant by “{fix['said']}”")
+    else:
+        result.notes.append("Couldn't save it: check corrections.json")
+
+
+def handle(text, call=None, shot=None, wrong=None):
     """Do the request and return a Result. Never raises. With call, run that tool instead of working it out.
-    shot is the screen as an image; it is saved only if the request uses it."""
+    shot is the screen as an image; it is saved only if the request uses it.
+    wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request."""
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
+    if not wrong and not call and corrections.is_correction(text):
+        wrong = _last_request()
 
     def go():
-        calls, guess = ([call], None) if call else _direct(text)
-        by_haiku = not calls
+        calls, guess = ([call], None) if call else (None, None)
+        words, fix, by_haiku = text, None, False
+        if wrong and not call:
+            fix = row["fix"] = corrections.chain(wrong)     # kept even if this try fails
+            calls, correcting = _reroute(text, fix)
+            by_haiku = bool(calls) and calls[0][0] != "ask_agent"
+            if not correcting:
+                fix, words = None, corrections.without_meant(text)
+                del row["fix"]
+                row["text"] = words
+        if not calls:
+            calls, guess = _direct(words)
+            by_haiku = not calls
+            if by_haiku:
+                calls = ask_haiku(words)
         if by_haiku:
-            calls = ask_haiku(text)
             row["haiku_s"] = round(time.time() - t0, 1)
         if shot and calls[0][0] == "ask_agent":
             calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
+        if fix:     # the saved pair, if any, has just been called wrong
+            corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
-        result = merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
-        if by_haiku and result.ok and len(calls) == 1 and calls[0][0] == "open_app" and \
+        results = [_safely(row, lambda: run_tool(n, a)) for n, a in calls]
+        result = merge(results)
+        left = [r.changed for r in results if r.changed]
+        if left:
+            row["left"] = left
+        if fix:
+            # undo what the app can: a nickname the wrong guess taught it
+            if wrong.get("learned"):
+                actions.learn(wrong["learned"], None, replace=True)
+            result.notes += [f"Still to clean up: {x}" for x in wrong.get("left", [])]
+            if result.ok:
+                _save(fix, calls, row, result)
+        elif by_haiku and result.ok and len(calls) == 1 and calls[0][0] == "open_app" and \
                 not calls[0][1].get("new_window") and \
                 not calls[0][1].get("window"):
-            guess = actions.app_phrase(text)
+            guess = actions.app_phrase(words)
             if actions.learn(guess, calls[0][1]["name"]):
+                row["learned"] = guess
                 result.lines.append(f"“{guess}” will open this from now on")
         if result.ok and guess:
             result.guess, result.seconds = guess, 6
         return result
     result = _safely(row, go)
     row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
+    result.request = row
     log(row)
     return result

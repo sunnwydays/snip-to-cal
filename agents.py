@@ -320,7 +320,7 @@ def ask_agent(agent, question, project=None, image=None):
                               else "Read it before you send it")
             where = _project_of(hwnd)
             return Result(f"{agent} is ready", [f"{f'In {where}. ' if where else ''}Press Enter there to send"],
-                          took_focus=True)
+                          took_focus=True, changed=f"Your question is in {agent}'s box, not sent")
         except (Problem, comtypes.COMError) as e:
             title, line = e.args if isinstance(e, Problem) else ("VS Code changed while filling it in", "Ask again")
             return Result(title, [line], ok=False, seconds=12,
