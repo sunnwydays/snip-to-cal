@@ -919,7 +919,7 @@ _typed(g32, "DeleteDC", ctypes.c_int, _P)
 def _update_layered(hwnd, img_rgba, x, y, opacity=255):
     """Push a premultiplied-alpha RGBA PIL image directly to a WS_EX_LAYERED Win32 window."""
     w, h = img_rgba.size
-    raw = img_rgba.convert("RGBa").tobytes("raw", "BGRa")
+    raw = img_rgba.tobytes("raw", "BGRa")  # premultiply and swap channels in one pass
     hdc_s = u32.GetDC(0)
     hdc_m = g32.CreateCompatibleDC(hdc_s)
     bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -977,7 +977,7 @@ class LayeredWindow:
     def animating(self):
         return self._frame is not None
 
-    def _animate(self, ms, draw):
+    def _animate(self, ms, draw, first_frame_visible=False):
         """One clock per window. Drop late frames instead of queuing work behind input."""
         self._cancel_frame()
         start = time.perf_counter()
@@ -989,7 +989,10 @@ class LayeredWindow:
             if t < 1:
                 self._frame = self.win.after(16, tick)
 
-        tick()
+        if first_frame_visible:
+            self._frame = self.win.after(16, tick)
+        else:
+            tick()
 
     def blend_to(self, target, ms=BACKDROP_MS):
         """Blend two finished renders, including their tints. Input supersedes the blend."""
@@ -1005,7 +1008,7 @@ class LayeredWindow:
             self.last_img = target if t == 1 else Image.blend(start, target, t)
             _update_layered(self.hwnd, self.last_img, x, y)
 
-        self._animate(ms, draw)
+        self._animate(ms, draw, first_frame_visible=True)
         self._blending = True
 
     def _click_through(self, leaving):
@@ -1073,7 +1076,7 @@ class LayeredWindow:
                 else:
                     _update_layered(self.hwnd, self.last_img, x, y, round(opacity * (1 - t)))
 
-            self._animate(90, leave)
+            self._animate(90, leave, first_frame_visible=True)
         else:
             if self._leaving:
                 self._click_through(False)
