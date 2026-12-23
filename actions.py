@@ -192,6 +192,7 @@ def control_pc(action):
 # Haiku writes this where the copied text belongs, and it is filled in here, so the clipboard isn't sent to it
 CLIPBOARD = "{clipboard}"
 # Words that point at the clipboard. Without one, it isn't read.
+ON_SCREEN = re.compile(r"\bon (?:the |my )?screen\b", re.I)
 POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
 # What may be taken from the clipboard into each input, in characters
 CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000}
@@ -200,7 +201,9 @@ CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000}
 def clipboard_phrase(text):
     """(tool, input) if the request plainly means what is copied, e.g. "Google this." """
     words = " ".join(re.findall(r"[a-z]+", text.lower()))
-    if re.fullmatch(r"(google|search( the web)?( for)?|look up) (this|that|it|what i copied|(the |my )?clipboard)", words):
+    if re.fullmatch(r"(google|search( the web)?( for)?|look up) "
+                    r"((this|that)( (error|message|word|phrase|name|term|text))?|it|what i copied|(the |my )?clipboard)",
+                    words):
         return "search_web", {"query": CLIPBOARD}
     if re.fullmatch(r"(open|go to) (this|that|what i copied|(the |my )?clipboard|"
                     r"((this|that|the|my) )?(copied )?(link|url|website|address))", words):
@@ -238,9 +241,13 @@ def fill_clipboard(args, said):
     def uses(v):
         return any(map(uses, v)) if isinstance(v, list) else isinstance(v, str) and CLIPBOARD in v
 
+    if any("{screen}" in str(v) for v in args.values()):    # Haiku making up a placeholder
+        return None, Result("Can't read that from the screen yet", ["Copy it and say “this”"], ok=False)
     wanting = [k for k, v in args.items() if uses(v)]
     if not wanting:
         return args, None
+    if ON_SCREEN.search(said):
+        return None, Result("Can't read that from the screen yet", ["Copy it and say “this”"], ok=False)
     if not POINTS.search(said):
         return None, Result("Say “this” or “clipboard” to use what you copied", ok=False)
     text, problem = clipboard_text()
@@ -251,8 +258,10 @@ def fill_clipboard(args, said):
         value = text if key == "text" else " ".join(text.split())   # notes keep one item per line
         if len(value) > CLIPBOARD_MAX.get(key, 100):
             return None, Result("What you copied is too long for that", [f"{len(value)} characters"], ok=False)
-        if key == "url" and not web_link(value):
+        if key == "url" and args[key] == CLIPBOARD and not web_link(value):
             return None, Result("The clipboard isn't a link", [value[:100]], ok=False)
+        if key == "url" and args[key] != CLIPBOARD:     # part of an address, such as a site's search
+            value = quote_plus(value)
         fill = lambda v: v.replace(CLIPBOARD, value)
         filled[key] = [fill(v) for v in args[key]] if isinstance(args[key], list) else fill(args[key])
     return filled, None
@@ -262,6 +271,8 @@ def fill_clipboard(args, said):
 def web_query(text):
     """The query if the request plainly asks for a web search, e.g. "google best ramen"."""
     text = re.sub(r"[.!\s]+$", "", text.strip())
+    if re.search(r"\b(this|that|what i copied) (on|in) \w+$", text, re.I):
+        return None     # "search this on youtube": the copied text, on a site
     m = re.match(r"(?:google|look up|search (?:the )?(?:web|internet|online|google)(?: for)?)\s+(.+)", text, re.I)
     if m:
         return m[1]

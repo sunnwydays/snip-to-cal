@@ -108,14 +108,17 @@ the tools that say so can read. For add_event, a bare "this" means the screen.
 
 Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
-- "I need to email Sam tomorrow" -> add_note (a to-do, not a request to send email)
+- "I need to email Sam tomorrow" or "I need to return the form" -> add_note (still to do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
 - "add this to Buy" -> add_note text "{clipboard}", category "Buy"
+- "google this error" -> search_web query "{clipboard}"
+- "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
+- "add the item on screen to Buy" -> cant_do other (nothing can read it from the screen for this)
 - "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
 - "open my resume" -> find_files (a file, not an app)
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
-- "I called the dentist" -> complete_note search "dentist"
+- "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
