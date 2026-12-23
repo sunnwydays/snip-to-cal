@@ -2,33 +2,19 @@
 
 Uses Win32 UpdateLayeredWindow + fast BitBlt backdrop blur so windows get true semicircular pill corners,
 true 22px sheet/card corners, soft diffused drop shadows, glossy vertical sheen, and delicate translucent rims.
-
-Legacy symbols (DIM, DISPLAY, FG, FILL, FILL_HOVER, GLASS, GOOD, ICONS, MARGIN, RADIUS, SEARCH, TEXT, TINT, WARN,
-ACC, BOLD, CHECK, ALERT, Button, Spinner, draw_edge, fit_text, hwnd_of, load_fonts, make_dpi_aware, make_glass,
-no_focus, rounded, scale_of) are preserved for compatibility with snip_to_cal.py.
 """
 import ctypes
 import math
 import time
 import tkinter as tk
-import tkinter.font as tkfont
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageTk
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
-FG, DIM, WARN, ACC, GOOD = "#ffffff", "#cdd0d9", "#ffb340", "#0a84ff", "#30d158"
-FILL, FILL_HOVER = "#2c2f3c", "#414558"
-CHIP, CHIP_EDGE = "#222531", "#464b5e"
-SEL_FILL, SEL_EDGE = "#34394c", "#6a7290"
-HOVER_FILL = "#20232e"
-TINT = 0x9C241A18
-TEXT, DISPLAY, BOLD = "Inter", "Inter Display", "Inter SemiBold"
-ICONS = "Segoe Fluent Icons"
-SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
-RADIUS = 8
+FG, DIM, WARN = "#ffffff", "#cdd0d9", "#ffb340"
 MARGIN = 16
 BODY_SHARE = 0.45      # most of the screen's height a card's long text takes
 SHADOW_PAD = 44    # physical pixels, like the blur and offset below
@@ -72,38 +58,6 @@ def scale_of(win):
     return win.winfo_fpixels("1i") / 96
 
 
-def no_focus(win):
-    """Prevent a popup window from ever activating or stealing keyboard focus."""
-    import win32con
-    import win32gui
-
-    hwnd = hwnd_of(win)
-    style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-    win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE,
-                           style | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW)
-
-
-def make_glass(win):
-    """Legacy DWM acrylic helper preserved for external callers."""
-    class Accent(ctypes.Structure):
-        _fields_ = [("state", ctypes.c_int), ("flags", ctypes.c_int), ("color", ctypes.c_uint), ("anim", ctypes.c_int)]
-
-    class Attribute(ctypes.Structure):
-        _fields_ = [("id", ctypes.c_int), ("data", ctypes.c_void_p), ("size", ctypes.c_size_t)]
-
-    win.overrideredirect(True)
-    win.attributes("-topmost", True)
-    win.configure(bg=GLASS, highlightthickness=0)
-    win.update_idletasks()
-    hwnd = hwnd_of(win)
-    for attribute, value in ((33, 2), (34, -2)):
-        v = ctypes.c_int(value)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(v), 4)
-    accent = Accent(4, 0, TINT, 0)
-    data = Attribute(19, ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p), ctypes.sizeof(accent))
-    ctypes.windll.user32.SetWindowCompositionAttribute(hwnd, ctypes.byref(data))
-
-
 # ---------------------------------------------------------------- typography (PIL + Tk)
 
 def font_of(family="regular", size=14):
@@ -121,76 +75,6 @@ def font_of(family="regular", size=14):
                 f = ImageFont.load_default()
         _FONT_CACHE[key] = f
     return f
-
-
-def text_width(font, text):
-    if not text:
-        return 0
-    return max(0, int(round(font.getlength(text))))
-
-
-def line_metrics(font):
-    """(ascent, descent, height) for consistent vertical alignment."""
-    ascent, descent = font.getmetrics()
-    return ascent, descent, ascent + descent
-
-
-def fit_text(text, font, width):
-    """Shorten the middle so the text fits (works for both tkfont.Font and PIL ImageFont)."""
-    if hasattr(font, "measure"):
-        meas = font.measure
-    else:
-        meas = lambda s: text_width(font, s)
-    if meas(text) <= width:
-        return text
-    keep = len(text)
-    while keep > 4 and meas(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > width:
-        keep -= 1
-    return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
-
-
-def fit_text_pil(text, font, max_w, middle=False):
-    if text_width(font, text) <= max_w:
-        return text
-    if middle:
-        return fit_text(text, font, max_w)
-    keep = len(text)
-    while keep > 1 and text_width(font, text[:keep] + "…") > max_w:
-        keep -= 1
-    return text[:keep].rstrip() + "…"
-
-
-def wrap_text_pil(text, font, max_w):
-    """Word-wrap text into lines fitting max_w, splitting long unbroken words if needed."""
-    lines = []
-    for raw_line in (text or "").splitlines() or [""]:
-        words = raw_line.split()
-        if not words:
-            lines.append("")
-            continue
-        cur = words[0]
-        # Break single oversized word if needed
-        while len(cur) > 1 and text_width(font, cur) > max_w:
-            cut = len(cur) - 1
-            while cut > 1 and text_width(font, cur[:cut]) > max_w:
-                cut -= 1
-            lines.append(cur[:cut])
-            cur = cur[cut:]
-        for w in words[1:]:
-            cand = f"{cur} {w}"
-            if text_width(font, cand) <= max_w:
-                cur = cand
-            else:
-                lines.append(cur)
-                cur = w
-                while len(cur) > 1 and text_width(font, cur) > max_w:
-                    cut = len(cur) - 1
-                    while cut > 1 and text_width(font, cur[:cut]) > max_w:
-                        cut -= 1
-                    lines.append(cur[:cut])
-                    cur = cur[cut:]
-        lines.append(cur)
-    return lines or [""]
 
 
 # ---------------------------------------------------------------- 2x-supersampled gamma-lifted Inter text
@@ -1256,81 +1140,6 @@ class LayeredWindow:
             _OURS.discard(self.hwnd)
             self.win.destroy()
         self.shown = False
-
-
-# ---------------------------------------------------------------- legacy helpers (kept for snip_to_cal / compatibility)
-
-def draw_edge(win, w, h):
-    """Legacy DWM rim helper preserved for external callers."""
-    if getattr(win, "shaped", None) == (w, h):
-        return
-    win.shaped = (w, h)
-    r = int(RADIUS * scale_of(win))
-    if not hasattr(win, "rim"):
-        win.rim = tk.Canvas(win, bg=GLASS, highlightthickness=0)
-        win.rim.place(x=0, y=0, relwidth=1, relheight=1)
-        tk.Misc.lower(win.rim)
-    win.rim.delete("all")
-    k = 4
-    win.rim_images = []
-    for top in (True, False):
-        mask = Image.new("L", (w * k, (r + 1) * k), 0)
-        y0 = 0 if top else -r * 4 * k
-        y1 = r * 5 * k if top else (r + 1) * k - 1
-        ImageDraw.Draw(mask).rounded_rectangle((0, y0, w * k - 1, y1), r * k, outline=255, width=int(1.3 * k))
-        mask = mask.resize((w, r + 1), Image.LANCZOS)
-        grad = Image.new("RGB", (w, r + 1), (0xA8, 0xA8, 0xB0) if top else (0x5C, 0x5C, 0x62))
-        img = ImageTk.PhotoImage(ImageChops.multiply(grad, mask.convert("RGB")), master=win)
-        win.rim_images.append(img)
-        win.rim.create_image(0, 0 if top else h, anchor="nw" if top else "sw", image=img)
-    win.rim.create_line(0, r + 1, 0, h - r - 1, fill="#4b5f72")
-    win.rim.create_line(w - 1, r + 1, w - 1, h - r - 1, fill="#634c61")
-
-
-def _smooth(win, w, h, draw):
-    img = Image.new("RGB", (w * 4, h * 4), GLASS)
-    draw(ImageDraw.Draw(img))
-    return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=win)
-
-
-def rounded(win, w, h, radius, color, outline=None, top_edge=None):
-    k = 4
-    img = Image.new("RGB", (w * k, h * k), GLASS)
-    rad = min(radius * k, (h * k - 1) // 2)
-    ImageDraw.Draw(img).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad, fill=color,
-                                          outline=outline, width=k if outline else 0)
-    return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=win)
-
-
-class Button(tk.Canvas):
-    """Legacy Tk pill button preserved for external callers."""
-    def __init__(self, parent, text, command):
-        s, font = scale_of(parent), tkfont.Font(parent, family=TEXT, size=9)
-        w, h = font.measure(text) + int(28 * s), int(28 * s)
-        super().__init__(parent, width=w, height=h, bg=GLASS, highlightthickness=0, cursor="hand2")
-        self.font = font
-        self.images = [rounded(self, w, h, h // 2, FILL, outline="#4e5368"),
-                       rounded(self, w, h, h // 2, FILL_HOVER, outline="#646a82")]
-        shape = self.create_image(0, 0, anchor="nw", image=self.images[0])
-        self.create_text(w // 2, h // 2, text=text, fill=FG, font=font)
-        self.bind("<Enter>", lambda e: self.itemconfigure(shape, image=self.images[1]))
-        self.bind("<Leave>", lambda e: self.itemconfigure(shape, image=self.images[0]))
-        self.bind("<ButtonRelease-1>", lambda e: command())
-
-
-class Spinner(tk.Canvas):
-    """Legacy Tk spinner preserved for external callers."""
-    def __init__(self, parent, size):
-        super().__init__(parent, width=size, height=size, bg=GLASS, highlightthickness=0)
-        box, line = (8, 8, size * 4 - 9, size * 4 - 9), max(6, size // 2)
-        self.frames = [_smooth(self, size, size, lambda d, a=a: d.arc(box, a, a + 270, fill=DIM, width=line))
-                       for a in range(0, 360, 24)]
-        self.shape = self.create_image(0, 0, anchor="nw")
-        self.turn(0)
-
-    def turn(self, i):
-        self.itemconfigure(self.shape, image=self.frames[i % len(self.frames)])
-        self.after(50, self.turn, i + 1)
 
 
 # ---------------------------------------------------------------- Liquid Glass Card
