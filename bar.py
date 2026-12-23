@@ -836,7 +836,7 @@ class Bar:
     def send(self, text, call=None):
         wrong, self.correcting = self.correcting, None
         self.asked = None if call else self._parse_agent(text)
-        shot = self.shot if self.asked else None
+        shot = self.shot
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         if stay:
@@ -904,9 +904,13 @@ class Bar:
 
             def work():
                 res = router._safely({}, fn)
+                if res is None:     # nothing to report, e.g. "Open"
+                    return
                 res.request = result.request
                 if res.changed and res.request is not None:
                     res.request.setdefault("left", []).append(res.changed)
+                if res.undid and res.request is not None and res.undid in res.request.get("left", []):
+                    res.request["left"].remove(res.undid)
                 self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=spot)))
             threading.Thread(target=work, daemon=True).start()
 
@@ -924,7 +928,18 @@ class Bar:
             if pending:
                 card.label(result.title, fg=DIM)
                 return
-            if result.items:
+            if result.entries:
+                card.label(result.title, fg=DIM, size=9)
+                for title, detail, warning, buttons in result.entries:
+                    card.label(title, fg=WARN if warning else FG, bold=True, size=11)
+                    card.label(detail, fg=DIM)
+                    if warning:
+                        card.label("?? " + warning, fg=WARN, size=9)
+                    if buttons:
+                        card.buttons([(text, lambda fn=fn: press(fn)) for text, fn in buttons])
+                for line in result.lines:
+                    card.label(line, fg=WARN)
+            elif result.items:
                 card.header(result.title, subtitle=result.subtitle)
                 card.divider()
                 for it in result.items:
@@ -940,8 +955,10 @@ class Bar:
                     card.label(line, fg=DIM)
             for path in result.files:
                 card.buttons([(os.path.basename(path), lambda p=path: (card.close(), self.open_path(p)))])
-            for text, fn in result.buttons:
-                card.buttons([(text, lambda fn=fn: press(fn))])
+            specs = [(text, lambda fn=fn: press(fn)) for text, fn in result.buttons]
+            for group in ([specs] if result.row else [[spec] for spec in specs]):
+                if group:
+                    card.buttons(group)
             for note in result.notes:
                 card.label(note, fg=DIM)
             feedback = []

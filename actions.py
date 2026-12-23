@@ -50,6 +50,10 @@ class Result:
     notes: list = field(default_factory=list)     # lines under any card, about corrections
     saved: str = None           # the words a correction was just saved for
     request: dict = None        # the log row, so the card can offer "Wrong"
+    entries: list = field(default_factory=list)   # dated things: (title, detail, warning or None, buttons)
+    row: bool = False           # buttons side by side
+    events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
+    undid: str = ""             # the `changed` text this took back
 
 # ---------------------------------------------------------------- apps
 
@@ -394,6 +398,96 @@ def find_files(any_of, also, extensions, folders_only):
 
 def open_path(path):
     os.startfile(path)
+
+# ---------------------------------------------------------------- calendar
+
+def _coming(date, start, said):
+    """"Tuesday at 3", said on a Tuesday evening, is next week's: Haiku tends to pick today."""
+    day, now = dt.date.fromisoformat(date), dt.datetime.now()
+    if start and day == now.date() and f"{day:%A}".lower() in said.lower() \
+            and dt.datetime.combine(day, dt.time.fromisoformat(start)) < now:
+        day += dt.timedelta(days=7)
+    return day.isoformat()
+
+
+def add_event(source, title, date, start, end, location, unsure, said="", shot=None):
+    """Add what was said, or what is on screen (shot) or copied, to Google Calendar."""
+    import snip_to_cal
+    if source == "words":
+        ev = {"title": title.strip(), "date": date, "start": start or None, "end": end or None,
+              "location": location or None, "notes": None, "unsure": unsure or None}
+        try:
+            ev["date"] = _coming(date, ev["start"], said)
+            snip_to_cal.to_body(ev), snip_to_cal.when_text(ev)     # are the date and times usable?
+        except ValueError:
+            ev["title"] = ""
+        if not ev["title"]:
+            return Result("Couldn't tell what to add, or when", ["Say it with a day"], ok=False)
+        return create_events([ev])
+    if source == "screen":
+        if shot is None:
+            return Result("Couldn't capture the screen", ok=False)
+        out = snip_to_cal.extract_events(snip_to_cal.png_for_haiku(shot), request=said)
+    else:
+        if not POINTS.search(said):
+            return Result("Say “this” or “clipboard” to use what you copied", ok=False)
+        text, problem = clipboard_text()
+        if problem:
+            return Result(problem, ok=False)
+        out = snip_to_cal.extract_events(text=text[:20000], request=said)
+    if not out.get("events"):
+        return Result("No events found", [out.get("none_reason") or ""], ok=False, seconds=8)
+    return create_events(out["events"])
+
+
+def create_events(events, minutes=None):
+    """Put the events on the calendar, with a popup this many minutes before."""
+    import snip_to_cal
+    minutes = snip_to_cal.REMINDER_MIN if minutes is None else minutes
+    svc = snip_to_cal.calendar_service()
+    created, failed = [], []
+    for ev in events:
+        try:    # one bad event must not hide the ones already added, which need their Undo
+            body = snip_to_cal.to_body(ev)
+            body["reminders"]["overrides"][0]["minutes"] = minutes
+            res = svc.events().insert(calendarId="primary", body=body).execute()
+            created.append({"id": res["id"], "link": res.get("htmlLink"), "ev": ev, "minutes": minutes})
+        except Exception as e:
+            failed.append(f"Not added: {ev.get('title')} ({str(e)[:150]})")
+    if not created:
+        return Result("Couldn't add it to your calendar", failed, ok=False, seconds=12)
+    return events_result(created, failed)
+
+
+def events_result(created, failed=()):
+    """The card for added events, with Undo and Open."""
+    import snip_to_cal
+    n, minutes = len(created), created[0]["minutes"]
+    reminder = f"{minutes} min reminder" if minutes else "reminder at that time"
+    entries = []
+    for c in created:
+        ev = c["ev"]
+        detail = snip_to_cal.when_text(ev) + (f" · {ev['location']}" if ev.get("location") else "")
+        entries.append((ev["title"], detail, ev.get("unsure"), []))
+    changed = f"“{', '.join(c['ev']['title'] for c in created)}” was added to your calendar"
+
+    def undo():
+        svc, left = snip_to_cal.calendar_service(), []
+        for c in created:
+            try:
+                svc.events().delete(calendarId="primary", eventId=c["id"]).execute()
+            except Exception:
+                left.append(c["ev"]["title"])
+        if left:
+            return Result("Couldn't remove everything", [f"Still there: {t}" for t in left], ok=False, seconds=12)
+        return Result("Removed from your calendar", [c["ev"]["title"] for c in created], undid=changed)
+
+    buttons = [("Undo", undo)]
+    link = created[0]["link"]
+    if link:
+        buttons.append(("Open", lambda: webbrowser.open(link) and None))
+    return Result(f"Added {n} event{'s' if n > 1 else ''} · {reminder}", list(failed), ok=not failed,
+                  entries=entries, buttons=buttons, row=True, events=created, changed=changed, seconds=10)
 
 # ---------------------------------------------------------------- Dash
 

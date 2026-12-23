@@ -67,9 +67,22 @@ TOOLS = [
     _tool("control_pc", "Volume, media playback, locking or sleeping this PC. Not shutting down or restarting, and "
                         "not an exact volume level or brightness.",
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
+    _tool("add_event", "Put an event on the user's calendar.",
+          source={"type": "string", "enum": ["words", "screen", "clipboard"],
+                  "description": "'words' if the request itself says what and when. 'screen' to take it from what "
+                                 "is on screen ('add this to my calendar'). 'clipboard' for what they copied. "
+                                 "For screen and clipboard leave every other input ''"},
+          title={**STR, "description": "Short, e.g. 'Dentist'. Else ''"},
+          date={**STR, "description": "YYYY-MM-DD, else ''"},
+          start={**STR, "description": "HH:MM 24h, '' if all day. A bare hour from 1 to 7 is pm"},
+          end={**STR, "description": "HH:MM 24h, '' if not said"},
+          location={**STR, "description": "Only if said, else ''"},
+          unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
+                                        "Else ''"}),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
-    _tool("cant_do", "Anything the other tools don't do: calendar events, email, controlling things inside apps, "
+    _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, email, "
+                     "controlling things inside apps, "
                      "shutting down or restarting, setting the volume to a level, brightness.",
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
@@ -85,7 +98,7 @@ Never use a near miss: if no tool really does it, use cant_do.
 
 "this" or "that" with nothing else to refer to, "what I copied" and "clipboard" mean the copied text. You can't see it:
 write {clipboard} wherever it belongs and it is filled in afterwards. "on screen" means the screen instead, which only
-the tools that say so can read.
+the tools that say so can read. For add_event, a bare "this" means the screen.
 
 Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
@@ -101,7 +114,10 @@ Examples:
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
 - "set volume to 30" -> cant_do other
-- "put dentist on my calendar Tuesday at 3" -> cant_do calendar"""
+- "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
+- "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
+- "add what I copied to my calendar" -> add_event source "clipboard"
+- "move my dentist appointment to Friday" -> cant_do calendar"""
 
 
 def log(row):
@@ -125,7 +141,9 @@ def ask_haiku(text, fix=None, examples=True):
     cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
     system = (f"{SYSTEM}\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
-              f"Now: {now:%A %Y-%m-%d %H:%M}{corrections.prompt(examples)}")
+              f"Now: {now:%A %Y-%m-%d %H:%M}\nComing days: "
+              + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
+              + corrections.prompt(examples))
     msg = client().messages.create(
         model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
@@ -136,8 +154,8 @@ def ask_haiku(text, fix=None, examples=True):
     return calls
 
 
-def run_tool(name, args, words=""):
-    """words is what was said."""
+def run_tool(name, args, words="", shot=None):
+    """words is what was said, shot the screen as it was then."""
     args, problem = actions.fill_clipboard(args, words)
     if problem:
         return problem
@@ -145,6 +163,8 @@ def run_tool(name, args, words=""):
         return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
     if name == "ask_agent":
         return agents.ask_agent(**args)
+    if name == "add_event":
+        return actions.add_event(**args, said=words, shot=shot)
     return getattr(actions, name)(**args)
 
 
@@ -152,9 +172,12 @@ def merge(results):
     """Several results on one card."""
     if len(results) == 1:
         return results[0]
+    if all(r.events for r in results):      # one card, one Undo for all of them
+        return actions.events_result([c for r in results for c in r.events], [x for r in results for x in r.lines])
     lines = []
     for r in results:
         lines.append(r.title)
+        lines += [f"  • {title} ({detail})" for title, detail, _, _ in r.entries]
         if r.items:
             for it in r.items:
                 if isinstance(it, tuple):
@@ -274,6 +297,8 @@ def handle(text, call=None, shot=None, wrong=None):
                 calls = ask_haiku(words)
         if by_haiku:
             row["haiku_s"] = round(time.time() - t0, 1)
+        # the same event twice is Haiku repeating itself
+        calls = [c for i, c in enumerate(calls) if c[0] != "add_event" or c not in calls[:i]]
         if shot and calls[0][0] == "ask_agent":
             calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
@@ -281,9 +306,10 @@ def handle(text, call=None, shot=None, wrong=None):
             corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
         said = f"{fix['said']} {words}" if fix else words
-        results = [_safely(row, lambda: run_tool(n, a, said)) for n, a in calls]
+        results = [_safely(row, lambda: run_tool(n, a, said, shot)) for n, a in calls]
         result = merge(results)
-        left = [r.changed for r in results if r.changed]
+        # events added by several calls are on one card with one Undo, so they are one thing left behind
+        left = [r.changed for r in ([result] if result.events else results) if r.changed]
         if left:
             row["left"] = left
         if fix:
