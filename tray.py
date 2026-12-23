@@ -12,7 +12,7 @@ import win32api
 import win32event
 import winerror
 from dotenv import load_dotenv
-from PIL import Image, ImageDraw
+from PIL import Image
 
 import actions
 from bar import Bar
@@ -25,17 +25,6 @@ PYTHONW = ROOT / ".venv" / "Scripts" / "pythonw.exe"
 def run(*args):
     """Each snip is its own process (tkinter card needs its own main loop)."""
     subprocess.Popen([str(PYTHONW), str(SCRIPT), *args], cwd=ROOT)
-
-
-def make_icon():
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((4, 8, 60, 60), 8, fill="#7aa2f7")
-    d.rectangle((4, 8, 60, 22), fill="#3b5bdb")
-    d.rectangle((16, 2, 22, 14), fill="#ececf1")
-    d.rectangle((42, 2, 48, 14), fill="#ececf1")
-    d.rectangle((18, 32, 46, 48), outline="#1f1f23", width=3)
-    return img
 
 
 def edit_nicknames():
@@ -55,7 +44,7 @@ def main():
         icon.stop()
         bar.root.after(0, bar.root.destroy)
 
-    icon = pystray.Icon("snip-to-cal", make_icon(), "Snip to Calendar", pystray.Menu(
+    icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Snip to Calendar", pystray.Menu(
         pystray.MenuItem("Snip screen", lambda: run(), default=True),
         pystray.MenuItem("Manual snip", lambda: run("--snip")),
         pystray.MenuItem("Edit app nicknames", edit_nicknames),
