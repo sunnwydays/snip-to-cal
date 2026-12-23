@@ -705,6 +705,8 @@ def add_note(text, category, force=False):
         lines.append(f"Not added: {s['input']}. Looks like: {', '.join(_text(m) for m in s['matches'][:2])}")
     where = (added or skipped or similar or [{}])[0].get("category") or category or "Dash"
     res = Result(f"Added to {where}" if added else f"Nothing new in {where}", lines, ok=bool(added or skipped))
+    if skipped:
+        res.seconds = 6     # long enough to read what was already there
     if added:
         res.changed = f"“{', '.join(_text(n) for n in added)}” was added to {where} in Dash"
     if similar:

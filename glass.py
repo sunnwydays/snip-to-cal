@@ -1314,7 +1314,7 @@ class Card:
             self.timer = None
         if close_after:
             self.deadline = time.time() + close_after
-            self.timer = self.root.after(500, self._tick)
+            self.timer = self.root.after(min(500, int(close_after * 1000)), self._tick)
 
     def _rise(self, img, step=0, steps=9):
         if not self.root.winfo_exists():
@@ -1333,4 +1333,5 @@ class Card:
         if time.time() >= self.deadline:
             self.close()
         else:
-            self.timer = self.root.after(500, self._tick)
+            left = int((self.deadline - time.time()) * 1000) + 1
+            self.timer = self.root.after(max(1, min(500, left)), self._tick)

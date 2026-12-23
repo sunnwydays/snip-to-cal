@@ -56,7 +56,7 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 | Esc, or clicking another window | Closes the bar |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows:** where the bar was if it takes up to 2.5 seconds, otherwise in the bottom-right corner. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
+**Where the answer shows:** where the bar was if it takes up to 3 seconds, otherwise in the bottom-right corner. Where the bar was, a plain success like "Opened Notepad" goes away after half a second. Answers, errors and cards with something to press (such as **Undo** or **Wrong app**) stay longer, and so does everything in the corner. Resting the mouse on a card keeps it open. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
 **Several windows of one app:** it goes to the one you used last. If you're already in that app, it goes to the one before.
 
@@ -116,6 +116,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Hotkeys | `HOTKEYS` in `bar.py` |
 | Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
 | How long before results move to the corner | `INSTANT_S` in `bar.py` |
+| How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |

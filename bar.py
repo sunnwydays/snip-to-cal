@@ -44,7 +44,8 @@ GAP = 10                    # gap between the pill and detached results sheet
 ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
-INSTANT_S = 2.5             # answers this quick show where the bar was, slower ones in the corner
+INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
+QUICK_CARD_S = 0.5          # how long a plain success stays where the bar was
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
@@ -54,6 +55,13 @@ SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FI
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
 MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b", re.I)
+
+
+def only_confirms(result):
+    """A success with nothing to read or press, so a glance is enough. Answers ask for more than 5 seconds."""
+    return (result.ok and 0 < result.seconds <= 5
+            and not (result.buttons or result.items or result.entries or result.body or result.files
+                     or result.copy or result.notes or result.saved or result.guess))
 
 
 def set_focus(hwnd):
@@ -1106,7 +1114,9 @@ class Bar:
             if feedback:
                 card.buttons(feedback)
         seconds = result.seconds
-        if not pending and seconds and (by_haiku or result.notes):
+        if spot and not pending and only_confirms(result):
+            seconds = QUICK_CARD_S
+        elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
