@@ -14,13 +14,26 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
 | "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
+| "open github.com" | Opens the website | No |
+| "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
+| "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for exact phrases |
+| "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
+| "google this", "open this link" | Searches for, or opens, what you copied | No |
+| "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
+| "dentist Tuesday at 3" | Adds it to Google Calendar, with Undo and Open | Yes |
+| "add this to my calendar" (or "just the midterm") | Reads the events on screen and adds them | Yes, with the screenshot |
+| "add what I copied to my calendar" | Reads the events in the copied text and adds them | Yes, with the text |
+| "remind me in 20 minutes to stretch" | A popup later today | Yes |
+| "remind me Friday at 3 to pay rent" | A calendar event that notifies your phone | Yes |
+| "remind me to email Alex" (no time) | Adds it to Dash | Yes |
+| "what reminders do I have" | Lists the popups still to come, each with Cancel | Yes |
 | "add toothpaste to Buy" | Adds it to Dash | Yes |
 | "I bought the toothpaste" | Ticks it off in Dash, asking which one if several match | Yes |
 | "what's my schedule tomorrow" | Shows it from Dash | Yes |
 
 The tray icon still does calendar snips: click it to turn what's on screen into Google Calendar events, with Undo.
 
-**Not possible yet:** adding calendar events by voice, email, and controlling apps. The bar says so and logs the request.
+**Not possible yet:** email, controlling things inside apps, moving or deleting calendar events, shutting down, setting an exact volume or brightness, and saving something from the screen to Dash. The bar says so and logs the request.
 
 ## Using it
 
@@ -38,6 +51,18 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 **Where the answer shows:** where the bar was if it takes up to 2.5 seconds, otherwise in the bottom-right corner. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
 **Several windows of one app:** it goes to the one you used last. If you're already in that app, it goes to the one before.
+
+## What "this" means
+
+"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and the clipboard for everything else. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
+
+The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
+
+## Reminders
+
+A popup stays in the corner until you dismiss it, offers **Snooze 10 min**, and never takes keyboard focus. Waiting ones are saved in `reminders.json`, so they survive a restart; one that came due while the app was closed shows at the next start, marked late. They only pop up while the tray app runs and the PC is awake.
+
+On a "Modern Standby" PC, "sleep" turns the screen off, which puts it into standby.
 
 ## How it learns app names
 
@@ -77,6 +102,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | Hotkeys | `HOTKEYS` in `bar.py` |
 | How long before results move to the corner | `INSTANT_S` in `bar.py` |
 | Rows shown before you type | `START` in `suggest.py` |
+| Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
+| Snooze length | `SNOOZE_MIN` in `reminders.py` |
 | Search engine | `SEARCH_URL` in `actions.py` |
 | How dark / blurred the glass is | `capture_blur` / `glass_surface` in `glass.py` |
 | Examples that teach Haiku what to pick | `SYSTEM` in `router.py` |
@@ -89,13 +116,14 @@ For the first minute or so after starting, requests can be slow while the app li
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
 | `suggest.py` | The rows under the bar |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
-| `actions.py` | Apps, nicknames, files, web and Dash |
+| `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
+| `reminders.py` | Saved popup reminders |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds and switches to an app's open window |
 | `glass.py` | The frosted glass look and the result card |
 | `snip_to_cal.py` | Calendar snips |
 
-`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json` and `words.txt` stay on this PC.
+`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 
