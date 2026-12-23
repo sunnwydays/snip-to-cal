@@ -902,6 +902,7 @@ class Card:
 
     def __init__(self, parent=None, spot=None):
         self.spot = spot
+        self.lift = 0           # pixels above the usual corner, to clear another card
         make_dpi_aware()
         if not parent:
             load_fonts()
@@ -1232,7 +1233,7 @@ class Card:
         self._measure_and_render(backdrop=None, busy_angle=self._busy_angle)
         w, h = self._card_size
         x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
-        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN)
+        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
         if self.spot:
             x, y = self.spot[0] - w // 2, self.spot[1]
 

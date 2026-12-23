@@ -22,6 +22,8 @@ import win32api
 import win32clipboard
 import win32con
 
+import reminders
+
 HOME = Path.home()
 NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
 SEARCH_URL = "https://www.google.com/search?q="
@@ -488,6 +490,61 @@ def events_result(created, failed=()):
         buttons.append(("Open", lambda: webbrowser.open(link) and None))
     return Result(f"Added {n} event{'s' if n > 1 else ''} · {reminder}", list(failed), ok=not failed,
                   entries=entries, buttons=buttons, row=True, events=created, changed=changed, seconds=10)
+
+# ---------------------------------------------------------------- reminders
+
+def remind(text, in_minutes, date, time, said=""):
+    """Later today: a popup from this app. Another day: a calendar event, so it reaches the phone."""
+    text = text.strip() or "Reminder"
+    now = dt.datetime.now()
+    try:
+        if in_minutes:
+            minutes = float(in_minutes)
+            if not 0 < minutes < 60 * 24 * 366:
+                raise ValueError
+            due = now + dt.timedelta(minutes=minutes)
+            today = minutes <= 12 * 60 or due.date() == now.date()
+        else:
+            day = _coming(date or now.date().isoformat(), time, said)
+            due = dt.datetime.combine(dt.date.fromisoformat(day), dt.time.fromisoformat(time))
+            if due <= now:      # "at 5" after 5 in the morning means 17:00; after that, the next day's
+                morning = re.search(r"\b(a\.?m\b|morning)|\dam\b", said, re.I)
+                later = due + dt.timedelta(hours=12)
+                if due.hour < 12 and later > now and not morning:
+                    due = later
+                else:
+                    due += dt.timedelta(days=(now.date() - due.date()).days + 1)
+            today = due.date() == now.date()
+    except (ValueError, TypeError, OverflowError):
+        return Result("Couldn't tell when to remind you", ["Say a time, or “in 20 minutes”"], ok=False)
+    if not today:
+        end = due + dt.timedelta(minutes=15)
+        return create_events([{"title": text[0].upper() + text[1:], "date": due.date().isoformat(),
+                               "start": f"{due:%H:%M}", "end": f"{end:%H:%M}", "location": None,
+                               "notes": None, "unsure": None}], minutes=0)
+    reminder = reminders.add(text, due)
+    changed = f"A reminder “{text}” was set for {reminders.time_text(due)}"
+
+    def undo():
+        reminders.cancel(reminder["id"])
+        return Result("Reminder cancelled", [text], undid=changed)
+    return Result(f"Reminder at {reminders.time_text(due)}", [text], buttons=[("Undo", undo)], changed=changed,
+                  seconds=6)
+
+
+def list_reminders(cancelled=None):
+    """The popups still to come, each with a cancel button."""
+    rows = reminders.pending()
+
+    def cancel(r):
+        reminders.cancel(r["id"])
+        return list_reminders(cancelled=r["text"])
+    title = f"{len(rows)} reminder{'s' if len(rows) != 1 else ''}" if rows else "No reminders waiting"
+    if cancelled:
+        title = f"Cancelled “{cancelled[:40]}” · {title.lower()}"
+    return Result(title, [] if rows else ["Ones for another day are in your calendar"], seconds=20,
+                  entries=[(r["text"], reminders.time_text(r["due"]), None, [("Cancel", lambda r=r: cancel(r))])
+                           for r in rows])
 
 # ---------------------------------------------------------------- Dash
 

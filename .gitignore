@@ -8,6 +8,8 @@ log.jsonl
 bar.jsonl
 nicknames.json
 corrections.json
+reminders.json
+reminders.tmp
 words.txt
 error.log
 run.out

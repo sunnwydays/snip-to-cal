@@ -4,6 +4,7 @@ Runs inside tray.py. tkinter stays on the main thread; the hotkey and requests u
 """
 import array
 import ctypes
+import datetime as dt
 import io
 import math
 import os
@@ -24,6 +25,7 @@ from PIL import Image, ImageDraw
 import actions
 import agents
 import corrections
+import reminders
 import router
 import suggest
 from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, capture_monitor,
@@ -41,6 +43,8 @@ ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 2.5             # answers this quick show where the bar was, slower ones in the corner
+REMINDER_CHECK_MS = 1000
+MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
@@ -58,9 +62,9 @@ def set_focus(hwnd):
         return False
 
 
-def tone(ok):
+def tone(ok, notes=None):
     """Two quiet notes: up for done, down for a problem."""
-    rate, notes = 22050, ((660, 880) if ok else (440, 330))
+    rate, notes = 22050, notes or ((660, 880) if ok else (440, 330))
     data = array.array("h")
     for hz in notes:
         n = int(rate * 0.09)
@@ -88,6 +92,9 @@ class Bar:
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
+        self.popup = None       # the card for reminders that are due
+        self.popup_rows = []    # [(id, due)] on it
+        self.late = {}          # id -> whether it was late when it first showed
         self.x, self.y = 0, 0
         self._backdrop = None
         self._bg_origin = (0, 0)
@@ -898,6 +905,8 @@ class Bar:
         if self.card:
             self.card.close()
         self.card = card = Card(self.root, spot)
+        if self.popup:      # sit above the reminder, which stays in the corner
+            card.lift = self.popup._card_size[1] + self.px(10)
 
         def press(fn):
             card.close()
@@ -976,6 +985,55 @@ class Bar:
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
 
+    # ---- reminders
+
+    def check_reminders(self):
+        """Show what is due. Runs every second, so it also catches up after the PC has slept."""
+        self.root.after(REMINDER_CHECK_MS, self.check_reminders)
+        try:
+            due = reminders.due()
+        except RuntimeError:
+            return      # unreadable file: asking about reminders says so
+        rows = [(r["id"], r["due"]) for r in due]
+        if rows != self.popup_rows:
+            new = set(rows) - set(self.popup_rows)
+            self.popup_rows = rows
+            self.show_popup(due)
+            if new:
+                tone(True, notes=(880, 660, 880))
+
+    def show_popup(self, due):
+        """One card for everything due. It stays until dismissed and never takes focus."""
+        if self.popup:
+            self.popup.close()
+            self.popup = None
+        if not due:
+            return
+        now = dt.datetime.now()
+        self.popup = card = Card(self.root)
+
+        def press(fn, rid):
+            fn(rid)
+            self.popup_rows = []        # redraw from the file, without sounding again for the rest
+            left = reminders.due()
+            self.popup_rows = [(r["id"], r["due"]) for r in left]
+            self.show_popup(left)
+
+        def build():
+            for r in due[:MAX_POPUP]:
+                late = self.late.setdefault((r["id"], r["due"]), (now - dt.datetime.fromisoformat(r["due"]))
+                                            .total_seconds() > reminders.LATE_S)
+                at = reminders.time_text(r["due"])
+                card.label(r["text"], bold=True, size=12)
+                card.label(f"Late: it was due at {at}" if late else f"Reminder · {at}", fg=WARN if late else DIM)
+                card.buttons([(f"Snooze {reminders.SNOOZE_MIN} min", lambda i=r["id"]: press(reminders.snooze, i)),
+                              ("Dismiss", lambda i=r["id"]: press(reminders.cancel, i))])
+            if len(due) > MAX_POPUP:
+                card.label(f"+ {len(due) - MAX_POPUP} more", fg=DIM)
+        card.show(build, icon="schedule")
+        if self.card:
+            self.card.lw.lift()
+
     # ---- hotkey
 
     def listen(self):
@@ -995,6 +1053,7 @@ class Bar:
                 self.root.after(0, self.toggle)
 
     def run(self):
+        self.root.after(1000, self.check_reminders)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
         threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
         self.root.mainloop()

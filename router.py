@@ -50,7 +50,7 @@ TOOLS = [
           also={**WORDS, "description": "Other words likely in the name, with synonyms, best first. e.g. ['lab', 'report']"},
           extensions={**WORDS, "description": "Only if the kind of file is clear, e.g. ['pdf', 'docx'] for a report. Else []"},
           folders_only={"type": "boolean"}),
-    _tool("add_note", "Add notes or to-dos to Dash. Also for 'remind me to ...'.",
+    _tool("add_note", "Add notes or to-dos to Dash. Also for 'remind me to ...' with no time.",
           text={**STR, "description": "Just the item, in the user's words, without the list name. One per line"},
           category={**OPT, "description": "A Dash category. null if unclear"}),
     _tool("read_notes", "Show notes from Dash.",
@@ -79,6 +79,12 @@ TOOLS = [
           location={**STR, "description": "Only if said, else ''"},
           unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
                                         "Else ''"}),
+    _tool("remind", "Remind the user at a time. Only if they give a time or a delay.",
+          text={**STR, "description": "Just what to remind them of, e.g. 'stretch'"},
+          in_minutes={**STR, "description": "For 'in ...': the delay in minutes, e.g. '20' or '120'. Else ''"},
+          date={**STR, "description": "YYYY-MM-DD, '' for today or with in_minutes"},
+          time={**STR, "description": "HH:MM 24h, '' with in_minutes. A bare hour from 1 to 7 is pm"}),
+    _tool("list_reminders", "Show the reminders still to pop up, to check or cancel them."),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, email, "
@@ -117,6 +123,10 @@ Examples:
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
 - "add what I copied to my calendar" -> add_event source "clipboard"
+- "remind me to email Alex" or "remind me tomorrow to email Alex" (no time) -> add_note
+- "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"
+- "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
+- "cancel my stretch reminder" -> list_reminders
 - "move my dentist appointment to Friday" -> cant_do calendar"""
 
 
@@ -165,6 +175,8 @@ def run_tool(name, args, words="", shot=None):
         return agents.ask_agent(**args)
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
+    if name == "remind":
+        return actions.remind(**args, said=words)
     return getattr(actions, name)(**args)
 
 
@@ -297,8 +309,8 @@ def handle(text, call=None, shot=None, wrong=None):
                 calls = ask_haiku(words)
         if by_haiku:
             row["haiku_s"] = round(time.time() - t0, 1)
-        # the same event twice is Haiku repeating itself
-        calls = [c for i, c in enumerate(calls) if c[0] != "add_event" or c not in calls[:i]]
+        # the same event or reminder twice is Haiku repeating itself
+        calls = [c for i, c in enumerate(calls) if c[0] not in ("add_event", "remind") or c not in calls[:i]]
         if shot and calls[0][0] == "ask_agent":
             calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
