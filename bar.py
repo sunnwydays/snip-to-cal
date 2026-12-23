@@ -157,6 +157,8 @@ class Bar:
         for ev in ("<KeyRelease>", "<Left>", "<Right>", "<Home>", "<End>", "<Control-a>"):
             self.entry.bind(ev, lambda e: self.root.after_idle(self._cursor_moved))
 
+        actions.before_snip = self.clear_screen
+
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
         self.sheet = self.sheet_lw.win
@@ -854,6 +856,7 @@ class Bar:
             self.show_rows([], -1)
         else:
             self.close()
+        if not stay and not actions.snip_phrase(text):      # a snip needs the screen to itself
             self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
             waiting = self.card
             self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
@@ -865,12 +868,31 @@ class Bar:
             self.root.after(0, lambda: self.done(result, request, stay, time.time() - start))
         threading.Thread(target=work, daemon=True).start()
 
+    def clear_screen(self):
+        """Take the bar and the card off the screen before a snip. Called from a request's thread."""
+        done = threading.Event()
+
+        def hide():
+            if self.pill_lw.shown:
+                self.close()
+            if self.card:
+                self.card.close()
+                self.card = None
+            done.set()
+        self.root.after(0, hide)
+        done.wait(2)
+        time.sleep(0.2)     # until Windows has redrawn without them
+
     def spot(self):
         """Where the bar is, for a card that takes its place."""
         return self.x + self.width // 2, self.y
 
     def done(self, result, request, stay, took):
         in_bar = stay and request == self.request
+        if result.quiet:
+            if in_bar:
+                self.close()
+            return
         if in_bar and result.files:
             self.waiting = False
             self.entry.configure(state="normal")

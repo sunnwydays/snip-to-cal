@@ -23,6 +23,7 @@ import win32clipboard
 import win32con
 
 import reminders
+import screen
 
 HOME = Path.home()
 NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
@@ -54,6 +55,7 @@ class Result:
     request: dict = None        # the log row, so the card can offer "Wrong"
     entries: list = field(default_factory=list)   # dated things: (title, detail, warning or None, buttons)
     row: bool = False           # buttons side by side
+    quiet: bool = False         # nothing to show, e.g. a cancelled snip
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
 
@@ -265,6 +267,54 @@ def fill_clipboard(args, said):
         fill = lambda v: v.replace(CLIPBOARD, value)
         filled[key] = [fill(v) for v in args[key]] if isinstance(args[key], list) else fill(args[key])
     return filled, None
+
+def set_clipboard(text):
+    """Put the text on the clipboard. False if another app is holding it."""
+    for _ in range(20):
+        try:
+            win32clipboard.OpenClipboard()
+            break
+        except win32clipboard.error:
+            time.sleep(0.05)
+    else:
+        return False
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, "\r\n".join(text.splitlines()))
+        return True
+    finally:
+        win32clipboard.CloseClipboard()
+
+# ---------------------------------------------------------------- screen
+
+SNIP_PHRASES = {"copy text", "copy the text"}       # said exactly like this, no Haiku is needed
+PREVIEW = 240               # characters of copied text shown on the card
+before_snip = lambda: None  # bar.py takes its windows off the screen with this
+_snips = 0                  # only the latest "copy text" takes the next snip
+
+
+def snip_phrase(text):
+    """True if the request is just "Copy text."."""
+    return " ".join(re.findall(r"[a-z]+", text.lower())) in SNIP_PHRASES
+
+
+def copy_text():
+    """Snip a region and put the text in it on the clipboard."""
+    global _snips
+    import snip_to_cal
+    _snips = mine = _snips + 1
+    before_snip()
+    img = snip_to_cal.snip_image(lambda: mine != _snips)
+    if img is None:     # cancelled or timed out
+        return Result("Nothing snipped", ok=False, quiet=True)
+    text = screen.read_text(img)
+    if not text:
+        return Result("No text found there", ok=False)
+    if not set_clipboard(text):
+        return Result("The clipboard is busy. Ask again", ok=False)
+    start = text if len(text) <= PREVIEW else text[:PREVIEW].rstrip() + "…"
+    return Result("Copied text", start.splitlines(), changed="The copied text is on your clipboard", seconds=8)
+
 
 # ---------------------------------------------------------------- web
 

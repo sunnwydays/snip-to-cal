@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, app names, nicknames, system controls, web
-addresses, web searches and "google this" go directly, everything else through Haiku."""
+addresses, web searches, "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -67,6 +67,8 @@ TOOLS = [
     _tool("control_pc", "Volume, media playback, locking or sleeping this PC. Not shutting down or restarting, and "
                         "not an exact volume level or brightness.",
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
+    _tool("copy_text", "Read the text in a part of the screen, which the user then drags around, and copy it. For "
+                       "'copy the text from that picture' or 'grab these words'. Not for text already copied."),
     _tool("add_event", "Put an event on the user's calendar.",
           source={"type": "string", "enum": ["words", "screen", "clipboard"],
                   "description": "'words' if the request itself says what and when. 'screen' to take it from what "
@@ -115,6 +117,7 @@ Examples:
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
 - "add the item on screen to Buy" -> cant_do other (nothing can read it from the screen for this)
+- "copy the text from that image" -> copy_text
 - "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
 - "open my resume" -> find_files (a file, not an app)
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
@@ -233,6 +236,8 @@ def _direct(text):
     app = actions.exact_app(text)
     if app:
         return [("open_app", {"name": app})], None
+    if actions.snip_phrase(text):
+        return [("copy_text", {})], None
     action = actions.system_phrase(text)
     if action:
         return [("control_pc", {"action": action})], None

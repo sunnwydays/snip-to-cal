@@ -77,7 +77,7 @@ def screen_image():
     return img.crop((dx, dy, w - dx, h - dy))
 
 
-def snip_image():
+def snip_image(cancelled=lambda: False):
     """Open the snip overlay and return the new clipboard image (or None)."""
     import win32clipboard
     from PIL import ImageGrab
@@ -85,7 +85,7 @@ def snip_image():
     seq = win32clipboard.GetClipboardSequenceNumber()
     os.startfile("ms-screenclip:")
     end = time.time() + SNIP_TIMEOUT_S
-    while time.time() < end:
+    while time.time() < end and not cancelled():
         time.sleep(0.2)
         if win32clipboard.GetClipboardSequenceNumber() != seq:
             time.sleep(0.2)  # let the snip tool finish writing all formats
