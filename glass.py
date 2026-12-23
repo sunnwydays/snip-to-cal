@@ -1009,7 +1009,7 @@ class LayeredWindow:
     def animating(self):
         return self._frame is not None
 
-    def _animate(self, ms, draw, first_frame_visible=False):
+    def _animate(self, ms, draw, *, first_frame_visible=False, ease_in_out=False):
         """One clock per window. Drop late frames instead of queuing work behind input."""
         self._cancel_frame()
         start = time.perf_counter()
@@ -1017,7 +1017,8 @@ class LayeredWindow:
         def tick():
             self._frame = None
             t = min(1, (time.perf_counter() - start) * 1000 / ms)
-            draw(1 - (1 - t) ** 3)
+            # Smoothstep for expanding cards. Fades and hover keep their fast start.
+            draw(t * t * (3 - 2 * t) if ease_in_out else 1 - (1 - t) ** 3)
             if t < 1:
                 self._frame = self.win.after(16, tick)
 
@@ -1086,7 +1087,10 @@ class LayeredWindow:
                     dx, dy = (cut_x, cut_y) if anchor_bottom else (cut_x // 2, 0)
                 _update_layered(self.hwnd, img, x + dx, y + dy, self._opacity)
 
-            self._animate(110, enter)
+            if from_size:
+                self._animate(176, enter, ease_in_out=True)
+            else:
+                self._animate(110, enter)
         else:
             _update_layered(self.hwnd, img_rgba, x, y, self._opacity)
 
