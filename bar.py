@@ -152,7 +152,7 @@ class Bar:
         self.scale = scale_of(self.root)
         self.width = self.px(WIDTH)
         self.pill_h = self.px(PILL_H)
-        self.pad = self.px(SHADOW_PAD)
+        self.pad = 20    # the pill's tighter shadow keeps each keystroke bitmap small
 
         # 2x-supersampled gamma-lifted Inter fonts matching V2 Liquid Glass typography
         self.f_input = gdi_font("display", self.px(20))
@@ -339,7 +339,7 @@ class Bar:
         if not text:
             hint = f"Which app is “{self.fixing}”?" if self.fixing else \
                 "What did you mean?" if self.correcting else "What do you need?"
-            text_ops.append((tx0 + self.px(3), ty, hint, self.f_input, (255, 255, 255, 185), clip_rect))
+            text_ops.append((tx0 + cw + self.px(5), ty, hint, self.f_input, (255, 255, 255, 185), clip_rect))
             self._scroll_x = 0
             if not self.waiting and self._caret_on and self._has_focus:
                 caret_d.rectangle((tx0, cy0, tx0 + cw - 1, cy1), fill=(255, 255, 255, 232))
@@ -447,7 +447,7 @@ class Bar:
         sheet_h = max(px(48), y + pad_y)
 
         # ---- Pass 2: render onto Liquid Glass surface
-        canvas, pad = glass_surface(w, sheet_h, px(SHEET_RADIUS), backdrop=backdrop, pad=self.pad, bg_offset=bg_offset)
+        canvas, pad = glass_surface(w, sheet_h, px(SHEET_RADIUS), backdrop=backdrop, bg_offset=bg_offset)
         text_ops = []
         self.hits, self.fix_hits = [], []
 
@@ -571,7 +571,7 @@ class Bar:
         return render_gdi_texts(canvas, text_ops)
 
     def _area(self):
-        return *self._bg_origin, self.width + 2 * self.pad, self.px(680)
+        return *self._bg_origin, self.width, self.px(680)
 
     def _backdrop_changed(self):
         self.render_pill(show=False)
@@ -592,7 +592,7 @@ class Bar:
         ox, oy = self._bg_origin
         img = self.render_sheet_image(backdrop=self._live.blurred, bg_offset=(self.x - ox, sy - oy))
         if img is not None:
-            self.sheet_lw.present(img, self.x - self.pad, sy - self.pad, show=show)
+            self.sheet_lw.present(img, self.x - SHADOW_PAD, sy - SHADOW_PAD, show=show)
             self.sheet_lw.lift()
             self.pill_lw.lift()
         else:
@@ -672,7 +672,7 @@ class Bar:
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
         # One blurred strip behind both the pill and the sheet
-        self._bg_origin = (self.x - self.pad, self.y - self.pad)
+        self._bg_origin = (self.x, self.y)
         self._live.grab()
         self._live.start()
         self._has_focus = True

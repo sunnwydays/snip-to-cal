@@ -30,7 +30,7 @@ SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
 RADIUS = 8
 MARGIN = 16
 BODY_SHARE = 0.45      # most of the screen's height a card's long text takes
-SHADOW_PAD = 24
+SHADOW_PAD = 44    # physical pixels, like the blur and offset below
 
 _FONT_FILES = {
     "regular": FONTS / "Inter-Regular.ttf",
@@ -633,10 +633,11 @@ def _cached_mask_and_shadow(w, h, rad, pad):
     ImageDraw.Draw(mask4).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad * k, fill=255)
     mask = mask4.resize((w, h), Image.LANCZOS)
 
-    # Ambient diffused drop shadow (offset_y=8, blur=14, alpha=118)
+    # The pill sits above the sheet. Keep its shadow clear of the first clickable row.
+    pill = rad * 2 >= h - 1
     s1 = Image.new("L", (cw, ch), 0)
-    s1.paste(mask.point(lambda v: v * 118 // 255), (pad, pad + 8))
-    s1 = s1.filter(ImageFilter.GaussianBlur(14))
+    s1.paste(mask.point(lambda v: v * 118 // 255), (pad, pad + (4 if pill else 8)))
+    s1 = s1.filter(ImageFilter.GaussianBlur(6 if pill else 14))
 
     # Tight contact shadow (offset_y=2, blur=4, alpha=68)
     s2 = Image.new("L", (cw, ch), 0)
@@ -1076,7 +1077,7 @@ class Card:
         self.lw = LayeredWindow(parent, no_focus_flag=bool(parent))
         self.root = self.lw.win
         self.scale = scale_of(self.root)
-        self.pad = self.px(22)
+        self.pad = SHADOW_PAD
         self.hover = False
         self.timer = None
         self.shown = False
