@@ -33,10 +33,9 @@ Tested with Claude Code 2.1.355, Codex 26.1218 and Antigravity 1.14.0. These nam
 - All three fill in correctly. Codex refused to overwrite a draft; Antigravity has the same check.
 - Claude with VS Code minimized.
 - Claude and Codex with VS Code on another desktop.
+- Claude with the usual chat tabs open, and agents opening a screenshot from its file path (both checked by Sunny).
 
 ## Not confirmed
 
-- Claude in a real project with several chat tabs open. The last runs could not confirm the text while a folder trust dialog was in the way.
-- Whether each agent can open a screenshot from its file path.
 - VS Code fully closed.
 - Long questions.
