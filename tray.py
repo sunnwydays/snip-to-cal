@@ -67,6 +67,7 @@ def main():
     icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Snip to Calendar", pystray.Menu(
         pystray.MenuItem("Snip screen", lambda: run(), default=True),
         pystray.MenuItem("Manual snip", lambda: run("--snip")),
+        pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
         pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
         pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
         pystray.MenuItem("Restart", restart_app),
