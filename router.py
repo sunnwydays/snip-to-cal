@@ -1,5 +1,5 @@
-"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames and web searches go
-directly, everything else through Haiku."""
+"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames, web addresses and web
+searches go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -62,6 +62,8 @@ TOOLS = [
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
           days={"type": "integer", "description": "1 to 7"}),
+    _tool("open_url", "Open a website in the browser. Only when no installed app is what they named.",
+          url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
     _tool("cant_do", "Anything the other tools don't do: calendar events, email, controlling apps.",
@@ -83,6 +85,7 @@ Examples:
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
 - "open my resume" -> find_files (a file, not an app)
+- "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
 - "I called the dentist" -> complete_note search "dentist"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "put dentist on my calendar Tuesday at 3" -> cant_do calendar"""
@@ -172,6 +175,9 @@ def _direct(text):
     app = actions.exact_app(text)
     if app:
         return [("open_app", {"name": app})], None
+    url = actions.url_phrase(text)
+    if url:
+        return [("open_url", {"url": url})], None
     query = actions.web_query(text)
     if query:
         return [("search_web", {"query": query})], None

@@ -838,7 +838,7 @@ class Bar:
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot if self.asked else None
         # An agent takes focus straight from the bar, so the bar has to keep it until then
-        stay = call[0] in ("open_app", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
+        stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         if stay:
             self.request += 1
             self.typed += 1

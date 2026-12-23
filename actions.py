@@ -15,7 +15,7 @@ import webbrowser
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 HOME = Path.home()
 NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
@@ -146,6 +146,33 @@ def web_query(text):
 def search_web(query):
     webbrowser.open(SEARCH_URL + quote_plus(query))
     return Result("Searching the web", [query], seconds=2, took_focus=True)
+
+# Endings that make a bare "name.ending" a website. Others, such as .md or .py, are file names.
+ENDINGS = "com|org|net|ca|edu|gov|io|dev|app|ai|co|uk|us|me|tv|gg|info|xyz"
+ADDRESS = re.compile(rf"(?:https?://\S+|www\.[^\s/]+\.\S+|(?:[a-z0-9-]+\.)+(?:{ENDINGS})(?:[:/?#]\S*)?)", re.I)
+
+
+def url_phrase(text):
+    """The address if the request is just one, e.g. "Open github.com." (no Haiku needed)."""
+    words = re.sub(r"[.!?\s]+$", "", text.strip())
+    words = re.sub(r"^(?:(?:open|visit)(?: up)?|go to)\s+", "", words, flags=re.I)
+    return words if ADDRESS.fullmatch(words) else None
+
+
+def open_url(url):
+    """Open a website. Only http and https: other links can start programs."""
+    url = url.strip()
+    if not re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):      # no scheme; "localhost:3000" has a port, not one
+        url = "https://" + url
+    try:
+        parts = urlsplit(url)
+        ok = parts.scheme in ("http", "https") and parts.hostname and not re.search(r"[\s\\]", url)
+    except ValueError:
+        ok = False
+    if not ok:
+        return Result("That isn't a web link", [url[:200]], ok=False)
+    webbrowser.open(url)
+    return Result("Opening website", [url[:200]], seconds=2, took_focus=True)
 
 # ---------------------------------------------------------------- files
 
