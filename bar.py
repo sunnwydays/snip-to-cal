@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw
 
 import actions
 import agents
+import corrections
 import router
 import suggest
 from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, capture_monitor,
@@ -83,6 +84,8 @@ class Bar:
         self.typed = 0          # goes up per edit, so late file results for older text are dropped
         self.stale = False      # the text changed but the rows haven't yet
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
+        self.correcting = None  # the log row being corrected, after "Wrong" or "Fix"
+        self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
         self.x, self.y = 0, 0
@@ -285,7 +288,8 @@ class Bar:
         cy1 = cy0 + self.px(22)
 
         if not text:
-            hint = f"Which app is “{self.fixing}”?" if self.fixing else "What do you need?"
+            hint = f"Which app is “{self.fixing}”?" if self.fixing else \
+                "What did you mean?" if self.correcting else "What do you need?"
             text_ops.append((tx0 + self.px(3), ty, hint, self.f_input, (255, 255, 255, 138), clip_rect))
             self._scroll_x = 0
             if not self.waiting and self._caret_on and self._has_focus:
@@ -340,7 +344,7 @@ class Bar:
     def render_sheet_image(self, backdrop=None, bg_offset=(0, 0)):
         """Render the detached 22px-rounded Liquid Glass results sheet RGBA image and update hitboxes."""
         if not self.rows or self.waiting:
-            self.hits = []
+            self.hits, self.fix_hits = [], []
             return None
 
         px = self.px
@@ -348,7 +352,7 @@ class Bar:
         pad_x = px(10)
         pad_y = px(10)
         inner_w = w - pad_x * 2
-        idle = not self.request_text() and not self.fixing
+        idle = not self.request_text() and not self.fixing and not self.correcting
 
         # ---- Pass 1: measure height & compute layout operations
         ops = []
@@ -376,7 +380,7 @@ class Bar:
                     ops.append(("row", i, row, y, rh))
                     y += rh + px(2)
         else:
-            show_sections = bool(self.request_text() and not self.fixing)
+            show_sections = bool(self.request_text() and not self.fixing and not self.correcting)
             last_sec = None
             for i, row in enumerate(self.rows):
                 if show_sections:
@@ -385,7 +389,7 @@ class Bar:
                         last_sec = sec
                         ops.append(("section", sec, y))
                         y += px(SECTION_H)
-                rh = px(TALL_ROW if row.path else ROW)
+                rh = px(TALL_ROW if row.path or row.sub else ROW)
                 ops.append(("row", i, row, y, rh))
                 y += rh + px(2)
 
@@ -396,7 +400,7 @@ class Bar:
         # ---- Pass 2: render onto Liquid Glass surface
         canvas, pad = glass_surface(w, sheet_h, px(SHEET_RADIUS), backdrop=backdrop, pad=self.pad, bg_offset=bg_offset)
         text_ops = []
-        self.hits = []
+        self.hits, self.fix_hits = [], []
 
         for op in ops:
             kind = op[0]
@@ -429,7 +433,8 @@ class Bar:
                 ry0 = pad + oy
                 is_sel = i == self.pick
                 is_hov = not is_sel and i == self.hover_idx
-                rrad = px(15) if row.path else rh // 2
+                two_lines = row.path or row.sub
+                rrad = px(15) if two_lines else rh // 2
                 if is_sel:
                     draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
                                     fill=(255, 255, 255, 50), border=(255, 255, 255, 78),
@@ -454,11 +459,11 @@ class Bar:
                 enter_space = (enter_w + px(8)) if is_sel else 0
                 name_font = self.f_name_sel if is_sel else self.f_name
 
-                if row.path:
+                if two_lines:
                     room = right_edge - tx - enter_space
                     nlh, plh = name_font.height, self.f_path.height
                     title = fit_text_gdi(row.title, name_font, room, middle=True)
-                    sub = fit_text_gdi(row.detail, self.f_path, room, middle=True)
+                    sub = fit_text_gdi(row.sub or row.detail, self.f_path, room, middle=True)
                     block_h = nlh + px(2) + plh
                     top_y = bcy - block_h // 2
                     text_ops.append((tx, top_y, title, name_font, (255, 255, 255, 250)))
@@ -472,6 +477,16 @@ class Bar:
                     side_w = (self.f_path.measure(right_label) + px(12)) if right_label else 0
                     nick_w = (self.f_nick.measure(nick) + px(14)) if nick else 0
                     nick_space = (nick_w + px(8)) if nick else 0
+                    if row.past:
+                        fw, fh = self.f_badge.measure("Fix") + px(20), px(22)
+                        fx = right_edge - enter_space - fw
+                        fy = bcy - fh // 2
+                        draw_glass_pill(canvas, fx, fy, fw, fh, fh // 2,
+                                        fill=(255, 255, 255, 40), border=(255, 255, 255, 76))
+                        text_ops.append((fx + px(10), fy + (fh - self.f_badge.height) // 2,
+                                         "Fix", self.f_badge, (255, 255, 255, 235)))
+                        self.fix_hits.append((fx, fy, fx + fw, fy + fh, i))
+                        side_w += fw + px(8)
                     room = max(px(40), right_edge - tx - enter_space - side_w - nick_space)
                     title = fit_text_gdi(row.title, name_font, room)
                     text_ops.append((tx, bcy - name_font.height // 2, title, name_font,
@@ -501,7 +516,8 @@ class Bar:
                     text_ops.append((ex + (enter_w - ew) // 2, ey + (enter_h - self.f_badge.height) // 2,
                                      "↵", self.f_badge, (255, 255, 255, 245)))
 
-                self.hits.append((rx0, ry0, rx0 + inner_w, ry0 + rh, i))
+                if not row.note:
+                    self.hits.append((rx0, ry0, rx0 + inner_w, ry0 + rh, i))
 
         return render_gdi_texts(canvas, text_ops)
 
@@ -580,14 +596,16 @@ class Bar:
 
     # ---- open and close
 
-    def toggle(self, fixing=None):
+    def toggle(self, fixing=None, correcting=None):
         front = win32gui.GetForegroundWindow()
-        if self.pill_lw.shown and front in (self.pill_lw.hwnd, self.sheet_lw.hwnd):
+        ours = front in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
+        if self.pill_lw.shown and ours and not (fixing or correcting):
             self.close()
             return
-        self.prev = front
-        if not self.pill_lw.shown or fixing:
-            self.reset(fixing)
+        if not ours:
+            self.prev = front
+        if not self.pill_lw.shown or fixing or correcting:
+            self.reset(fixing, correcting)
         if not self.pill_lw.shown:
             self.take_shot(front)
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
@@ -645,9 +663,19 @@ class Bar:
         self.sheet_lw.hide()
         self.pill_lw.hide()
         self.shot = None
+        self.correcting = None
 
-    def reset(self, fixing=None):
-        self.waiting, self.fixing = False, fixing
+    def correct(self, row):
+        """Reopen the bar to hear what was meant instead. Esc drops it."""
+        self.request += 1
+        if self.pill_lw.shown:  # "Fix" was clicked in the open bar
+            self.reset(correcting=row)
+            self.entry.focus_force()
+        else:
+            self.toggle(correcting=row)
+
+    def reset(self, fixing=None, correcting=None):
+        self.waiting, self.fixing, self.correcting = False, fixing, correcting
         self.hover_idx = -1
         self._clear_hover = False
         self._scroll_x = 0
@@ -675,12 +703,16 @@ class Bar:
             return
         self.stale = False
         text = self.request_text()
-        self.asked = None if self.fixing else agents.parse(text)
+        self.asked = None if self.fixing else self._parse_agent(text)
         if self.fixing:
             self.show_rows(suggest.app_rows(text, limit=6), 0)
+        elif self.correcting:
+            rows = suggest.correction_rows(self.correcting, text)
+            self.show_rows(rows, len(rows) - 1 if text else -1)
         elif text:
             self.show_rows(suggest.typed_rows(text), 0)
-            if self.quick.words(text) and not self.asked and not actions.web_query(text):
+            if self.quick.words(text) and not self.asked and not actions.web_query(text) \
+                    and not corrections.is_correction(text):
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
             self.show_rows(suggest.start_rows(), -1)
@@ -697,6 +729,10 @@ class Bar:
         else:
             entry.delete(at, at + re.match(r"\s*(\w+|[^\w\s]+)?\s*", text[at:]).end())
         return "break"
+
+    @staticmethod
+    def _parse_agent(text):
+        return agents.parse(corrections.without_meant(text))
 
     def request_text(self):
         return " ".join(self.text.get().split())
@@ -743,6 +779,9 @@ class Bar:
                 return idx
         return -1
 
+    def _fix_at(self, x, y):
+        return next((i for x0, y0, x1, y1, i in self.fix_hits if x0 <= x <= x1 and y0 <= y <= y1), -1)
+
     def motion(self, event):
         idx = self._hit_at(event.x, event.y)
         self.sheet.configure(cursor="hand2" if idx >= 0 else "")
@@ -759,13 +798,17 @@ class Bar:
 
     def move(self, step):
         self.refresh()
-        if self.rows:
+        if self.rows and not self.correcting:    # correcting has at most one row to pick
             start = self.pick if self.pick >= 0 or step > 0 else 0
             self.pick = (start + step) % len(self.rows)
             self.draw_rows()
         return "break"
 
     def click(self, event):
+        fix = self._fix_at(event.x, event.y)
+        if fix >= 0:
+            self.correct(self.rows[fix].past)
+            return
         idx = self._hit_at(event.x, event.y)
         if idx >= 0:
             self.pick = idx
@@ -784,12 +827,15 @@ class Bar:
             return
         if row.app and self.fixing:
             actions.learn(self.fixing, row.app, replace=True)
+            corrections.forget(self.fixing)
         elif row.app and self.pick > 0:
             actions.learn(actions.app_phrase(text), row.app, replace=True)
+            corrections.forget(text)
         self.send(row.ask or row.title, row.call)
 
     def send(self, text, call=None):
-        self.asked = None if call else agents.parse(text)
+        wrong, self.correcting = self.correcting, None
+        self.asked = None if call else self._parse_agent(text)
         shot = self.shot if self.asked else None
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
@@ -808,7 +854,7 @@ class Bar:
         request, start = self.request, time.time()
 
         def work():
-            result = self.handle(text, call, shot)
+            result = self.handle(text, call, shot, wrong=wrong) if wrong else self.handle(text, call, shot)
             self.root.after(0, lambda: self.done(result, request, stay, time.time() - start))
         threading.Thread(target=work, daemon=True).start()
 
@@ -822,6 +868,9 @@ class Bar:
             self.waiting = False
             self.entry.configure(state="normal")
             self.show_rows([suggest.file_row(p) for p in result.files], 0)
+            if result.notes:    # the files are in the bar, so the correction needs its own card
+                self.show_card(actions.Result("Files are in the bar", notes=result.notes, saved=result.saved,
+                                              request=result.request, seconds=10))
             return
         if in_bar:
             self.close(give_back=not result.took_focus)
@@ -840,6 +889,7 @@ class Bar:
     def wrong_app(self, phrase):
         """Forget the guess, then let the user pick the right app. Esc leaves it forgotten."""
         actions.learn(phrase, None, replace=True)
+        corrections.forget(phrase)
         self.toggle(fixing=phrase)
 
     # ---- card
@@ -854,8 +904,21 @@ class Bar:
 
             def work():
                 res = router._safely({}, fn)
+                res.request = result.request
+                if res.changed and res.request is not None:
+                    res.request.setdefault("left", []).append(res.changed)
                 self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=spot)))
             threading.Thread(target=work, daemon=True).start()
+
+        def undo_save():
+            card.close()
+            said = result.saved
+
+            def forget():
+                corrections.forget(said)
+                return actions.Result("Forgotten", [f"“{said}” isn't saved any more"])
+            res = router._safely({}, forget)
+            self.show_card(res, spot=spot)
 
         def build():
             if pending:
@@ -879,10 +942,22 @@ class Bar:
                 card.buttons([(os.path.basename(path), lambda p=path: (card.close(), self.open_path(p)))])
             for text, fn in result.buttons:
                 card.buttons([(text, lambda fn=fn: press(fn))])
+            for note in result.notes:
+                card.label(note, fg=DIM)
+            feedback = []
+            if result.saved:
+                feedback.append(("Undo save", undo_save))
             if result.guess:
-                card.buttons([("Wrong app", lambda: (card.close(), self.wrong_app(result.guess)))])
+                feedback.append(("Wrong app", lambda: (card.close(), self.wrong_app(result.guess))))
+            if result.request is not None:
+                feedback.append(("Wrong", lambda: (card.close(), self.correct(result.request))))
+            if feedback:
+                card.buttons(feedback)
+        seconds = result.seconds
+        if not pending and result.request is not None:
+            seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.show(build, close_after=result.seconds, icon=icon)
+        card.show(build, close_after=seconds, icon=icon)
 
     # ---- hotkey
 

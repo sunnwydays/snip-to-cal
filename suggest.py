@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import actions
 import agents
+import corrections
 import router
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
@@ -27,6 +28,9 @@ class Row:
     ask: str = None         # text to send to the router
     call: tuple = None      # (tool, input) to run directly, without Haiku
     app: str = None
+    past: dict = None       # the log row of a recent request, for its "Fix"
+    sub: str = None         # a second line
+    note: bool = False      # only to read
 
 
 # Shown before anything is typed. Change these freely.
@@ -39,10 +43,10 @@ START = [
 def start_rows():
     rows, seen = list(START), {r.title.lower() for r in START}
     for past in reversed(router.history):
-        text = past.get("text", "")
+        text = past["fix"]["said"] if "fix" in past else past.get("text", "")
         if past.get("ok") and text and text.lower() not in seen:
             seen.add(text.lower())
-            rows.append(Row(RECENT, text, ask=text))
+            rows.append(Row(RECENT, text, ask=text, past=past))
         if len(rows) >= len(START) + MAX_RECENT:
             break
     return rows
@@ -71,14 +75,27 @@ def app_rows(text, limit=MAX_APPS):
     return (rows + [app_row(f[-1]) for f in sorted(found)])[:limit]
 
 
+def correction_rows(wrong, text):
+    """What was said and done, then the correction being typed."""
+    fix = corrections.chain(wrong)
+    did = corrections.describe(wrong.get("calls", []))
+    rows = [Row(RECENT, f"You said “{fix['said']}”", sub=f"It did: {wrong.get('title', '')} ({did})", note=True)]
+    return rows + ([Row(ASK, text, "Correct", ask=text)] if text else [])
+
+
 def typed_rows(text):
     """What to show for the text so far. The first row is what Enter does."""
-    asked = agents.parse(text)
+    meant = corrections.is_correction(text)
+    asked = agents.parse(corrections.without_meant(text))
     if asked:
         where = f" in {asked['project']}" if asked["project"] else ""
         return [Row(ASK, asked["question"] or "…", f"Ask {asked['agent']}{where}", ask=text)]
+    if meant:
+        return [Row(ASK, text, "Correct", ask=text)]
     query = actions.web_query(text)
     web = Row(WEB, f"Search the web for “{query or text}”", call=("search_web", {"query": query or text}))
+    if corrections.replay(text):     # Enter must run what was meant, not an app or search row
+        return [Row(ASK, text, "Ask", ask=text), web]
     if query:
         return [web]
     return app_rows(text) + [Row(ASK, text, "Ask", ask=text), web]
