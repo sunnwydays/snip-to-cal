@@ -1,0 +1,110 @@
+# The bar
+
+Press **Alt+Space** (or F15) in any window, say or type what you want, and press Enter. For a visual tour, open [demo.html](demo.html).
+
+Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## What it can do
+
+| Say or type | What happens | Uses Haiku? |
+| --- | --- | --- |
+| "notepad" | Switches to Notepad if it's open, otherwise opens it | No |
+| "open notepad in a new window" | Opens another window | Yes |
+| "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
+| "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
+| "google best ramen" or "search for ramen" | Opens a browser search | No |
+| "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
+| "add toothpaste to Buy" | Adds it to Dash | Yes |
+| "I bought the toothpaste" | Ticks it off in Dash, asking which one if several match | Yes |
+| "what's my schedule tomorrow" | Shows it from Dash | Yes |
+
+The tray icon still does calendar snips: click it to turn what's on screen into Google Calendar events, with Undo.
+
+**Not possible yet:** adding calendar events by voice, email, and controlling apps. The bar says so and logs the request.
+
+## Using it
+
+**Before you type**, the bar offers today's schedule, the Buy list and your last two requests.
+
+**As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
+
+| Key | Does |
+| --- | --- |
+| Enter | Runs the highlighted row |
+| Up, Down | Moves the highlight |
+| Esc, Alt+Space again, or clicking another window | Closes the bar |
+| Ctrl+Backspace, Ctrl+Delete | Deletes a word |
+
+**Where the answer shows:** where the bar was if it takes up to 2.5 seconds, otherwise in the bottom-right corner. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
+
+**Several windows of one app:** it goes to the one you used last. If you're already in that app, it goes to the one before.
+
+## How it learns app names
+
+1. You say "vscode". No app has that name, so Haiku picks Visual Studio Code. This takes a few seconds.
+2. The app opens, and `vscode → Visual Studio Code` is saved in `nicknames.json`.
+3. From then on "vscode" opens it right away, without Haiku.
+
+If the guess is wrong, click **Wrong app** on the card and choose the right one. Esc forgets the guess without saving another. Choosing a lower app from the list also teaches it: that app comes first for those words next time.
+
+To see or change everything it learned, right-click the tray icon and choose **Edit app nicknames**.
+
+## Setup
+
+1. Install the packages: `.venv\Scripts\pip install -r requirements.txt`
+2. Install Everything, then its command-line tool: `winget install voidtools.Everything.Cli`
+3. Put `ANTHROPIC_API_KEY` and `DASH_API_KEY` in `.env`.
+4. In Vercel, open quick-notes → Settings → Environment Variables, save the same Dash key as `DASH_API_KEY_BAR`, and redeploy. It's separate from Muse's `DASH_API_KEYS`, so changing one doesn't affect the other.
+5. Run `.venv\Scripts\pythonw.exe tray.py`. To start it at login, put a shortcut to that in `shell:startup`.
+
+For the first minute or so after starting, requests can be slow while the app list and the Claude library load.
+
+## Settings
+
+| Setting | Where |
+| --- | --- |
+| Hotkeys | `HOTKEYS` in `bar.py` |
+| How long before results move to the corner | `INSTANT_S` in `bar.py` |
+| Rows shown before you type | `START` in `suggest.py` |
+| Search engine | `SEARCH_URL` in `actions.py` |
+| How dark / blurred the glass is | `capture_blur` / `glass_surface` in `glass.py` |
+| Examples that teach Haiku what to pick | `SYSTEM` in `router.py` |
+
+## The code
+
+| File | Does |
+| --- | --- |
+| `tray.py` | The always-running app: tray icon and menu |
+| `bar.py` | The bar, the hotkeys, focus, and where cards go |
+| `suggest.py` | The rows under the bar |
+| `router.py` | Decides what a request means, asks Haiku if needed, logs it |
+| `actions.py` | Apps, nicknames, files, web and Dash |
+| `windows.py` | Finds and switches to an app's open window |
+| `glass.py` | The frosted glass look and the result card |
+| `snip_to_cal.py` | Calendar snips |
+
+`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It and `nicknames.json` stay on this PC.
+
+## Problems found while building it
+
+- **Focus didn't come back to text boxes in VS Code.** VS Code saw Alt pressed alone and moved to its menu bar. The app now sends a harmless extra key. In a test text box, focus came back 9 out of 9 times with this, and was lost on the first try without it.
+- **File search was slow.** Searching full paths took 4-16 seconds. It now searches names only, then looks inside folders that match, which takes about 2-4 seconds.
+- **"lab" matched "syllabus".** Search words now have to match the start of a word.
+- **Cards were cut off** when an answer arrived while the card was still sliding in.
+- **Fast typing lagged.** The rows now update once your typing catches up.
+- **"Notepad" opened a second window.** It now switches to the open one.
+- **Rounder corners and Liquid Glass polish.** DWM acrylic caps corners at `8px` and wouldn't clip blur to custom shapes. The bar and cards now use Win32 `UpdateLayeredWindow` + `BitBlt` blur for true pill corners, soft shadows, visible frosted transparency, and smooth 2x-supersampled `Inter` text. See [ui-challenges.md](ui-challenges.md) for the full write-up.
+
+## How it was tested
+
+Small scripts ran the real bar and checked it after every change:
+
+- **Real key presses** were sent through Windows, with a dummy window in front. The script then read what was in the bar, which window had focus, and what the dummy window received.
+- **Screenshots** were taken of the bar and cards over bright and dark backgrounds, to check the look.
+- **Stand-ins** replaced Dash and Google Calendar, so nothing real was changed. The Dash one was built from its API doc.
+- **A throwaway VS Code window** was used to reproduce the focus bug, with the fix on and off.
+- **Real calls** checked Haiku's choices on 23 sample requests, and file search on this PC's files.
+
+These scripts were temporary and aren't in the repo.
+
+**Not tested:** dictating with Wispr Flow, adding or ticking off notes in the real Dash (reading works), and clicking the tray menu.
