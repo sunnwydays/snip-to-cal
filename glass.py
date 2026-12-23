@@ -1268,6 +1268,14 @@ class Card:
         card_h = max(px(60), y + pad_y)
         self._card_size = (card_w, card_h)
 
+        # A lone message (e.g. while a request runs) sits level with its icon
+        icon_mid = None
+        if self._icon and not self._has_list and len(ops) == 1 and ops[0][0] == "label":
+            _, _, lines, fnt, fg, step = ops[0]
+            block = fnt.height + (len(lines) - 1) * step
+            ops[0] = ("label", (card_h - block) // 2, lines, fnt, fg, step)
+            icon_mid = card_h // 2
+
         canvas, pad = glass_surface(card_w, card_h, px(22), backdrop=backdrop, pad=self.pad)
 
         ox = pad + pad_x
@@ -1277,7 +1285,7 @@ class Card:
         if self._icon:
             ic_sz = px(28)
             ic_cx = ox + ic_sz // 2
-            ic_cy = pad + pad_y + (f_header.height // 2 if self._has_list else px(13))
+            ic_cy = pad + (icon_mid or pad_y + (f_header.height // 2 if self._has_list else px(13)))
             if self._icon == "busy":
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 92))
