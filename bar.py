@@ -1136,11 +1136,11 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
-        if spot:
+        if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
 
     def _watch_click(self, card, was_down):
-        """A card where the bar was moves to the corner when you click outside it.
+        """A loading card where the bar was moves to the corner when you click outside it.
         It never has focus, so there is no event for that: look at the mouse instead."""
         if self.card is not card or not card.lw.shown:
             return
