@@ -1,4 +1,4 @@
-"""The bar: Alt+Space or F15 opens a Liquid Glass pill over any window, Enter sends it, focus goes back, a card shows the result.
+"""The bar: Alt+Space or F15 opens a true Liquid Glass pill over any window, Enter sends it, focus goes back, a card shows the result.
 
 Runs inside tray.py. tkinter stays on the main thread; the hotkey and requests use their own threads.
 """
@@ -11,7 +11,6 @@ import re
 import threading
 import time
 import tkinter as tk
-import tkinter.font as tkfont
 import wave
 import winsound
 from ctypes import wintypes
@@ -19,27 +18,28 @@ from ctypes import wintypes
 import win32api
 import win32con
 import win32gui
+from PIL import Image, ImageDraw
 
 import actions
 import router
 import suggest
-from glass import (CHIP, CHIP_EDGE, DIM, DISPLAY, FG, FILL, FILL_HOVER, GLASS, HOVER_FILL, ICONS, SEL_EDGE, SEL_FILL,
-                   TEXT, WARN, Card, SearchOrb, circle_badge, draw_edge, fit_text, hwnd_of, load_fonts, make_dpi_aware,
-                   make_glass, no_focus, rounded, scale_of)
+from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, draw_glass_pill, draw_icon,
+                   draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
+                   render_gdi_texts, scale_of)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
 MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
 WIDTH = 680                 # sizes are at 100% scaling
-GAP = 10                    # space between the floating pill and detached results sheet
+PILL_H = 60                 # true semicircular pill (radius = 30)
+SHEET_RADIUS = 22           # detached results sheet corner radius
+GAP = 10                    # gap between the pill and detached results sheet
 ROW, TALL_ROW = 42, 54      # one and two line rows
-CHIP_H = 32                 # idle quick-action pill height
+CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 2.5             # answers this quick show where the bar was, slower ones in the corner
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
-FOCUS_CHECK_MS = 100        # let Windows finish moving focus before asking where it went
-GLYPHS = {suggest.APP: "\uecaa", suggest.ASK: "\ue945", suggest.WEB: "\ue774", suggest.FILE: "\ue8a5",
-          suggest.FOLDER: "\ue8b7", suggest.RECENT: "\ue81c", suggest.SCHEDULE: "\ue787", suggest.LIST: "\ue7bf"}
+CARET_BLINK_MS = 530
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -77,217 +77,528 @@ class Bar:
         self.waiting = False
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.hover_idx = -1
-        self.hits = []          # (x0, y0, x1, y1, row_index) for chips and rows
+        self.hits = []          # (x0, y0, x1, y1, row_index) in sheet layered-window coords
         self.typed = 0          # goes up per edit, so late file results for older text are dropped
         self.stale = False      # the text changed but the rows haven't yet
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
         self.quick = suggest.TypedFiles()
         self.card = None
         self.x, self.y = 0, 0
+        self._backdrop = None
+        self._bg_origin = (0, 0)
+        self._scroll_x = 0
+        self._caret_on = True
+        self._caret_timer = None
+        self._spin_angle = 0
+        self._spin_timer = None
+        self._has_focus = True
+        self._clear_hit = None
+        self._clear_hover = False
+        self._text_box = (0, 0, 0, 0)
+
         make_dpi_aware()
         load_fonts()
         self.root = tk.Tk()
         self.root.withdraw()
         self.scale = scale_of(self.root)
         self.width = self.px(WIDTH)
-        self.list_w = self.width - self.px(20)
-        self.name_font = tkfont.Font(self.root, family=TEXT, size=10)
-        self.path_font = tkfont.Font(self.root, family=TEXT, size=9)
-        self.chip_font = tkfont.Font(self.root, family=TEXT, size=9)
-        self.section_font = tkfont.Font(self.root, family=TEXT, size=8, weight="bold")
-        self.nick_font = tkfont.Font(self.root, family=TEXT, size=8)
-        self.enter_font = tkfont.Font(self.root, family=TEXT, size=9)
+        self.pill_h = self.px(PILL_H)
+        self.pad = self.px(SHADOW_PAD)
 
-        # ---- top floating pill window
-        self.win = tk.Toplevel(self.root)
-        self.win.withdraw()
-        make_glass(self.win)
-        top = tk.Frame(self.win, bg=GLASS)
-        top.pack(fill="x", padx=self.px(18), pady=self.px(12))
-        self.orb = SearchOrb(top, self.px(34))
-        self.orb.pack(side="left", padx=(0, self.px(14)))
+        # 2x-supersampled gamma-lifted Inter fonts matching V2 Liquid Glass typography
+        self.f_input = gdi_font("display", self.px(20))
+        self.f_name = gdi_font("regular", self.px(14))
+        self.f_name_sel = gdi_font("semibold", self.px(14))
+        self.f_path = gdi_font("regular", self.px(12))
+        self.f_chip = gdi_font("regular", self.px(13))
+        self.f_section = gdi_font("semibold", self.px(11))
+        self.f_nick = gdi_font("regular", self.px(11))
+        self.f_badge = gdi_font("regular", self.px(12))
+
+        # ---- top floating Liquid Glass pill window
+        self.pill_lw = LayeredWindow(self.root, no_focus_flag=False)
+        self.win = self.pill_lw.win
         self.text = tk.StringVar(self.root)
-        self.entry = tk.Entry(top, textvariable=self.text, bg=GLASS, fg=FG, insertbackground=FG, relief="flat", bd=0,
-                              highlightthickness=0, font=(DISPLAY, 19), insertwidth=self.px(2),
-                              selectbackground="#0a5fd0", disabledbackground=GLASS, disabledforeground=FG)
-        self.entry.pack(side="left", fill="x", expand=True)
-        self.hint = tk.Label(self.entry, text="What do you need?", font=(DISPLAY, 19), bg=GLASS, fg="#6e717d", bd=0,
-                             padx=0, pady=0, cursor="xterm")
-        self.hint.bind("<Button-1>", lambda e: self.entry.focus_set())
-        self.thinking_lbl = tk.Label(top, text="Thinking…", font=(TEXT, 9), bg=GLASS, fg=DIM, bd=0)
-        cb_sz = self.px(22)
-        self.clear_btn = tk.Canvas(top, width=cb_sz, height=cb_sz, bg=GLASS, highlightthickness=0, cursor="hand2")
-        self.clear_imgs = [
-            circle_badge(self.clear_btn, cb_sz, FILL, outline=CHIP_EDGE, top_edge="#787e96"),
-            circle_badge(self.clear_btn, cb_sz, FILL_HOVER, outline="#646a82", top_edge="#9299b5"),
-        ]
-        self.clear_bg = self.clear_btn.create_image(0, 0, anchor="nw", image=self.clear_imgs[0])
-        c0, d = cb_sz // 2, max(3, self.px(3.5))
-        self.clear_btn.create_line(c0 - d, c0 - d, c0 + d, c0 + d, fill=FG, width=max(1, self.px(1.5)), capstyle="round")
-        self.clear_btn.create_line(c0 + d, c0 - d, c0 - d, c0 + d, fill=FG, width=max(1, self.px(1.5)), capstyle="round")
-        self.clear_btn.bind("<Enter>", lambda e: self.clear_btn.itemconfigure(self.clear_bg, image=self.clear_imgs[1]))
-        self.clear_btn.bind("<Leave>", lambda e: self.clear_btn.itemconfigure(self.clear_bg, image=self.clear_imgs[0]))
-        self.clear_btn.bind("<ButtonRelease-1>", self.clear_input)
-
+        # Hidden native Entry preserves full keyboard/IME/dictation/clipboard behavior
+        self.entry = tk.Entry(self.win, textvariable=self.text, bd=0, relief="flat", highlightthickness=0)
+        self.entry.place(x=-200, y=0, width=10, height=10)
         self.text.trace_add("write", lambda *_: self.edited())
-        self.show_hint()
 
-        # ---- detached results sheet window (never steals focus from the pill)
-        self.sheet = tk.Toplevel(self.root)
-        self.sheet.withdraw()
-        make_glass(self.sheet)
-        no_focus(self.sheet)
-        self.list = tk.Canvas(self.sheet, bg=GLASS, highlightthickness=0, width=self.list_w, cursor="hand2")
-        self.list.pack(padx=self.px(10), pady=self.px(10))
-        self.list.bind("<Button-1>", self.click)
-        self.list.bind("<Motion>", self.motion)
-        self.list.bind("<Leave>", self.leave)
+        self.win.bind("<Motion>", self._pill_motion)
+        self.win.bind("<Leave>", self._pill_leave)
+        self.win.bind("<Button-1>", self._pill_click)
 
-        # ---- pre-rendered frosted shape caches
-        self.row_images = {
-            ROW: rounded(self.sheet, self.list_w, self.px(ROW), self.px(ROW) // 2,
-                         SEL_FILL, outline=SEL_EDGE, top_edge="#8c95b4"),
-            TALL_ROW: rounded(self.sheet, self.list_w, self.px(TALL_ROW), self.px(14),
-                              SEL_FILL, outline=SEL_EDGE, top_edge="#8c95b4"),
-        }
-        self.row_hover_images = {
-            ROW: rounded(self.sheet, self.list_w, self.px(ROW), self.px(ROW) // 2, HOVER_FILL),
-            TALL_ROW: rounded(self.sheet, self.list_w, self.px(TALL_ROW), self.px(14), HOVER_FILL),
-        }
-        self.badge_size = self.px(28)
-        self.badge_img = circle_badge(self.sheet, self.badge_size, "#222531", outline="#3e4354", top_edge="#646a82")
-        self.badge_sel_img = circle_badge(self.sheet, self.badge_size, "#3e455c", outline="#6c7594", top_edge="#9aa3c2")
-        self.enter_w, self.enter_h = self.px(24), self.px(20)
-        self.enter_img = rounded(self.sheet, self.enter_w, self.enter_h, self.px(6),
-                                 "#444b62", outline="#737c9b", top_edge="#a2abc9")
-        self.chip_cache = {}
-        self.nick_cache = {}
-
-        # ---- keyboard bindings
+        # Keyboard bindings on the hidden Entry
         self.entry.bind("<Return>", self.submit)
         self.entry.bind("<Escape>", lambda e: self.close())
         self.entry.bind("<Control-BackSpace>", lambda e: self.delete_word(-1))
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
-        self.win.bind("<FocusOut>", lambda e: self.root.after(FOCUS_CHECK_MS, self.close_if_left))
+        self.entry.bind("<FocusIn>", self._on_focus_in)
+        self.entry.bind("<FocusOut>", self._on_focus_out)
+        for ev in ("<KeyRelease>", "<Left>", "<Right>", "<Home>", "<End>", "<Control-a>"):
+            self.entry.bind(ev, lambda e: self.root.after_idle(self._cursor_moved))
+
+        # ---- detached floating Liquid Glass results sheet (never steals focus)
+        self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
+        self.sheet = self.sheet_lw.win
+        self.sheet.bind("<Button-1>", self.click)
+        self.sheet.bind("<Motion>", self.motion)
+        self.sheet.bind("<Leave>", self.leave)
 
     def px(self, n):
-        return int(n * self.scale)
+        return int(round(n * self.scale))
 
-    def get_chip_img(self, w, state):
-        key = (w, state)
-        img = self.chip_cache.get(key)
-        if img is None:
-            h = self.px(CHIP_H)
-            if state == "sel":
-                img = rounded(self.sheet, w, h, h // 2, SEL_FILL, outline=SEL_EDGE, top_edge="#8c95b4")
-            elif state == "hover":
-                img = rounded(self.sheet, w, h, h // 2, FILL, outline="#585e74", top_edge="#848ba6")
-            else:
-                img = rounded(self.sheet, w, h, h // 2, CHIP, outline=CHIP_EDGE, top_edge="#6b718a")
-            self.chip_cache[key] = img
-        return img
+    # ---- caret & busy orb timers
 
-    def get_nick_img(self, w, is_sel):
-        key = (w, is_sel)
-        img = self.nick_cache.get(key)
-        if img is None:
-            h = self.px(18)
-            fill = "#464d64" if is_sel else "#262936"
-            edge = "#6b7492" if is_sel else "#43485a"
-            img = rounded(self.sheet, w, h, h // 2, fill, outline=edge)
-            self.nick_cache[key] = img
-        return img
+    def _on_focus_in(self, _e=None):
+        self._has_focus = True
+        self._reset_caret()
 
-    def sync_chrome(self):
-        """Sync the search orb and right-side header control (no Alt+Space hint)."""
-        self.orb.set_busy(self.waiting)
-        if self.waiting:
-            self.clear_btn.pack_forget()
-            self.thinking_lbl.pack(side="right", padx=(self.px(10), 0))
-        elif self.text.get():
-            self.thinking_lbl.pack_forget()
-            self.clear_btn.pack(side="right", padx=(self.px(10), 0))
+    def _on_focus_out(self, _e=None):
+        self._has_focus = False
+        if self._caret_timer:
+            self.root.after_cancel(self._caret_timer)
+            self._caret_timer = None
+        if self.pill_lw.shown:
+            self.render_pill(show=False)
+
+    def _cursor_moved(self):
+        self._reset_caret()
+
+    def _reset_caret(self):
+        if self._caret_timer:
+            self.root.after_cancel(self._caret_timer)
+            self._caret_timer = None
+        self._caret_on = True
+        if self.pill_lw.shown:
+            self.render_pill(show=False)
+            if not self.waiting and self._has_focus:
+                self._caret_timer = self.root.after(CARET_BLINK_MS, self._blink_caret)
+
+    def _blink_caret(self):
+        self._caret_timer = None
+        if not self.pill_lw.shown or self.waiting or not self._has_focus:
+            return
+        self._caret_on = not self._caret_on
+        self.render_pill(show=False)
+        self._caret_timer = self.root.after(CARET_BLINK_MS, self._blink_caret)
+
+    def _set_busy_timer(self):
+        if self.waiting and self.pill_lw.shown:
+            if not self._spin_timer:
+                self._spin_timer = self.root.after(50, self._tick_spinner)
         else:
-            self.thinking_lbl.pack_forget()
-            self.clear_btn.pack_forget()
+            if self._spin_timer:
+                self.root.after_cancel(self._spin_timer)
+                self._spin_timer = None
+
+    def _tick_spinner(self):
+        self._spin_timer = None
+        if not self.waiting or not self.pill_lw.shown:
+            return
+        self._spin_angle = (self._spin_angle + 24) % 360
+        self.render_pill(show=False)
+        self._spin_timer = self.root.after(50, self._tick_spinner)
+
+    # ---- rendering
+
+    def render_pill_image(self, backdrop=None, bg_offset=(0, 0)):
+        """Render the true semicircular Liquid Glass search pill RGBA image."""
+        w, h, pad = self.width, self.pill_h, self.pad
+        canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=pad, bg_offset=bg_offset)
+
+        # Left calm frosted circular orb (NO focus glow/pulse)
+        orb_sz = self.px(36)
+        orb_x = pad + self.px(14)
+        orb_y = pad + (h - orb_sz) // 2
+        draw_glass_pill(canvas, orb_x, orb_y, orb_sz, orb_sz, orb_sz // 2,
+                        fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 100))
+        ocx, ocy = orb_x + orb_sz // 2, orb_y + orb_sz // 2
+        if self.waiting:
+            draw_spinner_arc(canvas, ocx, ocy, self.px(8), self._spin_angle,
+                             color=(255, 255, 255, 240), width=max(2, self.px(2)))
+        else:
+            draw_icon(canvas, "search", ocx, ocy, self.px(16), color=(255, 255, 255, 232))
+
+        # Right-side controls (NO Alt+Space hint!)
+        text_ops = []
+        text = self.text.get()
+        right_reserve = 0
+        self._clear_hit = None
+        if self.waiting:
+            lbl = "Thinking…"
+            lw = self.f_badge.measure(lbl) + self.px(22)
+            lh = self.px(26)
+            lx = pad + w - self.px(16) - lw
+            ly = pad + (h - lh) // 2
+            draw_glass_pill(canvas, lx, ly, lw, lh, lh // 2,
+                            fill=(255, 255, 255, 26), border=(255, 255, 255, 48), top_sheen=(255, 255, 255, 80))
+            text_ops.append((lx + (lw - self.f_badge.measure(lbl)) // 2,
+                             ly + (lh - self.f_badge.height) // 2, lbl, self.f_badge, (255, 255, 255, 210)))
+            right_reserve = lw + self.px(12)
+        elif text:
+            csz = self.px(24)
+            cx = pad + w - self.px(18) - csz
+            cy = pad + (h - csz) // 2
+            draw_glass_pill(canvas, cx, cy, csz, csz, csz // 2,
+                            fill=(255, 255, 255, 58 if self._clear_hover else 34),
+                            border=(255, 255, 255, 88 if self._clear_hover else 50),
+                            top_sheen=(255, 255, 255, 90))
+            draw_icon(canvas, "clear", cx + csz // 2, cy + csz // 2, self.px(11),
+                      color=(255, 255, 255, 245))
+            self._clear_hit = (cx, cy, cx + csz, cy + csz)
+            right_reserve = csz + self.px(14)
+
+        # Clipped input text area (drawn with smooth 2x-supersampled Inter)
+        tx0 = orb_x + orb_sz + self.px(14)
+        tx1 = pad + w - self.px(20) - right_reserve
+        avail_w = max(self.px(60), tx1 - tx0)
+        self._text_box = (tx0, pad, tx1, pad + h)
+        clip_rect = (tx0, pad, tx1, pad + h)
+
+        flh = self.f_input.height
+        ty = pad + (h - flh) // 2
+        caret_d = ImageDraw.Draw(canvas)
+        cw = max(1, int(round(self.scale)))
+        cy0 = pad + (h - self.px(22)) // 2
+        cy1 = cy0 + self.px(22)
+
+        if not text:
+            hint = f"Which app is “{self.fixing}”?" if self.fixing else "What do you need?"
+            text_ops.append((tx0 + self.px(3), ty, hint, self.f_input, (255, 255, 255, 138), clip_rect))
+            self._scroll_x = 0
+            if not self.waiting and self._caret_on and self._has_focus:
+                caret_d.rectangle((tx0, cy0, tx0 + cw - 1, cy1), fill=(255, 255, 255, 232))
+        else:
+            caret_idx = self.entry.index("insert")
+            caret_x_raw = self.f_input.measure(text[:caret_idx])
+            if caret_x_raw - self._scroll_x > avail_w - self.px(4):
+                self._scroll_x = caret_x_raw - (avail_w - self.px(4))
+            if caret_x_raw < self._scroll_x:
+                self._scroll_x = caret_x_raw
+            self._scroll_x = max(0, self._scroll_x)
+
+            # Selection highlight
+            try:
+                if self.entry.selection_present():
+                    s0 = self.entry.index("sel.first")
+                    s1 = self.entry.index("sel.last")
+                    sx0 = max(tx0, tx0 + self.f_input.measure(text[:s0]) - self._scroll_x)
+                    sx1 = min(tx1, tx0 + self.f_input.measure(text[:s1]) - self._scroll_x)
+                    if sx1 > sx0:
+                        sel_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+                        ImageDraw.Draw(sel_layer).rounded_rectangle(
+                            (sx0 - 1, ty - 1, sx1 + 1, ty + flh + 1), 4, fill=(10, 132, 255, 140))
+                        canvas.alpha_composite(sel_layer)
+                        caret_d = ImageDraw.Draw(canvas)
+            except tk.TclError:
+                pass
+
+            text_ops.append((tx0 - self._scroll_x, ty, text, self.f_input, (255, 255, 255, 250), clip_rect))
+            if not self.waiting and self._caret_on and self._has_focus:
+                cx = tx0 + caret_x_raw - self._scroll_x
+                if tx0 <= cx <= tx1:
+                    caret_d.rectangle((cx, cy0, cx + cw - 1, cy1), fill=(255, 255, 255, 232))
+
+        return render_gdi_texts(canvas, text_ops)
+
+    def render_sheet_image(self, backdrop=None, bg_offset=(0, 0)):
+        """Render the detached 22px-rounded Liquid Glass results sheet RGBA image and update hitboxes."""
+        if not self.rows or self.waiting:
+            self.hits = []
+            return None
+
+        px = self.px
+        w = self.width
+        pad_x = px(10)
+        pad_y = px(10)
+        inner_w = w - pad_x * 2
+        idle = not self.request_text() and not self.fixing
+
+        # ---- Pass 1: measure height & compute layout operations
+        ops = []
+        y = pad_y
+        if idle:
+            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon in (suggest.SCHEDULE, suggest.LIST)]
+            rest = [(i, r) for i, r in enumerate(self.rows) if r.icon not in (suggest.SCHEDULE, suggest.LIST)]
+            if chips:
+                chip_h = px(CHIP_H)
+                cx = 0
+                gap_x, gap_y = px(8), px(6)
+                for i, row in chips:
+                    cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16))
+                    if cx > 0 and cx + cw > inner_w:
+                        cx = 0
+                        y += chip_h + gap_y
+                    ops.append(("chip", i, row, cx, y, cw, chip_h))
+                    cx += cw + gap_x
+                y += chip_h + (px(10) if rest else 0)
+            if rest:
+                ops.append(("section", "RECENT", y))
+                y += px(SECTION_H)
+                for i, row in rest:
+                    rh = px(TALL_ROW if row.path else ROW)
+                    ops.append(("row", i, row, y, rh))
+                    y += rh + px(2)
+        else:
+            show_sections = bool(self.request_text() and not self.fixing)
+            last_sec = None
+            for i, row in enumerate(self.rows):
+                if show_sections:
+                    sec = SECTION_NAMES.get(row.icon)
+                    if sec and sec != last_sec:
+                        last_sec = sec
+                        ops.append(("section", sec, y))
+                        y += px(SECTION_H)
+                rh = px(TALL_ROW if row.path else ROW)
+                ops.append(("row", i, row, y, rh))
+                y += rh + px(2)
+
+        if ops and ops[-1][0] == "row":
+            y -= px(2)
+        sheet_h = max(px(48), y + pad_y)
+
+        # ---- Pass 2: render onto Liquid Glass surface
+        canvas, pad = glass_surface(w, sheet_h, px(SHEET_RADIUS), backdrop=backdrop, pad=self.pad, bg_offset=bg_offset)
+        text_ops = []
+        self.hits = []
+
+        for op in ops:
+            kind = op[0]
+            if kind == "section":
+                _, label, oy = op
+                text_ops.append((pad + pad_x + px(12), pad + oy + (px(SECTION_H) - self.f_section.height) // 2,
+                                 label, self.f_section, (255, 255, 255, 138)))
+            elif kind == "chip":
+                _, i, row, cx_rel, oy, cw, ch = op
+                cx0 = pad + pad_x + cx_rel
+                cy0 = pad + oy
+                is_sel = i == self.pick
+                is_hov = not is_sel and i == self.hover_idx
+                if is_sel:
+                    fill, bdr, ts = (255, 255, 255, 62), (255, 255, 255, 108), (255, 255, 255, 130)
+                elif is_hov:
+                    fill, bdr, ts = (255, 255, 255, 42), (255, 255, 255, 76), (255, 255, 255, 105)
+                else:
+                    fill, bdr, ts = (255, 255, 255, 22), (255, 255, 255, 48), (255, 255, 255, 82)
+                draw_glass_pill(canvas, cx0, cy0, cw, ch, ch // 2, fill=fill, border=bdr, top_sheen=ts)
+                draw_icon(canvas, row.icon, cx0 + px(19), cy0 + ch // 2, px(14),
+                          color=(255, 255, 255, 245 if is_sel else 218))
+                lbl = fit_text_gdi(row.title, self.f_chip, cw - px(46))
+                text_ops.append((cx0 + px(33), cy0 + (ch - self.f_chip.height) // 2,
+                                 lbl, self.f_chip, (255, 255, 255, 248)))
+                self.hits.append((cx0, cy0, cx0 + cw, cy0 + ch, i))
+            elif kind == "row":
+                _, i, row, oy, rh = op
+                rx0 = pad + pad_x
+                ry0 = pad + oy
+                is_sel = i == self.pick
+                is_hov = not is_sel and i == self.hover_idx
+                rrad = px(15) if row.path else rh // 2
+                if is_sel:
+                    draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
+                                    fill=(255, 255, 255, 50), border=(255, 255, 255, 78),
+                                    top_sheen=(255, 255, 255, 96))
+                elif is_hov:
+                    draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
+                                    fill=(255, 255, 255, 24), border=(255, 255, 255, 36))
+
+                bsz = px(28)
+                bcx = rx0 + px(24)
+                bcy = ry0 + rh // 2
+                draw_glass_pill(canvas, bcx - bsz // 2, bcy - bsz // 2, bsz, bsz, bsz // 2,
+                                fill=(255, 255, 255, 42 if is_sel else 24),
+                                border=(255, 255, 255, 72 if is_sel else 42),
+                                top_sheen=(255, 255, 255, 86))
+                draw_icon(canvas, row.icon, bcx, bcy, px(14),
+                          color=(255, 255, 255, 250 if is_sel else 218))
+
+                tx = rx0 + px(48)
+                right_edge = rx0 + inner_w - px(12)
+                enter_w, enter_h = px(24), px(20)
+                enter_space = (enter_w + px(8)) if is_sel else 0
+                name_font = self.f_name_sel if is_sel else self.f_name
+
+                if row.path:
+                    room = right_edge - tx - enter_space
+                    nlh, plh = name_font.height, self.f_path.height
+                    title = fit_text_gdi(row.title, name_font, room, middle=True)
+                    sub = fit_text_gdi(row.detail, self.f_path, room, middle=True)
+                    block_h = nlh + px(2) + plh
+                    top_y = bcy - block_h // 2
+                    text_ops.append((tx, top_y, title, name_font, (255, 255, 255, 250)))
+                    text_ops.append((tx, top_y + nlh + px(2), sub, self.f_path,
+                                     (255, 255, 255, 180 if is_sel else 148)))
+                else:
+                    if row.app and row.detail:
+                        right_label, nick = "App", row.detail
+                    else:
+                        right_label, nick = row.detail, ""
+                    side_w = (self.f_path.measure(right_label) + px(12)) if right_label else 0
+                    nick_w = (self.f_nick.measure(nick) + px(14)) if nick else 0
+                    nick_space = (nick_w + px(8)) if nick else 0
+                    room = max(px(40), right_edge - tx - enter_space - side_w - nick_space)
+                    title = fit_text_gdi(row.title, name_font, room)
+                    text_ops.append((tx, bcy - name_font.height // 2, title, name_font,
+                                     (255, 255, 255, 250 if is_sel else 238)))
+                    if nick:
+                        nh = px(18)
+                        nx = tx + name_font.measure(title) + px(8)
+                        ny = bcy - nh // 2
+                        draw_glass_pill(canvas, nx, ny, nick_w, nh, nh // 2,
+                                        fill=(255, 255, 255, 42 if is_sel else 26),
+                                        border=(255, 255, 255, 62 if is_sel else 38))
+                        text_ops.append((nx + (nick_w - self.f_nick.measure(nick)) // 2,
+                                         ny + (nh - self.f_nick.height) // 2,
+                                         nick, self.f_nick, (255, 255, 255, 222)))
+                    if right_label:
+                        rw = self.f_path.measure(right_label)
+                        text_ops.append((right_edge - enter_space - rw, bcy - self.f_path.height // 2,
+                                         right_label, self.f_path, (255, 255, 255, 182 if is_sel else 148)))
+
+                if is_sel:
+                    ex = right_edge - enter_w
+                    ey = bcy - enter_h // 2
+                    draw_glass_pill(canvas, ex, ey, enter_w, enter_h, px(6),
+                                    fill=(255, 255, 255, 44), border=(255, 255, 255, 76),
+                                    top_sheen=(255, 255, 255, 96))
+                    ew = self.f_badge.measure("↵")
+                    text_ops.append((ex + (enter_w - ew) // 2, ey + (enter_h - self.f_badge.height) // 2,
+                                     "↵", self.f_badge, (255, 255, 255, 245)))
+
+                self.hits.append((rx0, ry0, rx0 + inner_w, ry0 + rh, i))
+
+        return render_gdi_texts(canvas, text_ops)
+
+    def render_pill(self, show=True):
+        ox, oy = self._bg_origin
+        img = self.render_pill_image(backdrop=self._backdrop, bg_offset=(self.x - ox, self.y - oy))
+        self.pill_lw.present(img, self.x - self.pad, self.y - self.pad, show=show)
+
+    def render_sheet(self, show=True):
+        if not self.rows or self.waiting:
+            self.hits = []
+            self.sheet_lw.hide()
+            return
+        sy = self.y + self.pill_h + self.px(GAP)
+        ox, oy = self._bg_origin
+        img = self.render_sheet_image(backdrop=self._backdrop, bg_offset=(self.x - ox, sy - oy))
+        if img is not None:
+            self.sheet_lw.present(img, self.x - self.pad, sy - self.pad, show=show)
+            self.sheet_lw.lift()
+            self.pill_lw.lift()
+        else:
+            self.sheet_lw.hide()
+
+    # ---- mouse events on pill
+
+    def _pill_motion(self, event):
+        hov = False
+        if self._clear_hit:
+            x0, y0, x1, y1 = self._clear_hit
+            hov = x0 <= event.x <= x1 and y0 <= event.y <= y1
+        if hov:
+            self.win.configure(cursor="hand2")
+        else:
+            tx0, ty0, tx1, ty1 = self._text_box
+            self.win.configure(cursor="xterm" if (tx0 <= event.x <= tx1 and ty0 <= event.y <= ty1) else "")
+        if hov != self._clear_hover:
+            self._clear_hover = hov
+            if self.pill_lw.shown:
+                self.render_pill(show=False)
+
+    def _pill_leave(self, _event):
+        if self._clear_hover:
+            self._clear_hover = False
+            if self.pill_lw.shown:
+                self.render_pill(show=False)
+
+    def _pill_click(self, event):
+        if self._clear_hit:
+            x0, y0, x1, y1 = self._clear_hit
+            if x0 <= event.x <= x1 and y0 <= event.y <= y1:
+                self.clear_input()
+                return
+        self.entry.focus_force()
+        text = self.text.get()
+        if text:
+            rel_x = event.x - self._text_box[0] + self._scroll_x
+            best, best_dist = 0, abs(rel_x)
+            for i in range(1, len(text) + 1):
+                dist = abs(self.f_input.measure(text[:i]) - rel_x)
+                if dist < best_dist:
+                    best, best_dist = i, dist
+            self.entry.icursor(best)
+        self._reset_caret()
 
     def clear_input(self, _event=None):
         if self.waiting:
             return
+        self._clear_hover = False
         self.entry.delete(0, "end")
         self.entry.focus_force()
-
-    def show_hint(self):
-        if self.text.get():
-            self.hint.place_forget()
-        else:
-            self.hint.place(x=self.px(1), rely=0.5, anchor="w")
-        self.sync_chrome()
+        self._reset_caret()
 
     # ---- open and close
 
-    def focused(self):
-        return win32gui.GetForegroundWindow() in (hwnd_of(self.win), hwnd_of(self.sheet))
-
-    def close_if_left(self):
-        """Close the bar once another window has taken the focus."""
-        if self.win.state() == "normal" and not self.focused():
-            self.close(give_back=False)
-
     def toggle(self, fixing=None):
         front = win32gui.GetForegroundWindow()
-        if self.win.state() == "normal" and self.focused():
+        if self.pill_lw.shown and front in (self.pill_lw.hwnd, self.sheet_lw.hwnd):
             self.close()
             return
         self.prev = front
-        if self.win.state() != "normal" or fixing:
+        if not self.pill_lw.shown or fixing:
             self.reset(fixing)
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
-        self.win.deiconify()
-        self.fit(show=True)
-        self.win.lift()
-        set_focus(hwnd_of(self.win))
+        # Capture one blurred strip behind the pill + sheet before showing either window
+        bx, by = self.x - self.pad, self.y - self.pad
+        self._backdrop = capture_blur(bx, by, self.width + 2 * self.pad, self.px(680))
+        self._bg_origin = (bx, by)
+        self._has_focus = True
+        self._caret_on = True
+        self.render_pill(show=True)
+        self.render_sheet(show=True)
+        self.pill_lw.lift()
+        set_focus(self.pill_lw.hwnd)
         self.entry.focus_force()
+        self._reset_caret()
+        self._set_busy_timer()
 
     def fit(self, show=False):
-        self.win.update_idletasks()
-        pill_h = self.win.winfo_reqheight()
-        self.win.geometry(f"{self.width}x{pill_h}+{self.x}+{self.y}")
-        draw_edge(self.win, self.width, pill_h)
-        if self.rows and not self.waiting:
-            self.sheet.update_idletasks()
-            sheet_h = self.sheet.winfo_reqheight()
-            sy = self.y + pill_h + self.px(GAP)
-            self.sheet.geometry(f"{self.width}x{sheet_h}+{self.x}+{sy}")
-            draw_edge(self.sheet, self.width, sheet_h)
-            if show or self.win.state() == "normal":
-                if self.sheet.state() != "normal":
-                    self.sheet.deiconify()
-                self.sheet.lift()
-                self.win.lift()
-        else:
-            self.sheet.withdraw()
+        if self.pill_lw.shown or show:
+            self.render_pill(show=show)
+            self.render_sheet(show=show)
 
     def close(self, give_back=True):
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
+        self._clear_hover = False
         self.quick.stop()
-        if give_back and self.focused() and self.prev:
+        if self._caret_timer:
+            self.root.after_cancel(self._caret_timer)
+            self._caret_timer = None
+        if self._spin_timer:
+            self.root.after_cancel(self._spin_timer)
+            self._spin_timer = None
+        had_focus = win32gui.GetForegroundWindow() in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
+        if give_back and had_focus and self.prev:
             set_focus(self.prev)
-        self.sheet.withdraw()
-        self.win.withdraw()
+        self.sheet_lw.hide()
+        self.pill_lw.hide()
 
     def reset(self, fixing=None):
         self.waiting, self.fixing = False, fixing
         self.hover_idx = -1
-        self.hint.configure(text=f"Which app is “{fixing}”?" if fixing else "What do you need?")
+        self._clear_hover = False
+        self._scroll_x = 0
         self.entry.configure(state="normal")
         self.entry.delete(0, "end")
+        self._set_busy_timer()
         self.edited()
         self.refresh()
 
@@ -295,9 +606,10 @@ class Bar:
 
     def edited(self):
         """The text changed. Rows wait until all pending keys are in, so fast typing never lags."""
-        self.show_hint()
         self.typed += 1
         self.quick.stop()
+        if self.pill_lw.shown:
+            self._reset_caret()
         if not self.stale:
             self.stale = True
             self.root.after_idle(self.refresh)
@@ -341,14 +653,14 @@ class Bar:
             try:
                 found = self.quick.search(text)
             except (OSError, RuntimeError):
-                return  # typing suggestions are a bonus; a real search reports the problem
+                return
             if found:
                 self.root.after(0, lambda: self.add_files(found, typed))
         threading.Thread(target=work, daemon=True).start()
 
     def add_files(self, found, typed):
         """Put files above the last row (web search), keeping the selection on the same row."""
-        if typed != self.typed or self.waiting or self.win.state() != "normal":
+        if typed != self.typed or self.waiting or not self.pill_lw.shown:
             return
         last = len(self.rows) - 1
         self.show_rows(self.rows[:last] + found + self.rows[last:], self.pick + len(found) * (self.pick == last))
@@ -359,121 +671,15 @@ class Bar:
             self.hover_idx = -1
         self.draw_rows()
 
-    def row_height(self, row):
-        return self.px(TALL_ROW if row.path else ROW)
-
-    def _draw_row(self, c, i, row, y):
-        key = TALL_ROW if row.path else ROW
-        h = self.px(key)
-        is_sel = i == self.pick
-        is_hover = not is_sel and i == self.hover_idx
-        if is_sel:
-            c.create_image(0, y, anchor="nw", image=self.row_images[key])
-        elif is_hover:
-            c.create_image(0, y, anchor="nw", image=self.row_hover_images[key])
-
-        mid_y = y + h // 2
-        bx = self.px(24)
-        c.create_image(bx, mid_y, image=self.badge_sel_img if is_sel else self.badge_img)
-        c.create_text(bx, mid_y, text=GLYPHS[row.icon], fill=FG if is_sel else "#d4d6de", font=(ICONS, 12))
-
-        x = self.px(48)
-        pad_r = self.px(14)
-        enter_space = (self.enter_w + self.px(8)) if is_sel else 0
-        right_edge = self.list_w - pad_r
-
-        if row.path:
-            room = right_edge - x - enter_space
-            c.create_text(x, mid_y - self.px(9), anchor="w", fill=FG, font=self.name_font,
-                          text=fit_text(row.title, self.name_font, room))
-            c.create_text(x, mid_y + self.px(10), anchor="w", fill="#b4b8c7" if is_sel else DIM, font=self.path_font,
-                          text=fit_text(row.detail, self.path_font, room))
-        else:
-            if row.app and row.detail:
-                right_label, nick = "App", row.detail
-            else:
-                right_label, nick = row.detail, ""
-            side = (self.path_font.measure(right_label) + self.px(12)) if right_label else 0
-            nick_w = (self.nick_font.measure(nick) + self.px(14)) if nick else 0
-            nick_space = (nick_w + self.px(8)) if nick else 0
-            room = right_edge - x - enter_space - side - nick_space
-            title = fit_text(row.title, self.name_font, max(self.px(40), room))
-            c.create_text(x, mid_y, anchor="w", fill=FG, font=self.name_font, text=title)
-            if nick:
-                nx = x + self.name_font.measure(title) + self.px(8)
-                c.create_image(nx, mid_y, anchor="w", image=self.get_nick_img(nick_w, is_sel))
-                c.create_text(nx + nick_w // 2, mid_y, text=nick, fill="#d7dceb" if is_sel else DIM,
-                              font=self.nick_font)
-            if right_label:
-                c.create_text(right_edge - enter_space, mid_y, anchor="e",
-                              fill="#c8ccd8" if is_sel else DIM, font=self.path_font, text=right_label)
-
-        if is_sel:
-            ex = right_edge - self.enter_w
-            c.create_image(ex, mid_y, anchor="w", image=self.enter_img)
-            c.create_text(ex + self.enter_w // 2, mid_y, text="↵", fill=FG, font=self.enter_font)
-
-        self.hits.append((0, y, self.list_w, y + h, i))
-        return y + h + self.px(2)
-
     def draw_rows(self):
-        """Redraw the detached Liquid Glass sheet below the pill."""
-        self.sync_chrome()
-        c = self.list
-        c.delete("all")
-        self.hits = []
-        if not self.rows or self.waiting:
-            if self.win.state() == "normal":
-                self.fit()
-            else:
-                self.sheet.withdraw()
-            return
-
-        y = 0
-        idle = not self.request_text() and not self.fixing
-        if idle:
-            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon in (suggest.SCHEDULE, suggest.LIST)]
-            rest = [(i, r) for i, r in enumerate(self.rows) if r.icon not in (suggest.SCHEDULE, suggest.LIST)]
-            if chips:
-                chip_h = self.px(CHIP_H)
-                cx = 0
-                gap_x, gap_y = self.px(8), self.px(6)
-                for i, row in chips:
-                    cw = min(self.list_w, self.px(14) + self.px(20) + self.chip_font.measure(row.title) + self.px(14))
-                    if cx > 0 and cx + cw > self.list_w:
-                        cx = 0
-                        y += chip_h + gap_y
-                    state = "sel" if i == self.pick else "hover" if i == self.hover_idx else "normal"
-                    c.create_image(cx, y, anchor="nw", image=self.get_chip_img(cw, state))
-                    c.create_text(cx + self.px(20), y + chip_h // 2, text=GLYPHS[row.icon],
-                                  fill=FG if state == "sel" else "#d6d9e2", font=(ICONS, 11))
-                    c.create_text(cx + self.px(34), y + chip_h // 2, anchor="w", fill=FG,
-                                  font=self.chip_font, text=fit_text(row.title, self.chip_font, cw - self.px(44)))
-                    self.hits.append((cx, y, cx + cw, y + chip_h, i))
-                    cx += cw + gap_x
-                y += chip_h + (self.px(10) if rest else 0)
-            if rest:
-                c.create_text(self.px(12), y + self.px(SECTION_H) // 2, anchor="w", text="RECENT",
-                              fill="#787c8c", font=self.section_font)
-                y += self.px(SECTION_H)
-                for i, row in rest:
-                    y = self._draw_row(c, i, row, y)
+        """Redraw pill chrome + detached sheet."""
+        self._set_busy_timer()
+        if self.pill_lw.shown:
+            self.render_pill(show=False)
+            self.render_sheet(show=True)
         else:
-            show_sections = bool(self.request_text() and not self.fixing)
-            last_sec = None
-            for i, row in enumerate(self.rows):
-                if show_sections:
-                    sec = SECTION_NAMES.get(row.icon)
-                    if sec and sec != last_sec:
-                        last_sec = sec
-                        c.create_text(self.px(12), y + self.px(SECTION_H) // 2, anchor="w", text=sec,
-                                      fill="#787c8c", font=self.section_font)
-                        y += self.px(SECTION_H)
-                y = self._draw_row(c, i, row, y)
-
-        c.configure(height=max(1, y))
-        if self.win.state() == "normal":
-            self.fit()
+            # Keep hitboxes updated even when withdrawn (for headless checks)
+            self.render_sheet_image(backdrop=self._backdrop)
 
     def _hit_at(self, x, y):
         for x0, y0, x1, y1, idx in self.hits:
@@ -483,14 +689,17 @@ class Bar:
 
     def motion(self, event):
         idx = self._hit_at(event.x, event.y)
+        self.sheet.configure(cursor="hand2" if idx >= 0 else "")
         if idx != self.hover_idx:
             self.hover_idx = idx
-            self.draw_rows()
+            if self.sheet_lw.shown:
+                self.render_sheet(show=False)
 
     def leave(self, _event):
         if self.hover_idx != -1:
             self.hover_idx = -1
-            self.draw_rows()
+            if self.sheet_lw.shown:
+                self.render_sheet(show=False)
 
     def move(self, step):
         self.refresh()
@@ -509,22 +718,21 @@ class Bar:
     # ---- requests
 
     def submit(self, _event=None):
-        self.refresh()  # Enter goes with what's typed now, not with older rows
+        self.refresh()
         if self.waiting or self.pick < 0:
             return
         row, text = self.rows[self.pick], self.request_text()
         if row.path:
-            self.open_path(row.path)  # while the bar still has focus, so the file may come to the front
+            self.open_path(row.path)
             self.close(give_back=False)
             return
         if row.app and self.fixing:
             actions.learn(self.fixing, row.app, replace=True)
-        elif row.app and self.pick > 0:  # chose another app than the first: put it first next time
+        elif row.app and self.pick > 0:
             actions.learn(actions.app_phrase(text), row.app, replace=True)
         self.send(row.ask or row.title, row.call)
 
     def send(self, text, call=None):
-        # Stay open if files may need picking, or if something will open: it can only come to the front from here.
         stay = call[0] in ("open_app", "search_web") if call else bool(MAY_LIST_FILES.search(text))
         if stay:
             self.request += 1
@@ -559,7 +767,7 @@ class Bar:
         if in_bar:
             self.close(give_back=not result.took_focus)
         elif stay and result.files:
-            return  # cancelled a search: nothing to report
+            return
         tone(result.ok)
         self.show_card(result, spot=self.spot() if took <= INSTANT_S else None)
 
@@ -594,16 +802,28 @@ class Bar:
             if pending:
                 card.label(result.title, fg=DIM)
                 return
-            card.label(result.title, fg=FG if result.ok else WARN, bold=True, size=11)
-            for line in result.lines:
-                card.label(line, fg=DIM)
+            if result.items:
+                card.header(result.title, subtitle=result.subtitle)
+                card.divider()
+                for it in result.items:
+                    if isinstance(it, tuple):
+                        card.bullet(it[0], tag=it[1] or None)
+                    else:
+                        card.bullet(it)
+                if result.footer:
+                    card.footer(result.footer)
+            else:
+                card.label(result.title, fg=FG if result.ok else WARN, bold=True, size=11)
+                for line in result.lines:
+                    card.label(line, fg=DIM)
             for path in result.files:
                 card.buttons([(os.path.basename(path), lambda p=path: (card.close(), self.open_path(p)))])
             for text, fn in result.buttons:
                 card.buttons([(text, lambda fn=fn: press(fn))])
             if result.guess:
                 card.buttons([("Wrong app", lambda: (card.close(), self.wrong_app(result.guess)))])
-        card.show(build, close_after=result.seconds, icon="busy" if pending else "good" if result.ok else "bad")
+        icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
+        card.show(build, close_after=result.seconds, icon=icon)
 
     # ---- hotkey
 
@@ -619,8 +839,6 @@ class Bar:
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == win32con.WM_HOTKEY:
                 if msg.lParam & win32con.MOD_ALT:
-                    # The window underneath saw Alt go down but not Space. Alt on its own opens menus (VS Code moves
-                    # focus to its menu bar), so give it another key to see.
                     win32api.keybd_event(UNUSED_KEY, 0, 0, 0)
                     win32api.keybd_event(UNUSED_KEY, 0, win32con.KEYEVENTF_KEYUP, 0)
                 self.root.after(0, self.toggle)

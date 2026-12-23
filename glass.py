@@ -1,29 +1,44 @@
-"""The look: frosted Liquid Glass windows, rounded shapes, and the result card used by the bar and the calendar snip.
+"""The look: true per-pixel alpha Liquid Glass windows, vector icons, and redesigned Card.
 
-Windows blurs what's behind the window. Pixels painted pure black show the glass, anything lighter is added on top,
-so GLASS is the background color everywhere.
+Uses Win32 UpdateLayeredWindow + fast BitBlt backdrop blur so windows get true semicircular pill corners,
+true 22px sheet/card corners, soft diffused drop shadows, glossy vertical sheen, and delicate translucent rims.
+
+Legacy symbols (DIM, DISPLAY, FG, FILL, FILL_HOVER, GLASS, GOOD, ICONS, MARGIN, RADIUS, SEARCH, TEXT, TINT, WARN,
+ACC, BOLD, CHECK, ALERT, Button, Spinner, draw_edge, fit_text, hwnd_of, load_fonts, make_dpi_aware, make_glass,
+no_focus, rounded, scale_of) are preserved for compatibility with snip_to_cal.py.
 """
 import ctypes
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageTk
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
 FG, DIM, WARN, ACC, GOOD = "#ffffff", "#9c9ea8", "#ffb340", "#0a84ff", "#30d158"
-FILL, FILL_HOVER = "#2c2f3c", "#414558"     # buttons and selected items
-CHIP, CHIP_EDGE = "#222531", "#464b5e"      # idle quick-action pills
-SEL_FILL, SEL_EDGE = "#34394c", "#6a7290"   # active row/pill highlight
-HOVER_FILL = "#20232e"                      # subtle hover wash
-TINT = 0x9C241A18                           # AABBGGRR: ~61% opacity cool midnight glass (#181a24)
+FILL, FILL_HOVER = "#2c2f3c", "#414558"
+CHIP, CHIP_EDGE = "#222531", "#464b5e"
+SEL_FILL, SEL_EDGE = "#34394c", "#6a7290"
+HOVER_FILL = "#20232e"
+TINT = 0x9C241A18
 TEXT, DISPLAY, BOLD = "Inter", "Inter Display", "Inter SemiBold"
 ICONS = "Segoe Fluent Icons"
 SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
-RADIUS = 8                                  # Windows' own corner size; the blur can't be cut any rounder
-MARGIN = 16                                 # gap between a card and the screen edge
+RADIUS = 8
+MARGIN = 16
+SHADOW_PAD = 24
+
+_FONT_FILES = {
+    "regular": FONTS / "Inter-Regular.ttf",
+    "semibold": FONTS / "Inter-SemiBold.ttf",
+    "bold": FONTS / "Inter-SemiBold.ttf",
+    "display": FONTS / "InterDisplay-Regular.ttf",
+}
+_FONT_CACHE = {}
+_ICON_CACHE = {}
 
 
 def load_fonts():
@@ -36,7 +51,7 @@ def make_dpi_aware():
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except OSError:
-        pass  # already set
+        pass
 
 
 def hwnd_of(win):
@@ -59,7 +74,7 @@ def no_focus(win):
 
 
 def make_glass(win):
-    """Borderless, always on top, rounded, with the blurred background."""
+    """Legacy DWM acrylic helper preserved for external callers."""
     class Accent(ctypes.Structure):
         _fields_ = [("state", ctypes.c_int), ("flags", ctypes.c_int), ("color", ctypes.c_uint), ("anim", ctypes.c_int)]
 
@@ -71,46 +86,699 @@ def make_glass(win):
     win.configure(bg=GLASS, highlightthickness=0)
     win.update_idletasks()
     hwnd = hwnd_of(win)
-    for attribute, value in ((33, 2), (34, -2)):  # rounded corners; no border, draw_edge() makes a nicer one
+    for attribute, value in ((33, 2), (34, -2)):
         v = ctypes.c_int(value)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(v), 4)
-    accent = Accent(4, 0, TINT, 0)  # 4 = acrylic blur; unlike the newer API it stays on without focus
+    accent = Accent(4, 0, TINT, 0)
     data = Attribute(19, ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p), ctypes.sizeof(accent))
     ctypes.windll.user32.SetWindowCompositionAttribute(hwnd, ctypes.byref(data))
 
 
+# ---------------------------------------------------------------- typography (PIL + Tk)
+
+def font_of(family="regular", size=14):
+    """Cached Pillow TrueType font from fonts/."""
+    key = (family, int(size))
+    f = _FONT_CACHE.get(key)
+    if f is None:
+        path = _FONT_FILES.get(family, _FONT_FILES["regular"])
+        try:
+            f = ImageFont.truetype(str(path), int(size))
+        except OSError:
+            try:
+                f = ImageFont.truetype("arial.ttf", int(size))
+            except OSError:
+                f = ImageFont.load_default()
+        _FONT_CACHE[key] = f
+    return f
+
+
+def text_width(font, text):
+    if not text:
+        return 0
+    return max(0, int(round(font.getlength(text))))
+
+
+def line_metrics(font):
+    """(ascent, descent, height) for consistent vertical alignment."""
+    ascent, descent = font.getmetrics()
+    return ascent, descent, ascent + descent
+
+
 def fit_text(text, font, width):
-    """Shorten the middle so the text fits."""
-    if font.measure(text) <= width:
+    """Shorten the middle so the text fits (works for both tkfont.Font and PIL ImageFont)."""
+    if hasattr(font, "measure"):
+        meas = font.measure
+    else:
+        meas = lambda s: text_width(font, s)
+    if meas(text) <= width:
         return text
     keep = len(text)
-    while keep > 4 and font.measure(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > width:
+    while keep > 4 and meas(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > width:
         keep -= 1
     return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
 
 
-def _cap_gradient(w, h, top):
-    """Subtle prismatic Liquid Glass gradient: cool cyan left, crisp neutral top/bottom, soft rose right."""
-    grid = Image.new("RGB", (3, 2))
-    if top:
-        grid.putpixel((0, 0), (0xB8, 0xD2, 0xEC))
-        grid.putpixel((1, 0), (0xCC, 0xCC, 0xD4))
-        grid.putpixel((2, 0), (0xE2, 0xB8, 0xDA))
-        grid.putpixel((0, 1), (0x4B, 0x5F, 0x72))
-        grid.putpixel((1, 1), (0x50, 0x50, 0x56))
-        grid.putpixel((2, 1), (0x63, 0x4C, 0x61))
-    else:
-        grid.putpixel((0, 0), (0x4B, 0x5F, 0x72))
-        grid.putpixel((1, 0), (0x50, 0x50, 0x56))
-        grid.putpixel((2, 0), (0x63, 0x4C, 0x61))
-        grid.putpixel((0, 1), (0x64, 0x72, 0x82))
-        grid.putpixel((1, 1), (0x6A, 0x6A, 0x72))
-        grid.putpixel((2, 1), (0x7C, 0x62, 0x7A))
-    return grid.resize((w, h), Image.BILINEAR)
+def fit_text_pil(text, font, max_w, middle=False):
+    if text_width(font, text) <= max_w:
+        return text
+    if middle:
+        return fit_text(text, font, max_w)
+    keep = len(text)
+    while keep > 1 and text_width(font, text[:keep] + "…") > max_w:
+        keep -= 1
+    return text[:keep].rstrip() + "…"
 
+
+def wrap_text_pil(text, font, max_w):
+    """Word-wrap text into lines fitting max_w, splitting long unbroken words if needed."""
+    lines = []
+    for raw_line in (text or "").splitlines() or [""]:
+        words = raw_line.split()
+        if not words:
+            lines.append("")
+            continue
+        cur = words[0]
+        # Break single oversized word if needed
+        while len(cur) > 1 and text_width(font, cur) > max_w:
+            cut = len(cur) - 1
+            while cut > 1 and text_width(font, cur[:cut]) > max_w:
+                cut -= 1
+            lines.append(cur[:cut])
+            cur = cur[cut:]
+        for w in words[1:]:
+            cand = f"{cur} {w}"
+            if text_width(font, cand) <= max_w:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur = w
+                while len(cur) > 1 and text_width(font, cur) > max_w:
+                    cut = len(cur) - 1
+                    while cut > 1 and text_width(font, cur[:cut]) > max_w:
+                        cut -= 1
+                    lines.append(cur[:cut])
+                    cur = cur[cut:]
+        lines.append(cur)
+    return lines or [""]
+
+
+# ---------------------------------------------------------------- 2x-supersampled gamma-lifted Inter text
+
+_LUT_LIGHT = [min(255, int(round(((i / 255.0) ** 0.72) * 255))) for i in range(256)]
+_LUT_DARK = list(range(256))
+_GDI_FONT_CACHE = {}
+
+
+class GdiFont:
+    """2x-supersampled FreeType Inter font with subpixel-accurate metrics."""
+
+    def __init__(self, style, px_size):
+        self.style = style
+        self.px_size = max(8, int(round(px_size)))
+        self.font2x = font_of(style, self.px_size * 2)
+        asc, desc = self.font2x.getmetrics()
+        self.ascent = int(round(asc / 2.0))
+        self.descent = int(round(desc / 2.0))
+        self.height = int(round((asc + desc) / 2.0))
+        self._width_cache = {}
+
+    def measure(self, text):
+        if not text:
+            return 0
+        cached = self._width_cache.get(text)
+        if cached is not None:
+            return cached
+        w = max(0, int(round(self.font2x.getlength(text) / 2.0)))
+        if len(self._width_cache) < 2048:
+            self._width_cache[text] = w
+        return w
+
+
+def gdi_font(style="regular", px_size=14):
+    """Return a cached 2x-supersampled Inter font."""
+    key = (style, max(8, int(round(px_size))))
+    f = _GDI_FONT_CACHE.get(key)
+    if f is None:
+        f = GdiFont(style, key[1])
+        _GDI_FONT_CACHE[key] = f
+    return f
+
+
+def fit_text_gdi(text, gfont, max_w, middle=False):
+    if gfont.measure(text) <= max_w:
+        return text
+    if middle:
+        keep = len(text)
+        while keep > 4 and gfont.measure(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > max_w:
+            keep -= 1
+        return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
+    keep = len(text)
+    while keep > 1 and gfont.measure(text[:keep] + "…") > max_w:
+        keep -= 1
+    return text[:keep].rstrip() + "…"
+
+
+def wrap_text_gdi(text, gfont, max_w):
+    lines = []
+    for raw_line in (text or "").splitlines() or [""]:
+        words = raw_line.split()
+        if not words:
+            lines.append("")
+            continue
+        cur = words[0]
+        while len(cur) > 1 and gfont.measure(cur) > max_w:
+            cut = len(cur) - 1
+            while cut > 1 and gfont.measure(cur[:cut]) > max_w:
+                cut -= 1
+            lines.append(cur[:cut])
+            cur = cur[cut:]
+        for w in words[1:]:
+            cand = f"{cur} {w}"
+            if gfont.measure(cand) <= max_w:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur = w
+                while len(cur) > 1 and gfont.measure(cur) > max_w:
+                    cut = len(cur) - 1
+                    while cut > 1 and gfont.measure(cur[:cut]) > max_w:
+                        cut -= 1
+                    lines.append(cur[:cut])
+                    cur = cur[cut:]
+        lines.append(cur)
+    return lines or [""]
+
+
+def render_gdi_texts(canvas_rgba, ops):
+    """Composite text ops using 2x-supersampled FreeType with gamma lift (smooth curves, zero fringing).
+    Each op is (x, y, text, gfont, color) or (x, y, text, gfont, color, clip_rect).
+    """
+    if not ops:
+        return canvas_rgba
+    cw, ch = canvas_rgba.size
+    for op in ops:
+        if len(op) == 6:
+            x, y, text, gfont, color, clip = op
+        else:
+            x, y, text, gfont, color = op
+            clip = None
+        if not text:
+            continue
+
+        f2 = gfont.font2x
+        pad1 = 2
+        pad2 = pad1 * 2
+        w2 = max(2, int(round(f2.getlength(text))) + pad2 * 2)
+        # Ensure even dimensions for clean 2x -> 1x Lanczos downsample
+        if w2 & 1:
+            w2 += 1
+        asc2, desc2 = f2.getmetrics()
+        h2 = asc2 + desc2 + pad2 * 2
+        if h2 & 1:
+            h2 += 1
+
+        mask2 = Image.new("L", (w2, h2), 0)
+        ImageDraw.Draw(mask2).text((pad2, pad2), text, font=f2, fill=255)
+        mask = mask2.resize((w2 // 2, h2 // 2), Image.LANCZOS)
+
+        r, g, b = color[0], color[1], color[2]
+        lut = _LUT_LIGHT if (r + g + b) >= 384 else _LUT_DARK
+        mask = mask.point(lut)
+        alpha = color[3] if len(color) == 4 else 255
+        if alpha < 255:
+            mask = mask.point(lambda v, a=alpha: v * a // 255)
+
+        dx = int(round(x)) - pad1
+        dy = int(round(y)) - pad1
+        mw, mh = mask.size
+
+        # Clip against canvas and optional clip_rect
+        bx0 = max(0, clip[0]) if clip is not None else 0
+        by0 = max(0, clip[1]) if clip is not None else 0
+        bx1 = min(cw, clip[2]) if clip is not None else cw
+        by1 = min(ch, clip[3]) if clip is not None else ch
+
+        sx0 = max(0, bx0 - dx)
+        sy0 = max(0, by0 - dy)
+        sx1 = min(mw, bx1 - dx)
+        sy1 = min(mh, by1 - dy)
+        if sx1 <= sx0 or sy1 <= sy0:
+            continue
+        if sx0 > 0 or sy0 > 0 or sx1 < mw or sy1 < mh:
+            mask = mask.crop((sx0, sy0, sx1, sy1))
+            dx += sx0
+            dy += sy0
+
+        layer = Image.new("RGBA", mask.size, (r, g, b, 0))
+        layer.putalpha(mask)
+        canvas_rgba.alpha_composite(layer, (dx, dy))
+
+    return canvas_rgba
+
+
+# ---------------------------------------------------------------- backdrop blur & Liquid Glass surface
+
+def _fallback_backdrop(w, h):
+    """Subtle cool dark twilight gradient when screen capture is unavailable."""
+    grid = Image.new("RGB", (3, 3))
+    grid.putpixel((0, 0), (18, 30, 56))
+    grid.putpixel((1, 0), (26, 22, 48))
+    grid.putpixel((2, 0), (44, 24, 54))
+    grid.putpixel((0, 1), (16, 22, 40))
+    grid.putpixel((1, 1), (22, 20, 34))
+    grid.putpixel((2, 1), (34, 20, 42))
+    grid.putpixel((0, 2), (14, 20, 36))
+    grid.putpixel((1, 2), (24, 18, 36))
+    grid.putpixel((2, 2), (30, 22, 44))
+    return grid.resize((max(1, w), max(1, h)), Image.BICUBIC)
+
+
+def capture_blur(x, y, w, h, blur_r=9, sat=1.85):
+    """Fast desktop capture via Win32 BitBlt + crisp frosted Gaussian blur + saturation boost."""
+    w, h = max(1, int(w)), max(1, int(h))
+    try:
+        import win32con
+        import win32gui
+        import win32ui
+
+        hdc_src = win32gui.GetDC(0)
+        src_dc = win32ui.CreateDCFromHandle(hdc_src)
+        mem_dc = src_dc.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        bmp.CreateCompatibleBitmap(src_dc, w, h)
+        mem_dc.SelectObject(bmp)
+        mem_dc.BitBlt((0, 0), (w, h), src_dc, (int(x), int(y)), win32con.SRCCOPY)
+        bits = bmp.GetBitmapBits(True)
+        img = Image.frombuffer("RGB", (w, h), bits, "raw", "BGRX", 0, 1).copy()
+        mem_dc.DeleteDC()
+        src_dc.DeleteDC()
+        win32gui.ReleaseDC(0, hdc_src)
+        win32gui.DeleteObject(bmp.GetHandle())
+    except Exception:
+        return _fallback_backdrop(w, h)
+
+    blurred = img.filter(ImageFilter.GaussianBlur(max(1, int(blur_r))))
+    if sat != 1.0:
+        blurred = ImageEnhance.Color(blurred).enhance(sat)
+    return blurred
+
+
+def _vertical_sheen(w, h):
+    """Glossy Liquid Glass vertical highlight gradient (strong top, clear middle, whisper bottom)."""
+    col = Image.new("RGBA", (1, h))
+    for y in range(h):
+        t = y / max(1, h - 1)
+        if t < 0.45:
+            u = t / 0.45
+            a = int(46 + (12 - 46) * (1 - (1 - u) ** 1.8))
+        else:
+            u = (t - 0.45) / 0.55
+            a = int(12 + (4 - 12) * u)
+        col.putpixel((0, y), (255, 255, 255, a))
+    return col.resize((w, h), Image.NEAREST)
+
+
+def _prismatic_rim(w, h, rad, k=4):
+    """Delicate translucent 1px rim: bright top specular, cool cyan left edge, soft rose right edge."""
+    w4, h4 = w * k, h * k
+    stroke = Image.new("L", (w4, h4), 0)
+    ImageDraw.Draw(stroke).rounded_rectangle((0, 0, w4 - 1, h4 - 1), rad * k, outline=255, width=k)
+    stroke = stroke.resize((w, h), Image.LANCZOS)
+
+    # Color + alpha grid (3x3) smoothly interpolated across the rim
+    rgb = Image.new("RGB", (3, 2))
+    rgb.putpixel((0, 0), (205, 232, 255))   # top-left cool ice
+    rgb.putpixel((1, 0), (255, 255, 255))   # top crisp white
+    rgb.putpixel((2, 0), (255, 214, 240))   # top-right soft rose
+    rgb.putpixel((0, 1), (130, 200, 255))   # left cyan whisper
+    rgb.putpixel((1, 1), (255, 255, 255))   # bottom neutral
+    rgb.putpixel((2, 1), (240, 155, 215))   # right rose whisper
+    rgb = rgb.resize((w, h), Image.BILINEAR)
+
+    # Vertical opacity curve: bright top (116), gentle sides (50), soft bottom (36)
+    alpha_col = Image.new("L", (1, h))
+    fade_top = max(6, int(h * 0.36))
+    for y in range(h):
+        if y < fade_top:
+            t = y / fade_top
+            a = int(116 + (50 - 116) * (t ** 0.75))
+        else:
+            t = (y - fade_top) / max(1, h - 1 - fade_top)
+            a = int(50 + (34 - 50) * t)
+        alpha_col.putpixel((0, y), a)
+    alpha = ImageChops.multiply(stroke, alpha_col.resize((w, h), Image.NEAREST))
+
+    rim = rgb.convert("RGBA")
+    rim.putalpha(alpha)
+
+    # Add a delicate extra inner top-edge highlight (1px inside top curve)
+    inner_stroke = Image.new("L", (w4, h4), 0)
+    inset = k
+    inner_r = max(0, rad * k - inset)
+    ImageDraw.Draw(inner_stroke).rounded_rectangle(
+        (inset, inset, w4 - 1 - inset, h4 - 1 - inset), inner_r, outline=255, width=k)
+    inner_stroke = inner_stroke.resize((w, h), Image.LANCZOS)
+    inner_col = Image.new("L", (1, h), 0)
+    ih = max(4, int(h * 0.30))
+    for y in range(ih):
+        t = y / ih
+        inner_col.putpixel((0, y), int(58 * (1 - t) ** 1.7))
+    inner_alpha = ImageChops.multiply(inner_stroke, inner_col.resize((w, h), Image.NEAREST))
+    inner = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    inner.putalpha(inner_alpha)
+
+    return Image.alpha_composite(rim, inner)
+
+
+@lru_cache(maxsize=64)
+def _cached_mask_and_shadow(w, h, rad, pad):
+    k = 4
+    cw, ch = w + 2 * pad, h + 2 * pad
+    mask4 = Image.new("L", (w * k, h * k), 0)
+    ImageDraw.Draw(mask4).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad * k, fill=255)
+    mask = mask4.resize((w, h), Image.LANCZOS)
+
+    # Ambient diffused drop shadow (offset_y=8, blur=14, alpha=118)
+    s1 = Image.new("L", (cw, ch), 0)
+    s1.paste(mask.point(lambda v: v * 118 // 255), (pad, pad + 8))
+    s1 = s1.filter(ImageFilter.GaussianBlur(14))
+
+    # Tight contact shadow (offset_y=2, blur=4, alpha=68)
+    s2 = Image.new("L", (cw, ch), 0)
+    s2.paste(mask.point(lambda v: v * 68 // 255), (pad, pad + 2))
+    s2 = s2.filter(ImageFilter.GaussianBlur(4))
+
+    shadow_a = ImageChops.lighter(s1, s2)
+    # Keep shadow slightly outside/behind glass cleanly
+    shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    shadow.putalpha(shadow_a)
+
+    sheen = _vertical_sheen(w, h)
+    rim = _prismatic_rim(w, h, rad)
+    return mask, shadow, sheen, rim
+
+
+def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0), tint=None):
+    """Build a per-pixel-alpha Liquid Glass surface with shadow, blur, adaptive airy tint, sheen & prismatic rim.
+    Returns (canvas_rgba, pad).
+    """
+    w, h, pad = max(2, int(w)), max(2, int(h)), max(0, int(pad))
+    rad = min(int(radius), h // 2)
+    mask, shadow, sheen, rim = _cached_mask_and_shadow(w, h, rad, pad)
+
+    canvas = shadow.copy()
+
+    ox, oy = int(bg_offset[0]), int(bg_offset[1])
+    if backdrop is not None:
+        bg_rgb = backdrop.crop((ox, oy, ox + w, oy + h)).convert("RGB")
+        if bg_rgb.size != (w, h):
+            bg_rgb = _fallback_backdrop(w, h)
+    else:
+        bg_rgb = _fallback_backdrop(w, h)
+
+    if tint is None:
+        luma = sum(bg_rgb.convert("L").resize((8, 8)).getdata()) / 64.0
+        if luma <= 65:
+            # Dark backdrop (terminal / VS Code): lift blurred light slightly & use very airy tint
+            bg_rgb = ImageEnhance.Brightness(bg_rgb).enhance(1.18)
+            alpha = 48
+        elif luma <= 170:
+            t = (luma - 65.0) / 105.0
+            alpha = int(48 + (112 - 48) * t)
+        else:
+            t = min(1.0, (luma - 170.0) / 85.0)
+            alpha = int(112 + (160 - 112) * t)
+        tint = (16, 18, 28, alpha)
+
+    bg = bg_rgb.convert("RGBA")
+    tint_layer = Image.new("RGBA", (w, h), tint)
+    glass = Image.alpha_composite(bg, tint_layer)
+    glass = Image.alpha_composite(glass, sheen)
+    glass = Image.alpha_composite(glass, rim)
+
+    glass.putalpha(mask.copy())
+    canvas.alpha_composite(glass, (pad, pad))
+    return canvas, pad
+
+
+def draw_glass_pill(canvas, x, y, w, h, radius, fill, border=None, top_sheen=None):
+    """Draw a 4x-supersampled translucent RGBA pill/rounded-rect composited onto canvas."""
+    w, h = max(2, int(w)), max(2, int(h))
+    k = 4
+    w4, h4 = w * k, h * k
+    rad4 = min(int(radius) * k, (h4 - 1) // 2)
+    layer = Image.new("RGBA", (w4, h4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    b_col = border if border else None
+    d.rounded_rectangle((0, 0, w4 - 1, h4 - 1), rad4, fill=fill, outline=b_col, width=k if b_col else 0)
+    if top_sheen:
+        stroke = Image.new("L", (w4, h4), 0)
+        ImageDraw.Draw(stroke).rounded_rectangle((0, 0, w4 - 1, h4 - 1), rad4, outline=255, width=k)
+        fade_h = max(4, int(h4 * 0.45))
+        fade = Image.new("L", (1, h4), 0)
+        for yy in range(fade_h):
+            fade.putpixel((0, yy), int(255 * (1 - yy / fade_h) ** 1.5))
+        smask = ImageChops.multiply(stroke, fade.resize((w4, h4), Image.NEAREST))
+        ts = Image.new("RGBA", (w4, h4), (*top_sheen[:3], 0))
+        ts_a = top_sheen[3] if len(top_sheen) > 3 else 180
+        ts.putalpha(smask.point(lambda v: v * ts_a // 255))
+        layer = Image.alpha_composite(layer, ts)
+    small = layer.resize((w, h), Image.LANCZOS)
+    canvas.alpha_composite(small, (int(x), int(y)))
+
+
+@lru_cache(maxsize=8)
+def _bullet_dot_img(dot_r):
+    """4x-supersampled crisp frosted circular bullet dot with faint halo."""
+    k = 4
+    pad = max(2, dot_r)
+    sz = (dot_r + pad) * 2
+    layer = Image.new("RGBA", (sz * k, sz * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    c = sz * k / 2.0
+    hr = (dot_r + max(1.5, dot_r * 0.7)) * k
+    dr = dot_r * k
+    d.ellipse((c - hr, c - hr, c + hr, c + hr), fill=(255, 255, 255, 32))
+    d.ellipse((c - dr, c - dr, c + dr, c + dr), fill=(255, 255, 255, 190))
+    return layer.resize((sz, sz), Image.LANCZOS)
+
+
+def draw_bullet_dot(canvas, cx, cy, dot_r=3):
+    dot = _bullet_dot_img(max(2, int(dot_r)))
+    canvas.alpha_composite(dot, (int(round(cx - dot.width / 2)), int(round(cy - dot.height / 2))))
+
+
+def draw_spinner_arc(canvas, cx, cy, radius, angle, color=(255, 255, 255, 235), width=2):
+    """Draw a smooth 4x-supersampled rotating arc centered at (cx, cy)."""
+    k = 4
+    sz = max(6, int(round((radius + width + 2) * 2)))
+    layer = Image.new("RGBA", (sz * k, sz * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    pad = (width + 1) * k
+    box = (pad, pad, sz * k - 1 - pad, sz * k - 1 - pad)
+    # Faint track ring
+    d.ellipse(box, outline=(255, 255, 255, 52), width=max(1, width * k))
+    d.arc(box, angle, angle + 255, fill=color, width=max(1, width * k))
+    small = layer.resize((sz, sz), Image.LANCZOS)
+    canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
+
+
+# ---------------------------------------------------------------- vector SF-Symbol-style icons
+
+def _render_icon(name, size, color):
+    """Render crisp 4x-supersampled thin-stroke vector icon centered in size×size RGBA."""
+    s = max(8, int(round(size)))
+    k = 4
+    N = s * k
+    img = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    p = lambda v: v * N / 24.0
+    sw = max(2, int(round(1.7 * N / 24.0)))
+    sw_bold = max(2, int(round(2.4 * N / 24.0)))
+
+    def line(x1, y1, x2, y2, w=sw):
+        d.line((p(x1), p(y1), p(x2), p(y2)), fill=color, width=w)
+        r = w / 2.0
+        for xx, yy in ((x1, y1), (x2, y2)):
+            d.ellipse((p(xx) - r, p(yy) - r, p(xx) + r, p(yy) + r), fill=color)
+
+    def poly(pts, w=sw):
+        for i in range(len(pts) - 1):
+            line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], w=w)
+
+    if name == "search":
+        d.ellipse((p(4.0), p(4.0), p(17.5), p(17.5)), outline=color, width=sw)
+        line(16.0, 16.0, 20.4, 20.4, w=sw)
+    elif name == "clear":
+        line(6.8, 6.8, 17.2, 17.2, w=sw_bold)
+        line(17.2, 6.8, 6.8, 17.2, w=sw_bold)
+    elif name == "schedule":
+        d.rounded_rectangle((p(3.2), p(4.8), p(20.8), p(20.8)), radius=p(3.0), outline=color, width=sw)
+        line(8.0, 2.8, 8.0, 6.6)
+        line(16.0, 2.8, 16.0, 6.6)
+        line(3.6, 9.6, 20.4, 9.6)
+    elif name == "list":
+        d.rounded_rectangle((p(4.0), p(4.0), p(20.0), p(20.0)), radius=p(3.2), outline=color, width=sw)
+        poly([(8.2, 9.6), (9.9, 11.3), (13.2, 8.0)])
+        line(8.2, 15.2, 15.8, 15.2)
+    elif name == "recent":
+        d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
+        poly([(12.0, 7.6), (12.0, 12.2), (15.4, 14.0)])
+    elif name == "app":
+        d.rounded_rectangle((p(3.5), p(4.2), p(20.5), p(19.8)), radius=p(3.0), outline=color, width=sw)
+        line(3.9, 9.0, 20.1, 9.0)
+        for dx in (7.0, 9.6):
+            r = p(0.85)
+            d.ellipse((p(dx) - r, p(6.6) - r, p(dx) + r, p(6.6) + r), fill=color)
+    elif name == "ask":
+        # Four-point sparkle + small companion star
+        star = [(11.5, 3.0), (13.5, 8.6), (19.1, 10.6), (13.5, 12.6),
+                (11.5, 18.2), (9.5, 12.6), (3.9, 10.6), (9.5, 8.6)]
+        d.polygon([(p(x), p(y)) for x, y in star], outline=color, width=max(1, sw - 1))
+        line(18.5, 15.0, 18.5, 20.0, w=max(2, sw - 1))
+        line(16.0, 17.5, 21.0, 17.5, w=max(2, sw - 1))
+    elif name == "file":
+        pts = [(7.4, 3.5), (14.2, 3.5), (18.4, 7.8), (18.4, 18.8), (16.8, 20.4), (7.4, 20.4), (5.6, 18.8), (5.6, 5.2)]
+        d.polygon([(p(x), p(y)) for x, y in pts], outline=color, width=sw)
+        poly([(14.0, 3.8), (14.0, 8.2), (18.2, 8.2)])
+    elif name == "folder":
+        pts = [(3.4, 6.2), (5.0, 4.8), (9.6, 4.8), (11.6, 7.0), (19.2, 7.0),
+               (20.6, 8.6), (20.6, 17.8), (19.2, 19.4), (4.8, 19.4), (3.4, 17.8)]
+        d.polygon([(p(x), p(y)) for x, y in pts], outline=color, width=sw)
+    elif name == "web":
+        d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
+        d.ellipse((p(8.4), p(3.6), p(15.6), p(20.4)), outline=color, width=sw)
+        line(4.0, 9.6, 20.0, 9.6)
+        line(4.0, 14.4, 20.0, 14.4)
+    elif name == "check":
+        poly([(5.2, 12.6), (9.8, 17.2), (18.8, 7.4)], w=sw_bold)
+    elif name == "alert":
+        line(12.0, 6.2, 12.0, 13.4, w=sw_bold)
+        r = p(1.35)
+        d.ellipse((p(12.0) - r, p(17.4) - r, p(12.0) + r, p(17.4) + r), fill=color)
+
+    return img.resize((s, s), Image.LANCZOS)
+
+
+def draw_icon(canvas, name, cx, cy, size, color=(255, 255, 255, 240)):
+    key = (name, int(round(size)), color)
+    icon = _ICON_CACHE.get(key)
+    if icon is None:
+        icon = _render_icon(name, int(round(size)), color)
+        _ICON_CACHE[key] = icon
+    canvas.alpha_composite(icon, (int(round(cx - icon.width / 2)), int(round(cy - icon.height / 2))))
+
+
+# ---------------------------------------------------------------- Win32 LayeredWindow
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
+        ("biPlanes", ctypes.c_uint16), ("biBitCount", ctypes.c_uint16), ("biCompression", ctypes.c_uint32),
+        ("biSizeImage", ctypes.c_uint32), ("biXPelsPerMeter", ctypes.c_int32), ("biYPelsPerMeter", ctypes.c_int32),
+        ("biClrUsed", ctypes.c_uint32), ("biClrImportant", ctypes.c_uint32),
+    ]
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class _SIZE(ctypes.Structure):
+    _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
+
+
+class _BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [
+        ("BlendOp", ctypes.c_ubyte), ("BlendFlags", ctypes.c_ubyte),
+        ("SourceConstantAlpha", ctypes.c_ubyte), ("AlphaFormat", ctypes.c_ubyte),
+    ]
+
+
+def _update_layered(hwnd, img_rgba, x, y):
+    """Push a premultiplied-alpha RGBA PIL image directly to a WS_EX_LAYERED Win32 window."""
+    w, h = img_rgba.size
+    raw = img_rgba.convert("RGBa").tobytes("raw", "BGRa")
+    u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
+    hdc_s = u32.GetDC(0)
+    hdc_m = g32.CreateCompatibleDC(hdc_s)
+    bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = ctypes.c_void_p()
+    hbmp = g32.CreateDIBSection(hdc_m, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+    old = g32.SelectObject(hdc_m, hbmp)
+    ctypes.memmove(bits, raw, len(raw))
+    pt_d = _POINT(int(x), int(y))
+    pt_s = _POINT(0, 0)
+    sz = _SIZE(w, h)
+    bf = _BLENDFUNCTION(0, 0, 255, 1)  # AC_SRC_OVER, AC_SRC_ALPHA
+    ok = u32.UpdateLayeredWindow(hwnd, hdc_s, ctypes.byref(pt_d), ctypes.byref(sz),
+                                 hdc_m, ctypes.byref(pt_s), 0, ctypes.byref(bf), 2)
+    g32.SelectObject(hdc_m, old)
+    g32.DeleteObject(hbmp)
+    g32.DeleteDC(hdc_m)
+    u32.ReleaseDC(0, hdc_s)
+    return bool(ok)
+
+
+class LayeredWindow:
+    """Borderless, topmost, per-pixel alpha Win32 window backed by a tk.Toplevel."""
+
+    def __init__(self, parent=None, no_focus_flag=False):
+        self.win = tk.Toplevel(parent) if parent else tk.Tk()
+        self.win.withdraw()
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg=GLASS, highlightthickness=0)
+        self.win.update_idletasks()
+        self.hwnd = hwnd_of(self.win)
+        import win32con
+        import win32gui
+        ex = win32gui.GetWindowLong(self.hwnd, win32con.GWL_EXSTYLE)
+        ex |= win32con.WS_EX_LAYERED
+        if no_focus_flag:
+            ex |= win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW
+        win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, ex)
+        self.shown = False
+        self.last_img = None
+        self.rect = (0, 0, 0, 0)
+
+    def present(self, img_rgba, x, y, show=True):
+        w, h = img_rgba.size
+        self.last_img = img_rgba
+        self.rect = (int(x), int(y), w, h)
+        self.win.geometry(f"{w}x{h}+{int(x)}+{int(y)}")
+        if show and not self.shown:
+            self.win.deiconify()
+            self.shown = True
+        self.win.update_idletasks()
+        return _update_layered(self.hwnd, img_rgba, int(x), int(y))
+
+    def move(self, x, y):
+        if self.last_img is not None:
+            w, h = self.last_img.size
+            self.rect = (int(x), int(y), w, h)
+            _update_layered(self.hwnd, self.last_img, int(x), int(y))
+
+    def hide(self):
+        if self.win.winfo_exists():
+            self.win.withdraw()
+        self.shown = False
+
+    def lift(self):
+        if self.win.winfo_exists():
+            self.win.lift()
+
+    def destroy(self):
+        if self.win.winfo_exists():
+            self.win.destroy()
+        self.shown = False
+
+
+# ---------------------------------------------------------------- legacy helpers (kept for snip_to_cal / compatibility)
 
 def draw_edge(win, w, h):
-    """Draw the Liquid Glass specular rim, brightest along the top with subtle prismatic side tints."""
+    """Legacy DWM rim helper preserved for external callers."""
     if getattr(win, "shaped", None) == (w, h):
         return
     win.shaped = (w, h)
@@ -122,13 +790,13 @@ def draw_edge(win, w, h):
     win.rim.delete("all")
     k = 4
     win.rim_images = []
-    for top in (True, False):  # only the two rounded ends are drawn as images
+    for top in (True, False):
         mask = Image.new("L", (w * k, (r + 1) * k), 0)
         y0 = 0 if top else -r * 4 * k
         y1 = r * 5 * k if top else (r + 1) * k - 1
         ImageDraw.Draw(mask).rounded_rectangle((0, y0, w * k - 1, y1), r * k, outline=255, width=int(1.3 * k))
         mask = mask.resize((w, r + 1), Image.LANCZOS)
-        grad = _cap_gradient(w, r + 1, top)
+        grad = Image.new("RGB", (w, r + 1), (0xA8, 0xA8, 0xB0) if top else (0x5C, 0x5C, 0x62))
         img = ImageTk.PhotoImage(ImageChops.multiply(grad, mask.convert("RGB")), master=win)
         win.rim_images.append(img)
         win.rim.create_image(0, 0 if top else h, anchor="nw" if top else "sw", image=img)
@@ -137,68 +805,29 @@ def draw_edge(win, w, h):
 
 
 def _smooth(win, w, h, draw):
-    """Draw at 4x and shrink, because tkinter's own shapes have jagged edges."""
     img = Image.new("RGB", (w * 4, h * 4), GLASS)
     draw(ImageDraw.Draw(img))
     return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=win)
 
 
-def _apply_top_edge(img, box, draw_shape, top_edge):
-    """Overlay a crisp top specular stroke that fades gently down the upper curves."""
-    w4, h4 = img.size
-    stroke = Image.new("L", (w4, h4), 0)
-    draw_shape(ImageDraw.Draw(stroke), box, outline=255, width=4)
-    fade_h = max(2, int(h4 * 0.42))
-    fade = Image.new("L", (1, h4), 0)
-    for y in range(fade_h):
-        fade.putpixel((0, y), int(255 * (1 - y / fade_h) ** 1.4))
-    mask = ImageChops.multiply(stroke, fade.resize((w4, h4)))
-    tint = Image.new("RGB", (w4, h4), ImageColor.getrgb(top_edge))
-    img.paste(tint, (0, 0), mask)
-
-
-def _rounded_pil(w, h, radius, color, outline=None, top_edge=None):
+def rounded(win, w, h, radius, color, outline=None, top_edge=None):
     k = 4
     img = Image.new("RGB", (w * k, h * k), GLASS)
-    box = (0, 0, w * k - 1, h * k - 1)
     rad = min(radius * k, (h * k - 1) // 2)
-    draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle(box, rad, fill=color, outline=outline, width=k if outline else 0)
-    if top_edge:
-        _apply_top_edge(img, box, lambda d, b, **kw: d.rounded_rectangle(b, rad, **kw), top_edge)
-    return img.resize((w, h), Image.LANCZOS)
-
-
-def _circle_pil(size, fill, outline=None, top_edge=None):
-    k = 4
-    img = Image.new("RGB", (size * k, size * k), GLASS)
-    box = (0, 0, size * k - 1, size * k - 1)
-    draw = ImageDraw.Draw(img)
-    draw.ellipse(box, fill=fill, outline=outline, width=k if outline else 0)
-    if top_edge:
-        _apply_top_edge(img, box, lambda d, b, **kw: d.ellipse(b, **kw), top_edge)
-    return img.resize((size, size), Image.LANCZOS)
-
-
-def rounded(win, w, h, radius, color, outline=None, top_edge=None):
-    return ImageTk.PhotoImage(_rounded_pil(w, h, radius, color, outline=outline, top_edge=top_edge), master=win)
-
-
-def circle_badge(win, size, fill, outline=None, top_edge=None):
-    return ImageTk.PhotoImage(_circle_pil(size, fill, outline=outline, top_edge=top_edge), master=win)
+    ImageDraw.Draw(img).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad, fill=color,
+                                          outline=outline, width=k if outline else 0)
+    return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=win)
 
 
 class Button(tk.Canvas):
-    """Pill-shaped frosted glass button."""
+    """Legacy Tk pill button preserved for external callers."""
     def __init__(self, parent, text, command):
         s, font = scale_of(parent), tkfont.Font(parent, family=TEXT, size=9)
         w, h = font.measure(text) + int(28 * s), int(28 * s)
         super().__init__(parent, width=w, height=h, bg=GLASS, highlightthickness=0, cursor="hand2")
         self.font = font
-        self.images = [
-            rounded(self, w, h, h // 2, FILL, outline="#4e5368", top_edge="#747a94"),
-            rounded(self, w, h, h // 2, FILL_HOVER, outline="#646a82", top_edge="#9299b5"),
-        ]
+        self.images = [rounded(self, w, h, h // 2, FILL, outline="#4e5368"),
+                       rounded(self, w, h, h // 2, FILL_HOVER, outline="#646a82")]
         shape = self.create_image(0, 0, anchor="nw", image=self.images[0])
         self.create_text(w // 2, h // 2, text=text, fill=FG, font=font)
         self.bind("<Enter>", lambda e: self.itemconfigure(shape, image=self.images[1]))
@@ -207,6 +836,7 @@ class Button(tk.Canvas):
 
 
 class Spinner(tk.Canvas):
+    """Legacy Tk spinner preserved for external callers."""
     def __init__(self, parent, size):
         super().__init__(parent, width=size, height=size, bg=GLASS, highlightthickness=0)
         box, line = (8, 8, size * 4 - 9, size * 4 - 9), max(6, size // 2)
@@ -220,127 +850,371 @@ class Spinner(tk.Canvas):
         self.after(50, self.turn, i + 1)
 
 
-class SearchOrb(tk.Canvas):
-    """Calm frosted circular orb holding the search glyph, or a rotating arc while busy (no focus glow/pulse)."""
-    def __init__(self, parent, size=None):
-        s = scale_of(parent)
-        self.size = size or int(34 * s)
-        super().__init__(parent, width=self.size, height=self.size, bg=GLASS, highlightthickness=0)
-        self.busy = False
-        self._after = None
-        self._step = 0
-        base = _circle_pil(self.size, "#242734", outline="#52576b", top_edge="#80869e")
-        self.idle_img = ImageTk.PhotoImage(base, master=self)
-        pad = int(round(self.size * 0.25))
-        line = max(2, int(round(self.size * 0.065)))
-        self.frames = []
-        base4 = base.resize((self.size * 4, self.size * 4), Image.LANCZOS)
-        arc_box = (pad * 4, pad * 4, (self.size - pad) * 4 - 1, (self.size - pad) * 4 - 1)
-        for angle in range(0, 360, 24):
-            frame = base4.copy()
-            d = ImageDraw.Draw(frame)
-            d.arc(arc_box, angle, angle + 250, fill=FG, width=line * 4)
-            self.frames.append(ImageTk.PhotoImage(frame.resize((self.size, self.size), Image.LANCZOS), master=self))
-        self.bg_item = self.create_image(0, 0, anchor="nw", image=self.idle_img)
-        icon_pt = max(10, int(round(12 * self.size / (34 * s))))
-        self.glyph = self.create_text(self.size // 2, self.size // 2, text=SEARCH, fill=FG, font=(ICONS, icon_pt))
+# ---------------------------------------------------------------- Liquid Glass Card
 
-    def set_busy(self, busy):
-        busy = bool(busy)
-        if busy == self.busy:
-            return
-        self.busy = busy
-        if self._after:
-            self.after_cancel(self._after)
-            self._after = None
-        if busy:
-            self.itemconfigure(self.glyph, state="hidden")
-            self._step = 0
-            self._turn()
-        else:
-            self.itemconfigure(self.bg_item, image=self.idle_img)
-            self.itemconfigure(self.glyph, state="normal")
-
-    def _turn(self):
-        if not self.busy or not self.winfo_exists():
-            return
-        self.itemconfigure(self.bg_item, image=self.frames[self._step % len(self.frames)])
-        self._step += 1
-        self._after = self.after(50, self._turn)
+def _hex_rgba(c, alpha=255):
+    if isinstance(c, tuple):
+        return c if len(c) == 4 else (*c, alpha)
+    rgb = ImageColor.getrgb(c)
+    return (*rgb, alpha)
 
 
 class Card:
-    """Result card, in the corner or at spot = (center x, top). With a parent it lives in that app (bar.py)
-    and never takes focus."""
+    """True per-pixel alpha Liquid Glass result card (toast, confirmation, or bulleted list).
+    With a parent it lives in that app (bar.py) and never takes focus.
+    """
 
     def __init__(self, parent=None, spot=None):
         self.spot = spot
         make_dpi_aware()
         if not parent:
             load_fonts()
-        self.root = tk.Toplevel(parent) if parent else tk.Tk()
-        self.root.withdraw()
-        make_glass(self.root)
+        self.lw = LayeredWindow(parent, no_focus_flag=bool(parent))
+        self.root = self.lw.win
         self.scale = scale_of(self.root)
-        px = lambda n: int(n * self.scale)
-        self.frame = tk.Frame(self.root, bg=GLASS, padx=px(16), pady=px(14))
-        self.frame.pack(fill="both", padx=3, pady=3)
-        self.side = tk.Frame(self.frame, bg=GLASS)
-        self.body = tk.Frame(self.frame, bg=GLASS)
-        self.body.pack(side="right", fill="both", expand=True)
-        self.hover, self.timer, self.shown = False, None, False
+        self.pad = self.px(22)
+        self.hover = False
+        self.timer = None
+        self.shown = False
+        self._busy_timer = None
+        self._busy_angle = 0
+        self._items = []          # recorded layout ops from build()
+        self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
+        self._close_hit = None    # (x0, y0, x1, y1)
+        self._hover_key = None    # ("close",) or ("btn", idx) or None
+        self._icon = None
+        self._has_list = False
+        self._backdrop = None
+        self._card_size = (0, 0)
+        self._pos = (0, 0)
+        self._place = (0, 0, 0, 0)  # (card_w, card_h, screen_x, screen_y)
+
         self.root.bind("<Enter>", lambda e: setattr(self, "hover", True))
-        self.root.bind("<Leave>", lambda e: setattr(self, "hover", False))
-        if parent:
-            no_focus(self.root)
+        self.root.bind("<Leave>", self._on_leave)
+        self.root.bind("<Motion>", self._on_motion)
+        self.root.bind("<ButtonRelease-1>", self._on_click)
+
+    def px(self, n):
+        return int(round(n * self.scale))
 
     def close(self):
-        if self.root.winfo_exists():
-            if self.timer:
+        if self.timer:
+            try:
                 self.root.after_cancel(self.timer)
-            self.root.destroy()
+            except tk.TclError:
+                pass
+            self.timer = None
+        if self._busy_timer:
+            try:
+                self.root.after_cancel(self._busy_timer)
+            except tk.TclError:
+                pass
+            self._busy_timer = None
+        self.lw.destroy()
+
+    # ---- builder API
+
+    def header(self, title, subtitle=""):
+        self._has_list = True
+        self._items.append(("header", title, subtitle))
+
+    def divider(self):
+        self._items.append(("divider",))
+
+    def bullet(self, text, tag=None):
+        self._has_list = True
+        self._items.append(("bullet", text, tag))
+
+    def footer(self, text):
+        self._items.append(("footer", text))
 
     def label(self, text, fg=FG, bold=False, size=10):
-        tk.Label(self.body, text=text, fg=fg, bg=GLASS, justify="left", anchor="w", bd=0, pady=1,
-                 wraplength=int(340 * self.scale), font=(BOLD if bold else TEXT, size)).pack(fill="x", anchor="w")
+        self._items.append(("label", text, fg, bold, size))
 
     def buttons(self, specs):
-        row = tk.Frame(self.body, bg=GLASS)
-        row.pack(fill="x", pady=(int(8 * self.scale), 0))
-        for text, fn in specs:
-            Button(row, text, fn).pack(side="left", padx=(0, int(6 * self.scale)))
+        self._items.append(("buttons", list(specs)))
+
+    # ---- layout & rendering
+
+    def _measure_and_render(self, backdrop=None, busy_angle=0):
+        px = self.px
+        pad_x = px(20)
+        pad_y = px(18)
+        icon_col = px(40) if self._icon else 0
+        min_w = px(440 if self._has_list else 280)
+        max_w = px(468 if self._has_list else 410)
+        max_body = max_w - pad_x * 2 - icon_col
+
+        f_header = gdi_font("semibold", px(16))
+        f_sub = gdi_font("regular", px(12))
+        f_bullet = gdi_font("regular", px(14))
+        f_tag = gdi_font("semibold", px(12))
+        f_footer = gdi_font("regular", px(12))
+        f_btn = gdi_font("semibold", px(12))
+
+        ops = []
+        y = pad_y
+        content_w = min_w - pad_x * 2 - icon_col
+        close_reserve = px(28) if self._has_list else 0
+
+        for item in self._items:
+            kind = item[0]
+            if kind == "header":
+                _, title, subtitle = item
+                sub_w = f_sub.measure(subtitle) + px(12) if subtitle else 0
+                needed = f_header.measure(title) + sub_w + close_reserve
+                content_w = max(content_w, min(max_body, needed))
+                lh = f_header.height
+                ops.append(("header", y, title, subtitle, lh))
+                y += lh + px(8)
+            elif kind == "divider":
+                ops.append(("divider", y))
+                y += px(11)
+            elif kind == "bullet":
+                _, text, tag = item
+                indent = px(16)
+                tag_str = f"  {tag}" if tag else ""
+                tag_w = f_tag.measure(tag_str) if tag else 0
+                wrap_w = max(px(120), (max_body if self._has_list else content_w) - indent)
+                content_w = max(content_w, min(max_body, max(px(220), f_bullet.measure(text) + indent + tag_w)))
+                lines = wrap_text_gdi(text, f_bullet, wrap_w)
+                lh = f_bullet.height
+                step = lh + px(4)
+                tag_mode = None
+                if tag:
+                    if len(lines) == 1 and f_bullet.measure(lines[0]) + indent + tag_w + px(8) <= max_body:
+                        tag_mode = "inline"
+                    else:
+                        tag_mode = "below"
+                ops.append(("bullet", y, lines, lh, step, indent, tag, tag_mode))
+                y += lh + (len(lines) - 1) * step
+                if tag_mode == "below":
+                    y += px(3) + f_tag.height
+                y += px(9)
+            elif kind == "footer":
+                _, text = item
+                lh = f_footer.height
+                ops.append(("footer", y, text, lh))
+                y += lh + px(4)
+            elif kind == "label":
+                _, text, fg, bold, size = item
+                pt = px(max(12, int(round(size * 1.3))))
+                fnt = gdi_font("semibold" if bold else "regular", pt)
+                lines = wrap_text_gdi(text, fnt, max_body)
+                for ln in lines:
+                    content_w = max(content_w, min(max_body, fnt.measure(ln)))
+                lh = fnt.height
+                step = lh + px(3)
+                ops.append(("label", y, lines, fnt, fg, step))
+                y += lh + (len(lines) - 1) * step + px(4)
+            elif kind == "buttons":
+                _, specs = item
+                bh = px(28)
+                btn_infos = []
+                bx = 0
+                for label, fn in specs:
+                    bw = f_btn.measure(label) + px(26)
+                    btn_infos.append((bx, bw, bh, label, fn))
+                    bx += bw + px(7)
+                content_w = max(content_w, min(max_body, bx - px(7) if btn_infos else 0))
+                ops.append(("buttons", y + px(6), btn_infos, bh))
+                y += px(6) + bh + px(4)
+
+        card_w = max(min_w, min(max_w, content_w + pad_x * 2 + icon_col))
+        if ops and ops[-1][0] == "bullet":
+            y -= px(9)
+        elif ops and ops[-1][0] == "label":
+            y -= px(4)
+        card_h = max(px(60), y + pad_y)
+        self._card_size = (card_w, card_h)
+
+        canvas, pad = glass_surface(card_w, card_h, px(22), backdrop=backdrop, pad=self.pad)
+
+        ox = pad + pad_x
+        bx_start = ox + icon_col
+        body_right = pad + card_w - pad_x
+
+        if self._icon:
+            ic_sz = px(28)
+            ic_cx = ox + ic_sz // 2
+            ic_cy = pad + pad_y + (f_header.height // 2 if self._has_list else px(13))
+            if self._icon == "busy":
+                draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
+                                fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 92))
+                draw_spinner_arc(canvas, ic_cx, ic_cy, px(7), busy_angle, color=(255, 255, 255, 235), width=max(2, px(2)))
+            elif self._icon == "good":
+                draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
+                                fill=(48, 209, 88, 42), border=(48, 209, 88, 128), top_sheen=(140, 255, 175, 95))
+                draw_icon(canvas, "check", ic_cx, ic_cy, px(14), color=(82, 235, 122, 255))
+            elif self._icon == "bad":
+                draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
+                                fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
+                draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
+            elif self._icon in ("list", "schedule"):
+                draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
+                                fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
+                draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))
+
+        draw = ImageDraw.Draw(canvas)
+        text_ops = []
+        self._btn_hits = []
+        self._close_hit = None
+        btn_global_idx = 0
+
+        for op in ops:
+            kind = op[0]
+            if kind == "header":
+                _, oy, title, subtitle, lh = op
+                text_ops.append((bx_start, pad + oy, title, f_header, (255, 255, 255, 250)))
+                csz = px(22)
+                cx0 = body_right - csz
+                cy0 = pad + oy + (lh - csz) // 2
+                hov = self._hover_key == ("close",)
+                draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
+                                fill=(255, 255, 255, 48 if hov else 22),
+                                border=(255, 255, 255, 76 if hov else 40))
+                draw_icon(canvas, "clear", cx0 + csz // 2, cy0 + csz // 2, px(10),
+                          color=(255, 255, 255, 245 if hov else 185))
+                draw = ImageDraw.Draw(canvas)
+                self._close_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
+                if subtitle:
+                    sw = f_sub.measure(subtitle)
+                    text_ops.append((cx0 - px(10) - sw, pad + oy + (lh - f_sub.height) // 2,
+                                     subtitle, f_sub, (255, 255, 255, 165)))
+            elif kind == "divider":
+                _, oy = op
+                ly = pad + oy + px(2)
+                draw.line((bx_start, ly, body_right, ly), fill=(255, 255, 255, 34), width=1)
+            elif kind == "bullet":
+                _, oy, lines, lh, step, indent, tag, tag_mode = op
+                dot_r = max(2, px(3))
+                dcx = bx_start + dot_r + px(1)
+                dcy = pad + oy + lh // 2 + px(1)
+                draw_bullet_dot(canvas, dcx, dcy, dot_r=dot_r)
+                draw = ImageDraw.Draw(canvas)
+                tx = bx_start + indent
+                for li, ln in enumerate(lines):
+                    text_ops.append((tx, pad + oy + li * step, ln, f_bullet, (255, 255, 255, 242)))
+                if tag:
+                    if tag_mode == "inline":
+                        tw = f_tag.measure(tag)
+                        text_ops.append((body_right - tw, pad + oy + (lh - f_tag.height) // 2,
+                                         tag, f_tag, (148, 200, 255, 240)))
+                    else:
+                        ty = pad + oy + lh + (len(lines) - 1) * step + px(2)
+                        text_ops.append((tx, ty, tag, f_tag, (148, 200, 255, 240)))
+            elif kind == "footer":
+                _, oy, text, _ = op
+                text_ops.append((bx_start, pad + oy, text, f_footer, (255, 255, 255, 155)))
+            elif kind == "label":
+                _, oy, lines, fnt, fg, step = op
+                col = _hex_rgba(fg, 248 if fg == FG else 208)
+                for li, ln in enumerate(lines):
+                    text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
+            elif kind == "buttons":
+                _, oy, btn_infos, bh = op
+                for bx_rel, bw, bh, label, fn in btn_infos:
+                    bx0 = bx_start + bx_rel
+                    by0 = pad + oy
+                    is_primary = (label in ("Open", "Add anyway"))
+                    hov = self._hover_key == ("btn", btn_global_idx)
+                    if is_primary:
+                        fill = (255, 255, 255, 245 if hov else 230)
+                        bdr = (255, 255, 255, 255)
+                        tcol = (14, 16, 24, 255)
+                    else:
+                        fill = (255, 255, 255, 50 if hov else 28)
+                        bdr = (255, 255, 255, 88 if hov else 52)
+                        tcol = (255, 255, 255, 248)
+                    draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
+                                    fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
+                    draw = ImageDraw.Draw(canvas)
+                    tw = f_btn.measure(label)
+                    text_ops.append((bx0 + (bw - tw) // 2, by0 + (bh - f_btn.height) // 2,
+                                     label, f_btn, tcol))
+                    self._btn_hits.append((bx0, by0, bx0 + bw, by0 + bh, fn))
+                    btn_global_idx += 1
+
+        return render_gdi_texts(canvas, text_ops)
+
+    def _hit_at(self, x, y):
+        if self._close_hit:
+            x0, y0, x1, y1 = self._close_hit
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return ("close",)
+        for i, (x0, y0, x1, y1, _) in enumerate(self._btn_hits):
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return ("btn", i)
+        return None
+
+    def _on_motion(self, event):
+        key = self._hit_at(event.x, event.y)
+        self.root.configure(cursor="hand2" if key else "")
+        if key != self._hover_key:
+            self._hover_key = key
+            if self.shown and self._items:
+                img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+                self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+
+    def _on_leave(self, _event):
+        self.hover = False
+        if self._hover_key is not None:
+            self._hover_key = None
+            if self.shown and self._items:
+                img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+                self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+
+    def _on_click(self, event):
+        key = self._hit_at(event.x, event.y)
+        if key == ("close",):
+            self.close()
+        elif key and key[0] == "btn":
+            fn = self._btn_hits[key[1]][4]
+            fn()
+
+    def _spin_busy(self):
+        if self._icon != "busy" or not self.root.winfo_exists():
+            self._busy_timer = None
+            return
+        self._busy_angle = (self._busy_angle + 24) % 360
+        img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+        self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+        self._busy_timer = self.root.after(50, self._spin_busy)
 
     def show(self, build, close_after=None, icon=None):
-        """icon: "good", "bad", "busy" or None."""
-        for w in (*self.side.winfo_children(), *self.body.winfo_children()):
-            w.destroy()
-        self.side.pack_forget()
-        if icon:
-            self.side.pack(side="left", anchor="n", padx=(0, int(12 * self.scale)))
-            if icon == "busy":
-                Spinner(self.side, int(18 * self.scale)).pack(pady=int(2 * self.scale))
-            else:
-                glyph, fg, fill = (CHECK, GOOD, "#183824") if icon == "good" else (ALERT, WARN, "#3a2c16")
-                sz = int(26 * self.scale)
-                c = tk.Canvas(self.side, width=sz, height=sz, bg=GLASS, highlightthickness=0)
-                c.img = circle_badge(c, sz, fill, outline=fg)
-                c.create_image(0, 0, anchor="nw", image=c.img)
-                c.create_text(sz // 2, sz // 2, text=glyph, fill=fg, font=(ICONS, 10))
-                c.pack(pady=int(1 * self.scale))
+        """icon: "good", "bad", "busy", "list", "schedule", or None."""
+        if self._busy_timer:
+            self.root.after_cancel(self._busy_timer)
+            self._busy_timer = None
+        self._items = []
+        self._has_list = False
+        self._icon = icon
+        self._hover_key = None
         build()
-        self.root.update_idletasks()
-        w, h = max(self.root.winfo_reqwidth(), int(240 * self.scale)), self.root.winfo_reqheight()
-        x = self.root.winfo_screenwidth() - w - int(MARGIN * self.scale)
-        y = self.root.winfo_screenheight() - h - int((48 + MARGIN) * self.scale)  # 48 = taskbar
+
+        # First pass to get dimensions
+        self._measure_and_render(backdrop=None, busy_angle=self._busy_angle)
+        w, h = self._card_size
+        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
+        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN)
         if self.spot:
             x, y = self.spot[0] - w // 2, self.spot[1]
-        self.place = (w, h, x, y)
-        draw_edge(self.root, w, h)
+
+        if not self.shown or self._backdrop is None:
+            self._backdrop = capture_blur(x, y, w, h)
+        self._pos = (x, y)
+        self._place = (w, h, x, y)
+        img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+
         if self.shown:
-            self.root.geometry(f"{w}x{h}+{x}+{y}")
+            self.lw.present(img, x - self.pad, y - self.pad, show=True)
         else:
             self.shown = True
-            self._rise()
+            self._rise(img)
+
+        if icon == "busy":
+            self._busy_timer = self.root.after(50, self._spin_busy)
+
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
@@ -348,17 +1222,15 @@ class Card:
             self.deadline = time.time() + close_after
             self.timer = self.root.after(500, self._tick)
 
-    def _rise(self, step=0, steps=9):
-        """Slide up into place, slowing down."""
+    def _rise(self, img, step=0, steps=9):
         if not self.root.winfo_exists():
             return
-        w, h, x, y = self.place  # read each step: the content can change meanwhile
-        left = 0 if self.spot else (1 - step / steps) ** 3  # in the middle it just appears
-        self.root.geometry(f"{w}x{h}+{x}+{y + int(24 * self.scale * left)}")
-        if step == 0:
-            self.root.deiconify()
+        w, h, x, y = self._place
+        left = 0 if self.spot else (1 - step / steps) ** 3
+        self._pos = (x, y + self.px(22 * left))
+        self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=True)
         if step < steps:
-            self.root.after(14, self._rise, step + 1)
+            self.root.after(14, self._rise, img, step + 1, steps)
 
     def _tick(self):
         self.timer = None
