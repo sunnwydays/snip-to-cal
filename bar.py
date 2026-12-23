@@ -37,6 +37,7 @@ CHIP_H = 32                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 2.5             # answers this quick show where the bar was, slower ones in the corner
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
+FOCUS_CHECK_MS = 100        # let Windows finish moving focus before asking where it went
 GLYPHS = {suggest.APP: "\uecaa", suggest.ASK: "\ue945", suggest.WEB: "\ue774", suggest.FILE: "\ue8a5",
           suggest.FOLDER: "\ue8b7", suggest.RECENT: "\ue81c", suggest.SCHEDULE: "\ue787", suggest.LIST: "\ue7bf"}
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
@@ -169,6 +170,7 @@ class Bar:
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
+        self.win.bind("<FocusOut>", lambda e: self.root.after(FOCUS_CHECK_MS, self.close_if_left))
 
     def px(self, n):
         return int(n * self.scale)
@@ -226,9 +228,17 @@ class Bar:
 
     # ---- open and close
 
+    def focused(self):
+        return win32gui.GetForegroundWindow() in (hwnd_of(self.win), hwnd_of(self.sheet))
+
+    def close_if_left(self):
+        """Close the bar once another window has taken the focus."""
+        if self.win.state() == "normal" and not self.focused():
+            self.close(give_back=False)
+
     def toggle(self, fixing=None):
         front = win32gui.GetForegroundWindow()
-        if self.win.state() == "normal" and front in (hwnd_of(self.win), hwnd_of(self.sheet)):
+        if self.win.state() == "normal" and self.focused():
             self.close()
             return
         self.prev = front
@@ -267,8 +277,7 @@ class Bar:
         self.typed += 1
         self.hover_idx = -1
         self.quick.stop()
-        had_focus = win32gui.GetForegroundWindow() in (hwnd_of(self.win), hwnd_of(self.sheet))
-        if give_back and had_focus and self.prev:
+        if give_back and self.focused() and self.prev:
             set_focus(self.prev)
         self.sheet.withdraw()
         self.win.withdraw()
