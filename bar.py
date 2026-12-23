@@ -106,6 +106,7 @@ class Bar:
         self.request = 0        # goes up per request; an answer to an older one never reopens the bar
         self.waiting = False
         self.sent = ""          # the latest request's text
+        self.escaped_at = 0     # when the bar last took an Esc, which the card must leave alone
         self.left_at = 0        # when you last clicked away from one that was still going
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.hover_idx = -1
@@ -732,6 +733,7 @@ class Bar:
         self.root.after(300, self.escape, None)     # in case it never does
 
     def escape(self, event):
+        self.escaped_at = time.time()
         then, self.after_cancel = self.after_cancel, None
         if then:
             then()
@@ -1091,8 +1093,11 @@ class Bar:
         def copy():
             ok = actions.set_clipboard(result.copy)
             tone(ok)
-            copied[:] = ["Copied" if ok else "Clipboard busy"]
-            card.show(build, close_after=seconds, icon=icon)    # the card stays, with its place in the text
+            if ok:
+                card.close()
+            else:
+                copied[:] = ["Clipboard busy"]
+                card.show(build, close_after=seconds, icon=icon)    # the card stays, to try again
 
         def build():
             if pending:
@@ -1154,6 +1159,8 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
+        if not pending and not seconds:     # it doesn't time out, so Esc closes it
+            self._watch_escape(card, held(win32con.VK_ESCAPE))
         if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
 
@@ -1171,6 +1178,16 @@ class Bar:
                 card.dock()
                 return
         self.root.after(30, self._watch_click, card, down)
+
+    def _watch_escape(self, card, was_down):
+        """Close a card on Esc. It never has focus, so look at the key; the app in front gets it too."""
+        if self.card is not card or not card.lw.shown:
+            return
+        down = held(win32con.VK_ESCAPE)
+        if down and not was_down and not self.pill_lw.shown and time.time() - self.escaped_at > 0.3:
+            card.close()
+            return
+        self.root.after(30, self._watch_escape, card, down)
 
     # ---- reminders
 

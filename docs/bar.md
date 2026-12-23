@@ -70,7 +70,7 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
-An answer card stays until you close it or run another request, never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+An answer card stays until you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Reminders
 
