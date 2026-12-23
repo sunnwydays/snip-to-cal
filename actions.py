@@ -530,9 +530,29 @@ def _coming(date, start, said):
     return day.isoformat()
 
 
-def add_event(source, title, date, start, end, location, unsure, said="", shot=None):
-    """Add what was said, or what is on screen (shot) or copied, to Google Calendar."""
+def _remind_minutes(text):
+    """How long before the event to remind, or None for the usual. Google allows up to 4 weeks."""
+    try:
+        return min(max(round(float(text)), 0), 40320)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _length(minutes):
+    """90 -> "90 min", 120 -> "2 hour", 1440 -> "1 day"."""
+    for size, name in ((1440, "day"), (60, "hour")):
+        if minutes % size == 0:
+            return f"{minutes // size} {name}"
+    return f"{minutes} min"
+
+
+def add_event(source, title, date, start, end, location, unsure, remind_minutes="", said="", shot=None):
+    """Add what was said, or what is on screen (shot) or copied, to Google Calendar. What was said also picks
+    which events, and wins over what they show."""
     import snip_to_cal
+    minutes = _remind_minutes(remind_minutes)
+    if source == "words" and not date and shot is not None:
+        source = "screen"       # no day said: the event is on screen
     if source == "words":
         ev = {"title": title.strip(), "date": date, "start": start or None, "end": end or None,
               "location": location or None, "notes": None, "unsure": unsure or None}
@@ -543,7 +563,7 @@ def add_event(source, title, date, start, end, location, unsure, said="", shot=N
             ev["title"] = ""
         if not ev["title"]:
             return Result("Couldn't tell what to add, or when", ["Say it with a day"], ok=False)
-        return create_events([ev])
+        return create_events([ev], minutes)
     if source == "screen":
         if shot is None:
             return Result("Couldn't capture the screen", ok=False)
@@ -557,7 +577,10 @@ def add_event(source, title, date, start, end, location, unsure, said="", shot=N
         out = snip_to_cal.extract_events(text=text[:20000], request=said)
     if not out.get("events"):
         return Result("No events found", [out.get("none_reason") or ""], ok=False, seconds=8)
-    return create_events(out["events"])
+    if len(out["events"]) == 1:     # a day, time or place they said wins, even if Haiku kept the one shown
+        said_values = {"date": date, "start": start, "end": end, "location": location}
+        out["events"][0].update({k: v for k, v in said_values.items() if v})
+    return create_events(out["events"], minutes)
 
 
 def create_events(events, minutes=None):
@@ -583,7 +606,7 @@ def events_result(created, failed=()):
     """The card for added events, with Undo and Open."""
     import snip_to_cal
     n, minutes = len(created), created[0]["minutes"]
-    reminder = f"{minutes} min reminder" if minutes else "reminder at that time"
+    reminder = f"{_length(minutes)} reminder" if minutes else "reminder at that time"
     entries = []
     for c in created:
         ev = c["ev"]

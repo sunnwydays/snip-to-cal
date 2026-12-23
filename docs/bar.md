@@ -25,6 +25,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
 | "dentist Tuesday at 3" | Adds it to Google Calendar, with Undo and Open | Yes |
 | "add this to my calendar" (or "just the midterm") | Reads the events on screen and adds them | Yes, with the screenshot |
+| "save the ECE345 midterm" (no day said) | Finds that event on screen and adds it | Yes, with the screenshot |
+| "save this as study group, remind me 2 hours before" | Your words win, and the screen fills in the rest | Yes, with the screenshot |
 | "add what I copied to my calendar" | Reads the events in the copied text and adds them | Yes, with the text |
 | "remind me in 20 minutes to stretch" | A popup later today | Yes |
 | "remind me Friday at 3 to pay rent" | A calendar event that notifies your phone | Yes |
@@ -77,7 +79,7 @@ For requests with "open", "find", "show" or similar words, the bar stays open un
 
 ## What "this" means
 
-"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
+"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. An event with no day said also means the screen. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
 

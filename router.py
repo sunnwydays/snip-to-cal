@@ -79,16 +79,19 @@ TOOLS = [
                         "never sent). A bare 'this' means the screen here. Not for copied text."),
     _tool("add_event", "Put an event on the user's calendar.",
           source={"type": "string", "enum": ["words", "screen", "clipboard"],
-                  "description": "'words' if the request itself says what and when. 'screen' to take it from what "
-                                 "is on screen ('add this to my calendar'). 'clipboard' for what they copied. "
-                                 "For screen and clipboard leave every other input ''"},
+                  "description": "'words' only if the request itself says what and which day. 'screen' if it says "
+                                 "no day, even when it names the event: the rest is read from the screen. "
+                                 "'clipboard' for what they copied. For screen and clipboard fill in only what "
+                                 "they said themselves ('but it starts at 3' -> start '15:00'), else ''"},
           title={**STR, "description": "Short, e.g. 'Dentist'. Else ''"},
           date={**STR, "description": "YYYY-MM-DD, else ''"},
           start={**STR, "description": "HH:MM 24h, '' if all day. A bare hour from 1 to 7 is pm"},
           end={**STR, "description": "HH:MM 24h, '' if not said"},
           location={**STR, "description": "Only if said, else ''"},
           unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
-                                        "Else ''"}),
+                                        "Else ''"},
+          remind_minutes={**STR, "description": "Only if they say how long before the event to be reminded, in "
+                                                "minutes, e.g. '120' for 2 hours before. Else ''"}),
     _tool("remind", "Remind the user at a time. Only if they give a time or a delay.",
           text={**STR, "description": "Just what to remind them of, e.g. 'stretch'"},
           in_minutes={**STR, "description": "For 'in ...': the delay in minutes, e.g. '20' or '120'. Else ''"},
@@ -144,6 +147,8 @@ Examples:
 - "set volume to 30" -> cant_do other
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
+- "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"
+- "save this as study group and remind me 2 hours before" -> only add_event source "screen", remind_minutes "120"
 - "add what I copied to my calendar" -> add_event source "clipboard"
 - "remind me to email Alex" or "remind me tomorrow to email Alex" (no time) -> add_note
 - "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"

@@ -121,9 +121,10 @@ EVENT_TOOL = {
                         "end": {"type": ["string", "null"], "description": "HH:MM 24h, null if unknown"},
                         "location": {"type": ["string", "null"]},
                         "notes": {"type": ["string", "null"], "description": "Useful details from the image, 1-2 lines"},
+                        "differs": {"type": ["string", "null"], "description": "Where the user's words differ from what is shown, else null. Never repeat this in unsure"},
                         "unsure": {"type": ["string", "null"], "description": "What you could not read or had to guess, else null"},
                     },
-                    "required": ["title", "date", "start", "end", "location", "notes", "unsure"],
+                    "required": ["title", "date", "start", "end", "location", "notes", "differs", "unsure"],
                 },
             },
             "none_reason": {"type": ["string", "null"], "description": "If no events: why"},
@@ -176,6 +177,14 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         "Zoom link): write it exactly as shown, unchanged.\n"
         "- Use JSON null, never the string \"null\"."
     )
+    if request:
+        system += (
+            "\n- The user's own words beat what is shown, and every other rule here. If they give a title, day, time, "
+            "length or place for the event, or add a note, output theirs and take only the rest from what is shown. "
+            "'the midterm but in BA 1130' -> location 'BA 1130', whatever room is shown. 'but it starts at 3' -> "
+            "start '15:00'; if the end shown no longer fits, end null. 'save this as X' or 'call it X' -> title X. "
+            "Such a change is what they want: note it in `differs`, never in `unsure`."
+        )
     client = anthropic.Anthropic()
     if png:
         content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
@@ -185,7 +194,8 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
     ask = "Extract the events."
     if request:
         ask += (f" The user asked: “{request}”. If that says which events they want, include only those, "
-                "otherwise all of them. The request itself is not an event.")
+                "otherwise all of them. If the one they name isn't there, return none and say so in none_reason. "
+                "The request itself is not an event, and when to be reminded is handled elsewhere.")
     msg = client.messages.create(
         model=MODEL,
         max_tokens=2000,
