@@ -32,6 +32,7 @@ DASH_URL = "https://dash-notes.vercel.app"
 DASH_TIMEOUT_S = 10
 MAX_FILES = 5               # rows in the pick list
 MAX_LINES = 10              # notes or schedule blocks on one card
+ANSWER_S = 60               # how long an answer card stays
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
@@ -342,11 +343,11 @@ def copy_text():
 
 
 def ask_screen(said, shot):
-    """Answer a question about what was on screen. The card stays until dismissed."""
+    """Answer a question about what was on screen. The card stays for ANSWER_S."""
     if shot is None:
         return Result("Couldn't capture the screen", ok=False)
     text = screen.answer(shot, said)
-    return Result("Answer", body=text, copy=text, seconds=0)
+    return Result("Answer", body=text, copy=text, seconds=ANSWER_S)
 
 
 def fill_screen(tool, args, said, shot):

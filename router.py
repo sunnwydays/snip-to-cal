@@ -232,7 +232,7 @@ def merge(results):
                     [f for r in results for f in r.files], [b for r in results for b in r.buttons],
                     max(r.seconds for r in results), any(r.took_focus for r in results))
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
-        merged.body, merged.lines, merged.seconds = "\n".join(lines), [], 0
+        merged.body, merged.lines, merged.seconds = "\n".join(lines), [], actions.ANSWER_S
         merged.copy = "\n\n".join(r.copy for r in results if r.copy)
     return merged
 

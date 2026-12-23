@@ -1205,7 +1205,7 @@ class Bar:
         card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip)
         if previous:
             previous.close(fade=False)
-        if not pending and not seconds:     # it doesn't time out, so Esc closes it
+        if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:
                 self.root.after(DOCK_MS, self._dock_unless_hovered, card)

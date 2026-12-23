@@ -82,7 +82,7 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
-An answer card shown where the bar was moves to the corner after 5 seconds, unless the mouse is on it. It stays until you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+An answer card shown where the bar was moves to the corner after 5 seconds, unless the mouse is on it. It closes after a minute (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Reminders
 
@@ -130,6 +130,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long before results move to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
+| How long an answer stays | `ANSWER_S` in `actions.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
