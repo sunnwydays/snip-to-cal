@@ -104,18 +104,20 @@ def learn(phrase, app, replace=False):
     return True
 
 
-def open_app(name, new_window=False):
-    """Switch to the app if it has a window, else start it."""
+def open_app(name, new_window=False, window=None):
+    """Switch to the app if it has a window, else start it. window picks one by its title."""
     import windows
     app = _app_id(name)
     if not app:
         return Result(f"{name} isn't installed", ok=False)
     if not new_window:
-        hwnd = windows.find_window(app)
+        hwnd = windows.find_window(app, window)
         if hwnd:
             if windows.bring_up(hwnd):
                 return Result(f"Switched to {name}", seconds=2, took_focus=True)
             return Result(f"{name} is already open", ["Windows didn't let me switch to it"], ok=False)
+        if window:
+            return Result(f"No {name} window called “{window}”", ok=False)
     os.startfile("shell:AppsFolder\\" + app)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 

@@ -38,7 +38,9 @@ WORDS = {"type": "array", "items": STR}
 TOOLS = [
     _tool("open_app", "Open an installed app, or switch to it if it is already open.",
           name={**STR, "description": "Exactly as written in the app list. If it isn't in the list, the name the user said"},
-          new_window={"type": "boolean", "description": "true only if they ask for a new or another window"}),
+          new_window={"type": "boolean", "description": "true only if they ask for a new or another window"},
+          window={**OPT, "description": "Only if they name one window of the app, e.g. its project or document: "
+                                        "just that name. Else null"}),
     _tool("find_files", "Find files or folders on this PC by name. Not by their contents.",
           any_of={**WORDS, "description": "The one distinctive term, plus other spellings of it. The file's name or a "
                                           "folder it is in must contain one of these. e.g. ['ece345', 'ece 345']"},
@@ -72,6 +74,7 @@ Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
 - "I need to email Sam tomorrow" -> add_note (a to-do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
+- "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
 - "open my resume" -> find_files (a file, not an app)
 - "I called the dentist" -> complete_note search "dentist"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
@@ -165,7 +168,8 @@ def handle(text, call=None):
         # one failing part must not hide what the others already did
         result = merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
         if by_haiku and result.ok and len(calls) == 1 and calls[0][0] == "open_app" and \
-                not calls[0][1].get("new_window"):
+                not calls[0][1].get("new_window") and \
+                not calls[0][1].get("window"):
             guess = actions.app_phrase(text)
             if actions.learn(guess, calls[0][1]["name"]):
                 result.lines.append(f"“{guess}” will open this from now on")

@@ -1,5 +1,6 @@
 """Finds an app's open window, so "Notepad" switches to it instead of opening another."""
 import os
+import re
 
 import pythoncom
 import win32api
@@ -63,8 +64,22 @@ def _program(app_id):
     return item.ExtendedProperty("System.Link.TargetParsingPath") or ""
 
 
-def find_window(app_id):
-    """The app's most recently used window, or None. If you are already in one and it has others, the next one."""
+def _plain(text):
+    """Letters and digits only, so "snip to cal" matches "snip_to_cal"."""
+    return re.sub(r"[\W_]+", "", text.casefold())
+
+
+def _matching(found, name):
+    """The windows whose title mentions the name. A whole part of the title (VS Code's folder) beats a mere mention."""
+    name = _plain(name)
+    parts = {h: [_plain(p) for p in re.split(r" [-\u2013\u2014] ", win32gui.GetWindowText(h))] for h in found}
+    return ([h for h in found if name in parts[h]]
+            or [h for h in found if name and any(name in p for p in parts[h])])
+
+
+def find_window(app_id, title=None):
+    """The app's most recently used window, or None. If you are already in one and it has others, the next one.
+    With title, only windows whose title mentions it."""
     pythoncom.CoInitialize()
     program, windows, found = os.path.normcase(_program(app_id)), [], []
     win32gui.EnumWindows(lambda h, _: windows.append(h) if _is_real(h) else None, None)  # front to back
@@ -74,6 +89,8 @@ def find_window(app_id):
         same_program = program.endswith(".exe") and os.path.normcase(path) == program and "_crx_" not in own_id  # web app
         if same_program or app_id.lower() in (own_id.lower(), store_id.lower()):
             found.append(hwnd)
+    if title:
+        found = _matching(found, title)
     if len(found) > 1 and found[0] == windows[0]:
         return found[1]
     return found[0] if found else None
