@@ -249,7 +249,7 @@ def _box(agent, get_box, get_opener, hwnd, mode, has_draft=_text_of):
         raise Problem(f"{agent} didn't open in time", "Ask again once it's open")
     draft = bool(has_draft(box))
     if draft and not mode:
-        raise Draft(f"{agent} already has a draft", "Left it alone so far")
+        raise Draft(f"{agent} already has a draft", "Left it alone")
     box.SetFocus()
 
     def focused():
@@ -394,8 +394,9 @@ def ask_agent(agent, question, project=None, image=None, new=False, mode=None):
             title, line = e.args
             where = project or _project_of(hwnd)    # the same window, whatever was used since
 
-            def again(how):
-                return ask_agent(agent, question, where or None, image, mode=how)
+            def again(how):     # it worked: VS Code is in front, so no card
+                done = ask_agent(agent, question, where or None, image, mode=how)
+                return None if done.ok else done
             return Result(title, [line], ok=False, seconds=30, row=True, took_focus=True,
                           buttons=[("Replace", lambda: again("replace")), ("Append", lambda: again("append")),
                                    ("Cancel", lambda: None)])

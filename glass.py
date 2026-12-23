@@ -1342,6 +1342,8 @@ class Card:
                 y += lh + (len(lines) - 1) * step + px(4)
             elif kind == "buttons":
                 _, specs, correction = item
+                # more room under text than between two rows of buttons
+                lead = px(6) if correction or (ops and ops[-1][0] == "buttons") else px(12)
                 if correction:
                     ops.append(("divider", y + px(5)))
                     y += px(8)
@@ -1358,20 +1360,22 @@ class Card:
                         label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
                         bw = f_btn.measure(label) + padding
                     if bx and bx + bw > max_body:
-                        ops.append(("buttons", y + px(6), btn_infos, bh, correction))
+                        ops.append(("buttons", y + lead, btn_infos, bh, correction))
                         y += bh + gap
                         btn_infos, bx = [], 0
                     btn_infos.append((bx, bw, bh, prefix, label, fn))
                     content_w = max(content_w, bx + bw)
                     bx += bw + gap
-                ops.append(("buttons", y + px(6), btn_infos, bh, correction))
-                y += px(6) + bh + px(4)
+                ops.append(("buttons", y + lead, btn_infos, bh, correction))
+                y += lead + bh + px(4)
 
         card_w = max(min_w, min(max_w, content_w + pad_x * 2 + icon_col))
         if ops and ops[-1][0] == "bullet":
             y -= px(9)
         elif ops and ops[-1][0] == "label":
             y -= px(4)
+        elif ops and ops[-1][0] == "buttons":
+            y -= px(6)          # as much room below the buttons as above them
         card_h = max(px(60), y + pad_y)
         self._card_size = (card_w, card_h)
         if measure_only:
