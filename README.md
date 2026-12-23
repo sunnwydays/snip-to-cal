@@ -14,7 +14,7 @@ Windows tool: press a hotkey, snip any text with dates (email, syllabus, announc
 
 ## Tray icon
 
-`.venv\Scripts\pythonw.exe tray.py` puts an icon in the system tray: click to snip the screen, right-click for manual snip / copy text / restart / quit. To start at login, put a shortcut to that command in `shell:startup`.
+`.venv\Scripts\pythonw.exe tray.py` puts an icon in the system tray: click to snip the screen, right-click for manual snip, copy text, what you can say, restart and quit. To start at login, tick **Start with Windows** in that menu.
 
 ## Run
 

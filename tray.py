@@ -9,10 +9,13 @@ import sys
 from pathlib import Path
 
 import pystray
+import pythoncom
 import win32api
 import win32con
 import win32event
 import winerror
+from win32com.client import Dispatch
+from win32com.shell import shell, shellcon
 from dotenv import load_dotenv
 from PIL import Image
 
@@ -23,6 +26,7 @@ from bar import Bar
 ROOT = Path(__file__).resolve().parent
 SCRIPT = ROOT / "snip_to_cal.py"
 PYTHONW = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+STARTUP = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_STARTUP, None, 0)) / "JARVIS.lnk"
 
 
 def run(*args):
@@ -34,6 +38,20 @@ def edit(path, empty):
     if not path.exists():
         path.write_text(empty, encoding="utf-8")
     subprocess.Popen(["notepad.exe", str(path)])
+
+
+def toggle_startup():
+    """A shortcut in the Startup folder is what starts the app at login."""
+    if STARTUP.exists():
+        STARTUP.unlink()
+        return
+    pythoncom.CoInitialize()    # the menu runs on the tray's thread
+    link = Dispatch("WScript.Shell").CreateShortcut(str(STARTUP))
+    link.TargetPath = str(PYTHONW)
+    link.Arguments = f'"{ROOT / 'tray.py'}"'
+    link.WorkingDirectory = str(ROOT)
+    link.IconLocation = str(ROOT / "jarvis.ico")
+    link.Save()
 
 
 def wait_for(pid):
@@ -70,6 +88,8 @@ def main():
         pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
         pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
         pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
+        pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
+        pystray.MenuItem("Start with Windows", lambda: toggle_startup(), checked=lambda item: STARTUP.exists()),
         pystray.MenuItem("Restart", restart_app),
         pystray.MenuItem("Quit", quit_app),
     ))
