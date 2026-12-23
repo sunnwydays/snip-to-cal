@@ -237,14 +237,34 @@ def fit_text_gdi(text, gfont, max_w, middle=False):
     if gfont.measure(text) <= max_w:
         return text
     if middle:
-        keep = len(text)
-        while keep > 4 and gfont.measure(text[:keep // 3] + "…" + text[-(keep - keep // 3):]) > max_w:
-            keep -= 1
-        return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
+        # A path component can be hundreds of characters. Bound the number of font measurements.
+        lo, hi = 0, len(text)
+        fitted = "…"
+        while lo + 1 < hi:
+            keep = (lo + hi) // 2
+            candidate = text[:keep // 3] + "…" + text[-(keep - keep // 3):]
+            if gfont.measure(candidate) <= max_w:
+                fitted, lo = candidate, keep
+            else:
+                hi = keep
+        return fitted
     keep = len(text)
     while keep > 1 and gfont.measure(text[:keep] + "…") > max_w:
         keep -= 1
     return text[:keep].rstrip() + "…"
+
+
+def _file_label(path, folder_font, name_font, width):
+    """Give the filename two thirds of a long row. Either part can use the other's spare room."""
+    folder = path.parent.name or path.drive
+    name = path.name or str(path)
+    if not folder:
+        return "", fit_text_gdi(name, name_font, width, middle=True)
+    separator = "  ›  "
+    room = width - folder_font.measure(separator)
+    folder_limit = max(room // 3, room - name_font.measure(name))
+    prefix = fit_text_gdi(folder, folder_font, folder_limit, middle=True) + separator
+    return prefix, fit_text_gdi(name, name_font, width - folder_font.measure(prefix), middle=True)
 
 
 def wrap_text_gdi(text, gfont, max_w):
@@ -1360,6 +1380,10 @@ class Card:
     def buttons(self, specs, *, correction=False):
         self._items.append(("buttons", list(specs), correction))
 
+    def file_button(self, path, fn):
+        self._has_list = True
+        self.buttons([(Path(path), fn)])
+
     # ---- layout & rendering
 
     def _measure_and_render(self, backdrop=None, measure_only=False):
@@ -1457,13 +1481,18 @@ class Card:
                 bx = 0
                 padding = px(40 if correction else 28)
                 for label, fn in specs:
-                    label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
-                    bw = f_btn.measure(label) + padding
+                    prefix = None
+                    if isinstance(label, Path):
+                        prefix, label = _file_label(label, f_sub, f_btn, max_body - padding)
+                        bw = max_body
+                    else:
+                        label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
+                        bw = f_btn.measure(label) + padding
                     if bx and bx + bw > max_body:
                         ops.append(("buttons", y + px(6), btn_infos, bh, correction))
                         y += bh + gap
                         btn_infos, bx = [], 0
-                    btn_infos.append((bx, bw, bh, label, fn))
+                    btn_infos.append((bx, bw, bh, prefix, label, fn))
                     content_w = max(content_w, bx + bw)
                     bx += bw + gap
                 ops.append(("buttons", y + px(6), btn_infos, bh, correction))
@@ -1588,10 +1617,10 @@ class Card:
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "buttons":
                 _, oy, btn_infos, bh, correction = op
-                for bx_rel, bw, bh, label, fn in btn_infos:
+                for bx_rel, bw, bh, prefix, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
-                    is_primary = (label in ("Open", "Add anyway", "Copy"))
+                    is_primary = prefix is None and label in ("Open", "Add anyway", "Copy")
                     hov = self._hover_key == ("btn", btn_global_idx)
                     down = hov and self._pressed == self._hover_key
                     if correction:
@@ -1613,8 +1642,12 @@ class Card:
                         draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
                                         fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
                         draw = ImageDraw.Draw(canvas)
-                    tw = f_btn.measure(label)
-                    tx = bx0 + (px(28) if correction else (bw - tw) // 2)
+                    if prefix is not None:
+                        tx = bx0 + px(14)
+                        text_ops.append((tx, by0 + (bh - f_sub.height) // 2, prefix, f_sub, SECONDARY))
+                        tx += f_sub.measure(prefix)
+                    else:
+                        tx = bx0 + (px(28) if correction else (bw - f_btn.measure(label)) // 2)
                     text_ops.append((tx, by0 + (bh - f_btn.height) // 2,
                                      label, f_btn, tcol))
                     self._btn_hits.append((bx0, by0, bx0 + bw, by0 + bh, fn))

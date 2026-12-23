@@ -7,7 +7,6 @@ import ctypes
 import datetime as dt
 import io
 import math
-import os
 import re
 import threading
 import time
@@ -1174,7 +1173,7 @@ class Bar:
                 for line in result.lines:
                     card.label(line, fg=DIM)
             for path in result.files:
-                card.buttons([(os.path.basename(path), lambda p=path: (card.close(), self.open_path(p)))])
+                card.file_button(path, lambda p=path: (card.close(), self.open_path(p)))
             specs = [(text, lambda fn=fn: press(fn)) for text, fn in result.buttons]
             for group in ([specs] if result.row else [[spec] for spec in specs]):
                 if group:
