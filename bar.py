@@ -996,7 +996,8 @@ class Bar:
             self.show_rows([], -1)
         else:
             self.close(fade=False)
-        if not stay and not actions.snip_phrase(text):      # a snip needs the screen to itself
+        # a snip needs the screen to itself
+        if not stay and not actions.snip_phrase(text) and (wrong or not router.shows_itself(text, call)):
             self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
             waiting = self.card
             self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
@@ -1058,6 +1059,10 @@ class Bar:
         elif stay and result.files and not left:     # Esc dropped the search
             return
         tone(result.ok)
+        if result.ok and result.shows_itself and not (result.notes or result.saved or result.guess):
+            if self.card and self.card._icon == "busy":
+                self.card.close()
+            return
         self.show_card(result, spot=self.spot() if took <= INSTANT_S and not left else None, start=start)
 
     def open_path(self, path):

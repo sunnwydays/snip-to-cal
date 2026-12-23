@@ -58,6 +58,7 @@ class Result:
     body: str = ""              # long text, scrolled if it doesn't fit
     copy: str = ""              # what the card's Copy button copies
     quiet: bool = False         # nothing to show, e.g. a cancelled snip
+    shows_itself: bool = False  # you see or hear that it worked, so no card
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
 
@@ -170,6 +171,8 @@ KEYS = {"volume_up": (0xAF, 5, "Volume up"), "volume_down": (0xAE, 5, "Volume do
         "mute": (0xAD, 1, "Mute toggled"), "play_pause": (0xB3, 1, "Play / pause"),
         "next": (0xB0, 1, "Next track"), "previous": (0xB1, 1, "Previous track")}
 SYSTEM_ACTIONS = [*KEYS, "lock", "sleep"]
+# No card for these: Windows shows the volume, and the rest are plain to see. Playback keeps its card.
+SILENT_ACTIONS = {"volume_up", "volume_down", "mute", "lock", "sleep"}
 # Said exactly like this, no Haiku is needed
 SYSTEM_PHRASES = {phrase: action for action, phrases in {
     "volume_up": "volume up|turn up the volume|turn the volume up|louder",
@@ -200,15 +203,16 @@ def control_pc(action):
     if action == "lock":
         if not ctypes.windll.user32.LockWorkStation():
             return Result("Windows didn't lock", ok=False)
-        return Result("Locked", seconds=2)
+        return Result("Locked", shows_itself=True)
     if action == "sleep":
         threading.Timer(SLEEP_DELAY_S, _sleep).start()
-        return Result("Going to sleep", seconds=2)
+        return Result("Going to sleep", shows_itself=True)
     key, presses, title = KEYS[action]
     for _ in range(presses):
         for flag in (win32con.KEYEVENTF_EXTENDEDKEY, win32con.KEYEVENTF_EXTENDEDKEY | win32con.KEYEVENTF_KEYUP):
             win32api.keybd_event(key, 0, flag, 0)
-    return Result(title, seconds=2, changed=f"“{title}” was already done")
+    return Result(title, seconds=2, changed=f"“{title}” was already done",
+                  shows_itself=action in SILENT_ACTIONS)
 
 # ---------------------------------------------------------------- clipboard
 
@@ -382,7 +386,7 @@ def web_query(text):
 
 def search_web(query):
     webbrowser.open(SEARCH_URL + quote_plus(query))
-    return Result("Searching the web", [query], seconds=2, took_focus=True)
+    return Result("Searching the web", [query], took_focus=True, shows_itself=True)
 
 # Endings that make a bare "name.ending" a website. Others, such as .md or .py, are file names.
 ENDINGS = "com|org|net|ca|edu|gov|io|dev|app|ai|co|uk|us|me|tv|gg|info|xyz"
@@ -416,7 +420,7 @@ def open_url(url):
     if not link:
         return Result("That isn't a web link", [url[:200]], ok=False)
     webbrowser.open(link)
-    return Result("Opening website", [link[:200]], seconds=2, took_focus=True)
+    return Result("Opening website", [link[:200]], took_focus=True, shows_itself=True)
 
 # ---------------------------------------------------------------- files
 

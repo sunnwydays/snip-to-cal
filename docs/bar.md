@@ -60,7 +60,11 @@ Buttons, chips and rows light up under the pointer. Press and release on the sam
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows:** where the bar was if it takes up to 3 seconds, otherwise in the bottom-right corner. Where the bar was, a plain success like "Opened Notepad" is gone half a second after you send it. Answers, errors and cards with something to press (such as **Undo**, or **Wrong** when Haiku picked the action) stay longer, and so does everything in the corner. Resting the mouse on a card keeps it open. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
+**Where the answer shows:** where the bar was if it takes up to 3 seconds, otherwise in the bottom-right corner. Where the bar was, a plain success like "Opened Notepad" is gone half a second after you send it. Answers, errors and cards with something to press (such as **Undo**, or **Wrong** when Haiku picked the action) stay longer, and so does everything in the corner. Resting the mouse on a card keeps it open. Cards never take keyboard focus.
+
+**No card** when you can see or hear that it worked: web searches, opening a website, volume, mute, lock and sleep. You still get the sound, and a card if it fails or has a correction to report. There's no **Wrong** button then, so use **Fix** in the bar. Play/pause and next/previous keep their card.
+
+For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
 **Several windows of one app:** it goes to the one you used last. If you're already in that app, it goes to the one before.
 

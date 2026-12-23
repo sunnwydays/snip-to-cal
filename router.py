@@ -277,6 +277,19 @@ def _direct(text):
     return None, None
 
 
+def shows_itself(text, call=None):
+    """Whether it is known before running that this needs no card, so none is shown while it runs."""
+    if not call and corrections.is_correction(text):
+        return False
+    try:
+        calls = [call] if call else _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return False
+    return bool(calls) and len(calls) == 1 and (
+        calls[0][0] in ("search_web", "open_url")
+        or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
+
+
 def _save_shot(shot, ts):
     CAPTURES.mkdir(exist_ok=True)
     path = CAPTURES / f"ask_{ts}.png"
