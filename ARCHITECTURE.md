@@ -21,7 +21,7 @@ result → card + short tone
 ```
 
 - One request goes to one place, so two services never add the same thing twice.
-- Muse is the default for anything without its own tool. Calendar events get their own tool ([plan 4](plans/4-more-actions.md)). For those requests this app is a thin layer that saves opening the Muse window.
+- Muse is the default for anything without its own tool. For those requests this app is a thin layer that saves opening the Muse window. Calendar events get their own tool ([plan 5](plans/5-more-actions.md)).
 - Dash is called directly because that is faster than going through Muse.
 - When Haiku picks wrong, add the request as an example in its prompt.
 - Log which requests have no direct tool. The ones that keep coming up are the next tools to build.
