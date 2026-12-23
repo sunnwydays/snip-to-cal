@@ -34,7 +34,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 ## Testing
 There is no test suite. Write a small temporary script outside the repo for what you changed, and use stand-ins for Dash, Calendar, the clipboard and agents.
 - Never test against real Dash or Calendar data, and never lock, sleep or mute the PC.
-- Keep tests away from the real `bar.jsonl`, `nicknames.json`, `corrections.json` and `reminders.json`.
+- Keep tests away from the real `bar.jsonl`, `nicknames.json`, `corrections.json`, `reminders.json` and `shortcuts.json`.
 - Send Haiku only made-up content, never Sunny's real screen, and keep the number of calls small.
 - Sunny may be using the PC. Avoid real key presses and taking focus unless the test needs them.
 - After changing `SYSTEM` or `TOOLS`, `scripts/replay_corrections.py` shows which saved corrections now come out differently. It sends the saved phrases to Haiku and runs nothing.

@@ -1,0 +1,202 @@
+"""Typed shortcuts for the bar, such as "yt" or "youtube" then Space to search YouTube. Also
+"search YouTube for ..." when said.
+
+They live in shortcuts.json, which the tray menu opens. Until that file exists, DEFAULTS are used.
+"""
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote_plus, urlsplit
+
+import actions
+
+FILE = Path(__file__).resolve().parent / "shortcuts.json"
+DEFAULTS = {
+    "t": {"name": "Todo", "add_to": "Todo", "words": ["to do", "to-do"]},
+    "b": {"name": "Buy", "add_to": "Buy"},
+    "s": {"name": "Google", "url": actions.SEARCH_URL + "%s", "words": ["search"]},
+    "yt": {"name": "YouTube", "url": "https://www.youtube.com/results?search_query=%s"},
+    "f": {"name": "Files", "find": True},
+}
+GOOGLE = DEFAULTS["s"]["url"]
+FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
+
+
+@dataclass(frozen=True)
+class Shortcut:
+    key: str
+    name: str
+    kind: str       # "add_to", "url" or "find"
+    target: str     # the Dash category, or the address with %s where the words go
+    words: tuple = ()   # whole words that turn it on too, besides its name
+
+    @property
+    def label(self):
+        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "find": "Find files"}[self.kind]
+
+    @property
+    def hint(self):
+        return {"add_to": "Type or say what to add", "url": "Type or say what to search for",
+                "find": "Type or say part of the name"}[self.kind]
+
+    @property
+    def icon(self):
+        return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "find": "file"}[self.kind]
+
+    def title(self, text):
+        """The row that says what Enter does."""
+        if self.kind == "url" and copied(text):
+            return f"Search {self.name} for what you copied"
+        if self.kind == "add_to" and text.lower() == "list":
+            return f"Show the {self.name} list"
+        return {"add_to": f"Add “{text}” to {self.name}", "url": f"Search {self.name} for “{text}”",
+                "find": f"Find files named “{text}”"}[self.kind]
+
+    def said(self, text):
+        """The same request in words, for the log. Choosing it again under Recent sends these."""
+        if self.target == GOOGLE:
+            return f"google {text}"
+        if self.kind == "add_to" and text.lower() == "list":
+            return f"show my {self.name} list"
+        return {"add_to": f"add {text} to {self.name}", "url": f"search {self.name} for {text}",
+                "find": f"find {text}"}[self.kind]
+
+    def call(self, text):
+        """(tool, input) that does it, without Haiku."""
+        if self.kind == "add_to" and text.lower() == "list":    # "buy list" is asking for it
+            return "read_notes", {"category": self.target, "search": None, "open_only": False}
+        if self.kind == "add_to":
+            return "add_note", {"text": text, "category": self.target}
+        if self.kind == "find":
+            words = [w for w in text.split() if w.lower() not in FILLER] or text.split()
+            # one word has to match: a course code says the most, then the longest word
+            main = max(words, key=lambda w: (len(w) > 2 and any(c.isdigit() for c in w), len(w)))
+            return "find_files", {"any_of": [main], "also": [w for w in words if w != main],
+                                  "extensions": [], "folders_only": False}
+        this = copied(text)     # filled in with what is copied, when it runs
+        if self.target == GOOGLE:
+            return "search_web", {"query": actions.CLIPBOARD if this else text}
+        return "open_url", {"url": self.target.replace("%s", actions.CLIPBOARD if this else quote_plus(text))}
+
+
+def copied(text):
+    """Whether the words to search for mean the copied text, as in "google this"."""
+    return bool(actions.clipboard_phrase("google " + text))
+
+
+def _parse(data):
+    """([Shortcut], what is wrong or None). A bad entry is left out; the others still work."""
+    if not isinstance(data, dict):
+        return [], "It should be a list of shortcuts in { }"
+    found, problem = [], None
+    for key, item in data.items():
+        kinds = [k for k in ("add_to", "url", "find") if isinstance(item, dict) and item.get(k)]
+        name = item.get("name") if isinstance(item, dict) else None
+        words = item.get("words", []) if isinstance(item, dict) else []
+        if not key or key.split() != [key]:
+            problem = f"“{key}” can't have spaces"
+        elif not isinstance(name, str) or not name.strip():
+            problem = f"“{key}” needs a name"
+        elif not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+            problem = f"“{key}”: words should look like [\"search\", \"look up\"]"
+        elif len(kinds) != 1:
+            problem = f"“{key}” needs one of add_to, url or find"
+        elif kinds[0] != "find" and not isinstance(item[kinds[0]], str):
+            problem = f"“{key}”: {kinds[0]} should be text in quotes"
+        elif kinds[0] == "url" and ("%s" not in item["url"] or not actions.web_link(item["url"])):
+            problem = f"“{key}” needs a web address with %s where the words go"
+        else:
+            found.append(Shortcut(key.lower(), name.strip(), kinds[0], str(item[kinds[0]]),
+                                  tuple(" ".join(w.lower().split()) for w in [name, *words])))
+    return found, problem
+
+
+_loaded = {"stamp": None, "list": _parse(DEFAULTS)[0], "problem": None}
+
+
+def load():
+    """The shortcuts, read again when the file changes. A file that can't be read keeps the ones before it."""
+    try:
+        stamp = FILE.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    if stamp != _loaded["stamp"]:
+        found, problem = None, None
+        try:
+            data = json.loads(FILE.read_text(encoding="utf-8-sig")) if stamp else DEFAULTS
+            found, problem = _parse(data)
+        except ValueError as e:
+            problem = f"Check line {e.lineno}" if isinstance(e, json.JSONDecodeError) else "It isn't plain text"
+        except OSError:     # being saved right now: try again next time
+            return _loaded["list"]
+        _loaded.update(stamp=stamp, problem=problem)
+        if found is not None:
+            _loaded["list"] = found
+    return _loaded["list"]
+
+
+def take_problem():
+    """What is wrong with the file, once per save, else None."""
+    load()
+    problem, _loaded["problem"] = _loaded["problem"], None
+    return problem
+
+
+def find(key):
+    """The shortcut with these letters, or None."""
+    return next((s for s in load() if s.key == key.strip().lower()), None)
+
+
+def find_word(text):
+    """The shortcut whose name, or another of its words, is the whole text, or None."""
+    return next((s for s in load() if text.lower() in s.words), None)
+
+
+def resolve(shortcut, typed, text):
+    """(shortcut, query) when typed, a word such as "search ", turned it on. The two are read together, so
+    "search for ramen" drops the "for" and "search ramen on YouTube" goes to YouTube."""
+    if shortcut.kind != "url":
+        return shortcut, text
+    found = site_search(typed + text)
+    if found and found[1]:
+        return found
+    return shortcut, shortcut.target == GOOGLE and actions.web_query(typed + text) or text
+
+# ---------------------------------------------------------------- said in words
+
+LEFTOVER = re.compile(r"(?:for|about|of|on|videos?)?", re.I)      # nothing to search for yet
+
+
+def site_search(text):
+    """(shortcut, query) for "search YouTube for ramen", "search ramen on YouTube", "YouTube ramen" and the like, else None.
+    The query is "" for just "search YouTube"."""
+    text = re.sub(r"[.!?\s]+$", "", text.strip())
+    for s in load():
+        if s.kind != "url" or s.target == GOOGLE:       # Google has its own phrases, in actions.web_query
+            continue
+        # dictation may write "You Tube"
+        name = r"\s?".join(map(re.escape, re.split(r"(?<=[a-z])(?=[A-Z])", s.name)))
+        prep = r"(?:\s+(?:for|about|of|on))?"
+        for pattern in (
+                rf"(?:search(?: up)?|look up)(?: for)?\s+(.+?)\s+on\s+{name}",
+                rf"(?:(?:search(?: up)?(?: for)?|look up|find(?: me)?|show me)\s+)?(?:an?\s+|some\s+)?"
+                rf"{name}\s+videos?{prep}\s+(.+)",
+                rf"(?:search(?: up)?(?: on)?\s+)?{name}{prep}\s+(.+)",
+                rf"search(?: up)?(?: on)?\s+{name}()"):
+            m = re.fullmatch(pattern, text, re.I)
+            if m:
+                return s, "" if LEFTOVER.fullmatch(m[1]) else m[1]
+    return None
+
+
+def site_call(text):
+    """The (tool, input) for site_search, or None."""
+    found = site_search(text)
+    if not found:
+        return None
+    s, query = found
+    if not query:
+        parts = urlsplit(s.target)
+        return "open_url", {"url": f"{parts.scheme}://{parts.netloc}"}
+    return s.call(query)

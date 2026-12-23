@@ -27,6 +27,7 @@ import agents
 import corrections
 import reminders
 import router
+import shortcuts
 import suggest
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
@@ -50,6 +51,7 @@ REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
+ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
 DICTATED_MS = 150           # dictated text shows this long before it is sent
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
@@ -117,6 +119,9 @@ class Bar:
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
         self.correcting = None  # the log row being corrected, after "Wrong" or "Fix"
         self.dictating = None   # the clipboard's number when Wispr Flow was started, until its text arrives
+        self.shortcut = None    # the one that is on, e.g. after "yt" and Space
+        self.shortcut_typed = ""    # what was typed to turn it on, which Backspace brings back
+        self.before = ""        # the text before the latest edit
         self.length = 0         # of the text before the latest edit
         self.sending = None     # the timer that sends dictated text
         self.after_cancel = None    # what to do once Wispr Flow has seen our Esc
@@ -182,6 +187,9 @@ class Bar:
         self.entry.bind("<KeyPress>", lambda e: "break" if win32api.GetKeyState(win32con.VK_LWIN) < 0 else None)
         self.entry.bind("<Control-BackSpace>", lambda e: self.delete_word(-1))
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
+        self.entry.bind("<space>", lambda e: self.shortcut_key())
+        self.entry.bind("<Tab>", lambda e: self.shortcut_key() or "break")
+        self.entry.bind("<BackSpace>", lambda e: self.shortcut_off())
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
         self.entry.bind("<FocusIn>", self._on_focus_in)
@@ -271,7 +279,7 @@ class Bar:
         thinking = self.waiting and not self._quick_control
         self.pill_lw.spinner = (ocx, ocy, self.px(8), max(2, self.px(2))) if thinking else None
         if not thinking:
-            draw_icon(canvas, "search", ocx, ocy, self.px(16), color=(255, 255, 255, 232))
+            draw_icon(canvas, self.shortcut.icon if self.shortcut else "search", ocx, ocy, self.px(16), color=(255, 255, 255, 232))
 
         # Right-side controls (NO Alt+Space hint!)
         text_ops = []
@@ -289,7 +297,7 @@ class Bar:
             text_ops.append((lx + (lw - self.f_badge.measure(lbl)) // 2,
                              ly + (lh - self.f_badge.height) // 2, lbl, self.f_badge, (255, 255, 255, 210)))
             right_reserve = lw + self.px(12)
-        elif text and not self.waiting:
+        elif (text or self.shortcut) and not self.waiting:
             csz = self.px(24)
             cx = pad + w - self.px(18) - csz
             cy = pad + (h - csz) // 2
@@ -308,6 +316,14 @@ class Bar:
         # Clipped input text area (drawn with smooth 2x-supersampled Inter)
         tx0 = orb_x + orb_sz + self.px(14)
         tx1 = pad + w - self.px(20) - right_reserve
+        if self.shortcut:
+            label = fit_text_gdi(self.shortcut.label, self.f_input, self.px(240))
+            text_ops.append((tx0, pad + (h - self.f_input.height) // 2, label, self.f_input, ACCENT))
+            tx0 += self.f_input.measure(label) + self.px(12)
+            line_h, line_w = self.px(22), max(1, int(round(self.scale)))
+            line_y = pad + (h - line_h) // 2
+            ImageDraw.Draw(canvas).rectangle((tx0, line_y, tx0 + line_w - 1, line_y + line_h), fill=ACCENT[:3] + (120,))
+            tx0 += line_w + self.px(12)
         avail_w = max(self.px(60), tx1 - tx0)
         self._text_box = (tx0, pad, tx1, pad + h)
         clip_rect = (tx0, pad, tx1, pad + h)
@@ -321,7 +337,8 @@ class Bar:
 
         if not text:
             hint = f"Which app is “{self.fixing}”?" if self.fixing else \
-                "What did you mean?" if self.correcting else "What do you need?"
+                "What did you mean?" if self.correcting else \
+                self.shortcut.hint if self.shortcut else "What do you need?"
             text_ops.append((tx0 + cw + self.px(5), ty, hint, self.f_input, SECONDARY, clip_rect))
             self._scroll_x = 0
             if not self.waiting and self._caret_on and self._has_focus:
@@ -385,26 +402,31 @@ class Bar:
         pad_x = px(10)
         pad_y = px(10)
         inner_w = w - pad_x * 2
-        idle = not self.request_text() and not self.fixing and not self.correcting
+        idle = not (self.request_text() or self.fixing or self.correcting or self.shortcut)
 
         # ---- Pass 1: measure height & compute layout operations
         ops = []
         y = pad_y
         if idle:
-            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon in (suggest.SCHEDULE, suggest.LIST)]
-            rest = [(i, r) for i, r in enumerate(self.rows) if r.icon not in (suggest.SCHEDULE, suggest.LIST)]
-            if chips:
+            rest = [(i, r) for i, r in enumerate(self.rows) if r.icon == suggest.RECENT]
+            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon != suggest.RECENT]
+            groups = [[c for c in chips if not c[1].shortcut], [c for c in chips if c[1].shortcut]]
+            for chips in filter(None, groups):
+                if chips[0][1].shortcut:
+                    ops.append(("section", "SHORTCUTS  ·  TYPE THE LETTERS, THEN SPACE", y))
+                    y += px(SECTION_H)
                 chip_h = px(CHIP_H)
                 cx = 0
                 gap_x, gap_y = px(CONTROL_GAP), px(6)
                 for i, row in chips:
-                    cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16))
+                    cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16)
+                             + (self._key_width(row) + px(4) if row.shortcut else 0))
                     if cx > 0 and cx + cw > inner_w:
                         cx = 0
                         y += chip_h + gap_y
                     ops.append(("chip", i, row, cx, y, cw, chip_h))
                     cx += cw + gap_x
-                y += chip_h + (px(10) if rest else 0)
+                y += chip_h + (px(10) if rest or chips is not groups[1] and groups[1] else 0)
             if rest:
                 ops.append(("section", "RECENT", y))
                 y += px(SECTION_H)
@@ -413,11 +435,11 @@ class Bar:
                     ops.append(("row", i, row, y, rh))
                     y += rh + px(2)
         else:
-            show_sections = bool(self.request_text() and not self.fixing and not self.correcting)
+            show_sections = bool(self.request_text()) and not (self.fixing or self.correcting or self.shortcut)
             last_sec = None
             for i, row in enumerate(self.rows):
                 if show_sections:
-                    sec = SECTION_NAMES.get(row.icon)
+                    sec = "SHORTCUTS" if row.shortcut else SECTION_NAMES.get(row.icon)
                     if sec and sec != last_sec:
                         last_sec = sec
                         ops.append(("section", sec, y))
@@ -458,7 +480,15 @@ class Bar:
                 draw_glass_pill(canvas, cx0, cy0, cw, ch, ch // 2, fill=fill, border=bdr, top_sheen=ts)
                 draw_icon(canvas, row.icon, cx0 + px(19), cy0 + ch // 2, px(14),
                           color=(255, 255, 255, 245 if is_sel else 218))
-                lbl = fit_text_gdi(row.title, self.f_chip, cw - px(46))
+                key_w = self._key_width(row) if row.shortcut else 0
+                lbl = fit_text_gdi(row.title, self.f_chip, cw - px(46) - key_w)
+                if key_w:
+                    kh = px(18)
+                    kx, ky = cx0 + cw - px(10) - key_w, cy0 + (ch - kh) // 2
+                    draw_glass_pill(canvas, kx, ky, key_w, kh, px(5), fill=(255, 255, 255, 26),
+                                    border=(255, 255, 255, 46))
+                    text_ops.append((kx + (key_w - self.f_nick.measure(row.shortcut.key)) // 2,
+                                     ky + (kh - self.f_nick.height) // 2, row.shortcut.key, self.f_nick, SECONDARY))
                 text_ops.append((cx0 + px(33), cy0 + (ch - self.f_chip.height) // 2,
                                  lbl, self.f_chip, (255, 255, 255, 248)))
                 self.hits.append((cx0, cy0, cx0 + cw, cy0 + ch, i))
@@ -560,6 +590,10 @@ class Bar:
 
         return render_gdi_texts(canvas, text_ops)
 
+    def _key_width(self, row):
+        """Room for the letters on a shortcut's chip."""
+        return max(self.px(18), self.f_nick.measure(row.shortcut.key) + self.px(12))
+
     def _area(self):
         return self.x, self.y, self.width, self.px(680)
 
@@ -655,7 +689,9 @@ class Bar:
         if self.waiting:
             return
         self._clear_hover = False
+        self.shortcut = None
         self.entry.delete(0, "end")
+        self.edited()       # the text may have been empty already
         self.entry.focus_force()
         self._reset_caret()
 
@@ -692,6 +728,9 @@ class Bar:
         self._reset_caret()
         if not fixing and self.dictating is None:
             self.dictate()
+        problem = shortcuts.take_problem()
+        if problem:
+            self.show_card(actions.Result("shortcuts.json has a mistake", [problem], ok=False, seconds=12))
 
     # ---- dictation
 
@@ -804,6 +843,7 @@ class Bar:
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
         self._quick_control = False
+        self.shortcut = None
         self.hover_idx = -1
         self._clear_hover = False
         self._scroll_x = 0
@@ -819,6 +859,7 @@ class Bar:
         self.typed += 1
         self.quick.stop()
         self.heard()
+        self.word_by_word()
         if self.pill_lw.shown:
             self._live.start()   # let a burst of typing finish before the next screen grab
             self._reset_caret()
@@ -832,12 +873,16 @@ class Bar:
             return
         self.stale = False
         text = self.request_text()
-        self.asked = None if self.fixing else self._parse_agent(text)
+        self.asked = None if self.fixing or self.shortcut else self._parse_agent(text)
         if self.fixing:
             self.show_rows(suggest.app_rows(text, limit=6), 0)
         elif self.correcting:
             rows = suggest.correction_rows(self.correcting, text)
             self.show_rows(rows, len(rows) - 1 if text else -1)
+        elif self.shortcut:
+            self.show_rows(suggest.shortcut_rows(self.shortcut, text, self.shortcut_typed), 0)
+            if self.shortcut.kind == "find" and self.quick.words(text):
+                self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         elif text:
             self.show_rows(suggest.typed_rows(text), 0)
             if self.quick.words(text) and not self.asked and not actions.web_query(text) \
@@ -846,9 +891,73 @@ class Bar:
         else:
             self.show_rows(suggest.start_rows(), -1)
 
+    # ---- shortcuts
+
+    def _shortcut_for(self, text):
+        """The shortcut these letters or words turn on, or None. "search" can still move on to a site: "search youtube"."""
+        if self.fixing or self.correcting or self.waiting or text != text.strip():
+            return None
+        word = shortcuts.find_word(text)
+        if not self.shortcut:
+            return shortcuts.find(text) or word
+        moves = self.shortcut_typed.lower() == "search " and word and word.kind == "url" and word != self.shortcut
+        return word if moves else None
+
+    def shortcut_key(self):
+        """Space or Tab was pressed. Turns a shortcut on if its letters or word are all there is."""
+        text = self.text.get()
+        found = self._shortcut_for(text)
+        if not found or self.entry.selection_present() or self.entry.index("insert") != len(text):
+            return None
+        self.shortcut_on(found)
+        return "break"
+
+    def word_by_word(self):
+        """Windows voice typing puts words in as you say them, with no Space key. Only whole words count here, and not
+        Wispr Flow's text, which comes all at once and is sent as it is."""
+        old, self.before = self.before, self.text.get()
+        new = self.before
+        if self.sending or old == new:
+            return
+        word = old if new.startswith(old + " ") else new[:-1] if not old and new.endswith(" ") else ""
+        if word and shortcuts.find_word(word) and self._shortcut_for(word):
+            # tkinter is still in the middle of this edit
+            self.root.after_idle(self._word_said, word)
+
+    def _word_said(self, word):
+        text = self.text.get()
+        found = self._shortcut_for(word)
+        if found and text.startswith(word + " ") and self.pill_lw.shown:
+            self.shortcut_on(found, word, text[len(word):].lstrip())
+
+    def shortcut_on(self, shortcut, typed=None, rest=""):
+        """Turn it on. typed is what did that, by default all of the text; rest is what came after it."""
+        typed = self.text.get() if typed is None else typed
+        self.shortcut_typed = (self.shortcut_typed if self.shortcut else "") + (typed + " " if typed else "")
+        self.shortcut = shortcut
+        self._scroll_x = 0
+        self.entry.delete(0, "end")
+        self.before, self.length = rest, len(rest)
+        self.entry.insert(0, rest)
+        self.edited()       # a chip is clicked with no text, so nothing else says so
+        self.entry.focus_force()
+
+    def shortcut_off(self):
+        """Backspace at the very start gives back what was typed, as plain text."""
+        if not self.shortcut or self.waiting or self.entry.selection_present() or self.entry.index("insert"):
+            return None
+        self.shortcut = None
+        self.before = self.shortcut_typed + self.text.get()     # so it isn't taken for dictated text
+        self.length = len(self.before)
+        self.entry.insert(0, self.shortcut_typed)
+        self.edited()
+        return "break"
+
     def delete_word(self, way):
         """Ctrl+Backspace (-1) and Ctrl+Delete (1), which tkinter doesn't do itself."""
         entry = self.entry
+        if way < 0 and self.shortcut_off():
+            return "break"
         if entry.selection_present():
             entry.delete("sel.first", "sel.last")
             return "break"
@@ -872,7 +981,7 @@ class Bar:
 
         def work():
             try:
-                found = self.quick.search(text)
+                found = self.quick.search(text, actions.MAX_FILES) if self.shortcut else self.quick.search(text)
             except (OSError, RuntimeError):
                 return
             if found:
@@ -880,11 +989,16 @@ class Bar:
         threading.Thread(target=work, daemon=True).start()
 
     def add_files(self, found, typed):
-        """Put files above the last row (web search), keeping the selection on the same row."""
+        """Put files above the last row (web search), keeping the selection on the same row. With "Find files" on,
+        they come first and Enter opens the top one."""
         if typed != self.typed or self.waiting or not self.pill_lw.shown:
             return
+        if self.shortcut:
+            self.show_rows(found + self.rows, 0)
+            return
         last = len(self.rows) - 1
-        self.show_rows(self.rows[:last] + found + self.rows[last:], self.pick + len(found) * (self.pick == last))
+        pick = self.pick + len(found) * (self.pick == last)
+        self.show_rows(self.rows[:last] + found + self.rows[last:], pick)
 
     def show_rows(self, rows, pick):
         self._sheet_pressed = None  # a delayed file match may replace the row under the mouse
@@ -968,6 +1082,9 @@ class Bar:
         self.refresh()
         if self.waiting or self.pick < 0 or self.after_cancel:
             return
+        if self.rows[self.pick].shortcut:
+            self.shortcut_on(self.rows[self.pick].shortcut)     # Wispr Flow carries on, so you can say the rest
+            return
         if self.dictating is not None and win32gui.GetForegroundWindow() == self.pill_lw.hwnd:
             self.cancel_dictation(self.submit)  # typed or clicked instead of speaking
             return
@@ -979,7 +1096,7 @@ class Bar:
         if row.app and self.fixing:
             actions.learn(self.fixing, row.app, replace=True)
             corrections.forget(self.fixing)
-        elif row.app and self.pick > 0:
+        elif row.app and self.pick > 0 and not self.shortcut:     # with one on, the text is only part of it
             actions.learn(actions.app_phrase(text), row.app, replace=True)
             corrections.forget(text)
         self.send(row.ask or row.title, row.call)
@@ -997,7 +1114,7 @@ class Bar:
             control = None if wrong else router.known_control(text)
         self._quick_control = control in actions.KEYS
         # An agent takes focus straight from the bar, so the bar has to keep it until then
-        stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
+        stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         stay = stay or self._quick_control
         if stay:
             self.request += 1

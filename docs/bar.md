@@ -15,6 +15,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
+| "search YouTube for ramen", "YouTube ramen", "YouTube video about ramen" | Searches YouTube. Works for any site in your [shortcuts](#shortcuts) | No |
 | "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
 | "open github.com" | Opens the website | No |
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
@@ -45,7 +46,7 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 
 **To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. If you type and press Enter instead, Wispr Flow is cancelled. Clicking another window leaves it running, so its text goes there. When Wispr Flow isn't running, the bar just opens.
 
-**Before you type**, the bar offers today's schedule, the Buy list and your last two requests.
+**Before you type**, the bar offers today's schedule, the Buy list, your [shortcuts](#shortcuts) and your last two requests.
 
 You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card expands to fit a wider or taller answer. These animations run even when Windows animation effects are off.
 
@@ -60,6 +61,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Enter | Runs the highlighted row |
 | Up, Down | Moves the highlight |
 | Alt+Space again | Stops or restarts Wispr Flow. Closes the bar if Wispr Flow isn't running or an answer is on its way |
+| A shortcut's letters or word, then Space or Tab | Turns the [shortcut](#shortcuts) on. Backspace at the start turns it off |
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
@@ -84,6 +86,36 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
 An answer card shown where the bar was moves to the corner after 5 seconds, unless the mouse is on it. It closes after a minute (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+
+## Shortcuts
+
+Type a shortcut's letters or its word, then Space. The bar shows its name, and whatever you type next goes there when you press Enter, without Haiku.
+
+| Letters | Or the word | Does |
+| --- | --- | --- |
+| `t` | "todo", "to do" | Adds to Todo in Dash |
+| `b` | "buy" | Adds to Buy in Dash |
+| `s` | "search", "google" | Searches Google. "search youtube " moves on to YouTube |
+| `yt` | "youtube" | Searches YouTube |
+| `f` | "files" | Finds files by name, listing matches as you type |
+
+- Clicking a shortcut before you type turns it on too, and you can then speak the rest.
+- **Backspace** with the cursor at the very start turns it back into plain text: "yt ". It stays plain until you retype it.
+- After a whole word, the list also offers your full words, in case you meant something else. "google chrome" still opens Chrome, "buy list" shows the list and "search this" searches for what you copied.
+- Windows voice typing puts words in one at a time, so saying "search" or "todo" first turns the shortcut on. Wispr Flow's text arrives all at once and is sent as it is.
+- Notes are saved word for word, so "Friday" stays text. For anything with a time, use the bar normally.
+
+To change them, right-click the tray icon and choose **Edit shortcuts** (`shortcuts.json`). Changes work as soon as you save. Each one has a `name` and one of these:
+
+| | |
+| --- | --- |
+| `"add_to": "Bring"` | A Dash category |
+| `"url": "https://www.amazon.ca/s?k=%s"` | A website's search page, with `%s` where the words go |
+| `"find": true` | File search |
+
+The name turns the shortcut on as a whole word. Add more with `"words": ["look up"]`.
+
+A site's name also works in a sentence: with one named Amazon, "search Amazon for a desk lamp" goes straight there. If the file has a mistake, a card says so the next time the bar opens.
 
 ## Reminders
 
@@ -132,6 +164,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
 | How long an answer stays | `ANSWER_S` in `actions.py` |
+| Shortcuts | `shortcuts.json`, or `DEFAULTS` in `shortcuts.py` for the built-in ones |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
@@ -149,6 +182,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `tray.py` | The always-running app: tray icon and menu |
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
 | `suggest.py` | The rows under the bar |
+| `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Reads text from the screen and answers questions about it |
@@ -158,7 +192,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `glass.py` | The frosted glass look and the result card |
 | `snip_to_cal.py` | Calendar snips |
 
-`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json` and `words.txt` stay on this PC.
+`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 

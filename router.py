@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, app names, nicknames, system controls, web
-addresses, web searches, "google this" and "copy text" go directly, everything else through Haiku."""
+addresses, searches of the web or one site, "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import corrections
+import shortcuts
 from actions import Result
 from snip_to_cal import CAPTURES, MODEL, TZ
 
@@ -299,6 +300,9 @@ def _direct(text):
     url = actions.url_phrase(text)
     if url:
         return [("open_url", {"url": url})], None
+    site = shortcuts.site_call(text)
+    if site:
+        return [site], None
     query = actions.web_query(text)
     if query:
         return [("search_web", {"query": query})], None

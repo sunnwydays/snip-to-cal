@@ -3,6 +3,7 @@ Click = snip the screen center; right-click for the menu.
 
 pythonw tray.py
 """
+import json
 import os
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from PIL import Image
 
 import actions
 import corrections
+import shortcuts
 from bar import Bar
 
 ROOT = Path(__file__).resolve().parent
@@ -38,6 +40,11 @@ def edit(path, empty):
     if not path.exists():
         path.write_text(empty, encoding="utf-8")
     subprocess.Popen(["notepad.exe", str(path)])
+
+
+def shortcuts_text():
+    """The built-in shortcuts, one per line, to start the file with."""
+    return "{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in shortcuts.DEFAULTS.items()) + "\n}\n"
 
 
 def toggle_startup():
@@ -87,6 +94,7 @@ def main():
         pystray.MenuItem("Manual snip", lambda: run("--snip")),
         pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
         pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
+        pystray.MenuItem("Edit shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),
         pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
         pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
         pystray.MenuItem("Start with Windows", lambda: toggle_startup(), checked=lambda item: STARTUP.exists()),

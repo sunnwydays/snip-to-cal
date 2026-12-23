@@ -9,6 +9,7 @@ import actions
 import agents
 import corrections
 import router
+import shortcuts
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 MAX_APPS = 3
@@ -31,6 +32,7 @@ class Row:
     past: dict = None       # the log row of a recent request, for its "Fix"
     sub: str = None         # a second line
     note: bool = False      # only to read
+    shortcut: shortcuts.Shortcut = None     # to turn on
 
 
 # Shown before anything is typed. Change these freely.
@@ -42,12 +44,14 @@ START = [
 
 def start_rows():
     rows, seen = list(START), {r.title.lower() for r in START}
+    rows += [Row(s.icon, s.name, shortcut=s) for s in shortcuts.load()]
+    full = len(rows) + MAX_RECENT
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")
         if past.get("ok") and text and text.lower() not in seen:
             seen.add(text.lower())
             rows.append(Row(RECENT, text, ask=text, past=past))
-        if len(rows) >= len(START) + MAX_RECENT:
+        if len(rows) >= full:
             break
     return rows
 
@@ -83,6 +87,26 @@ def correction_rows(wrong, text):
     return rows + ([Row(ASK, text, "Correct", ask=text)] if text else [])
 
 
+def shortcut_rows(shortcut, text, typed=""):
+    """What Enter does while a shortcut is on. typed is what turned it on: after a whole word such as "google ",
+    something else may have been meant, like "google chrome", so that is offered too."""
+    if not text:
+        return []
+    word = shortcuts.find_word(typed.strip())
+    s, query = shortcuts.resolve(shortcut, typed, text) if word else (shortcut, text)
+    row = Row(s.icon, s.title(query), ask=s.said(query), call=s.call(query))
+    if not word:
+        return [row]
+    full = typed + text
+    ask = Row(ASK, full, "Ask", ask=full)
+    if corrections.replay(full):
+        return [ask, row]
+    phrase = actions.app_phrase(full)
+    apps = app_rows(full)
+    exact = [a for a in apps if a.app.casefold() == phrase or a.app == actions.nickname(phrase)]
+    return exact + [row] + [a for a in apps if a not in exact] + [ask]
+
+
 def typed_rows(text):
     """What to show for the text so far. The first row is what Enter does."""
     meant = corrections.is_correction(text)
@@ -94,13 +118,24 @@ def typed_rows(text):
         return [Row(ASK, text, "Correct", ask=text)]
     query = actions.web_query(text)
     web = Row(WEB, f"Search the web for “{query or text}”", call=("search_web", {"query": query or text}))
+    word = shortcuts.find_word(text)
+    shortcut = shortcuts.find(text) or word
+    hint = [Row(shortcut.icon, shortcut.label, "Space", shortcut=shortcut)] if shortcut else []
     # Enter must run what was meant or commanded, not an app or search row
     if corrections.replay(text) or actions.system_phrase(text) or actions.clipboard_phrase(text) \
             or actions.snip_phrase(text):
-        return [Row(ASK, text, "Ask", ask=text), web]
+        return [Row(ASK, text, "Ask", ask=text)] + hint + [web]
+    site = shortcuts.site_search(text)
+    if site:    # an app can still be meant: "youtube music"
+        s, words = site
+        title = s.title(words) if words else f"Open {s.name}"
+        return app_rows(text) + [Row(WEB, title, ask=text, call=shortcuts.site_call(text)),
+                                 Row(ASK, text, "Ask", ask=text), web]
     if query:
         return [web]
-    return app_rows(text) + [Row(ASK, text, "Ask", ask=text), web]
+    ask = [Row(ASK, text, "Ask", ask=text)]
+    # Enter on a whole word, such as "youtube", still asks
+    return app_rows(text) + (ask + hint if word else hint + ask) + [web]
 
 
 def file_row(path):
@@ -121,7 +156,7 @@ class TypedFiles:
         words = [w for w in re.findall(r"[\w.-]+", text.lower()) if w not in FILLER]
         return words if 1 <= len(words) <= 5 and len("".join(words)) >= 3 else []
 
-    def search(self, text):
+    def search(self, text, limit=MAX_TYPED_FILES):
         """Rows for files with every word in their name. Slow (~1 s): call it off the main thread."""
         words = self.words(text)
         if not words:
@@ -137,4 +172,4 @@ class TypedFiles:
                  if not actions.is_junk(p) and all(actions.has_word(w, os.path.basename(p)) for w in words)]
         for p in sorted(paths, key=lambda p: actions.in_repo(os.path.dirname(p))):  # stable: newest first
             best.setdefault(os.path.basename(p).lower(), p)
-        return [file_row(p) for p in list(best.values())[:MAX_TYPED_FILES]]
+        return [file_row(p) for p in list(best.values())[:limit]]
