@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The bar: what you can say</title>
+<style>
+@font-face{font-family:Inter;src:url(../fonts/Inter-Regular.ttf);font-weight:400}
+@font-face{font-family:Inter;src:url(../fonts/Inter-SemiBold.ttf);font-weight:600}
+@font-face{font-family:"Inter Display";src:url(../fonts/InterDisplay-Regular.ttf)}
+:root{--ink:#1b2430;--soft:#4a5767;--line:#cbd5dd;--page:#eef2f5;--paper:#fff;--now:#0a6350;--now-bg:#d3eee5;--ai:#7a4300;--ai-bg:#ffe3b3;--night:#141d38}
+*{box-sizing:border-box;margin:0}
+body{font:400 17px/1.55 Inter,system-ui,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:auto;padding:0 24px}
+h1,h2{font-family:"Inter Display",Inter,sans-serif;font-weight:400;letter-spacing:-.022em;text-wrap:balance}
+h1{font-size:clamp(36px,6vw,62px);line-height:1.07}
+h2{font-size:clamp(26px,3.4vw,38px);line-height:1.15}
+h3{font-size:18px;font-weight:600;line-height:1.35}
+a{color:#0b5cad;text-underline-offset:3px}
+code{font:400 .88em/1.4 Consolas,monospace;overflow-wrap:anywhere}
+nav{display:flex;flex-wrap:wrap;gap:6px 22px;padding:22px 0;font-size:15px}
+.top{padding:52px 0 40px}
+.top p,section>header p,.lead{max-width:62ch;margin-top:12px;color:var(--soft)}
+.top p{font-size:20px;max-width:48ch}
+section{padding-top:96px}
+section>header{margin-bottom:26px}
+footer{margin-top:96px;padding:28px 0 72px;border-top:1px solid var(--line);color:var(--soft);font-size:16px}
+.how{display:inline-block;padding:2px 9px;border-radius:6px;font-size:13px;font-weight:600;line-height:1.5;white-space:nowrap}
+.how.now{background:var(--now-bg);color:var(--now)}
+.how.ai{background:var(--ai-bg);color:var(--ai)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:16px}
+th{text-align:left;font-weight:600}
+th,td{padding:12px 18px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
+kbd{display:inline-block;padding:1px 9px;border-radius:6px;background:#fff;color:var(--ink);box-shadow:0 1px 0 1px #c4ced7;font:600 14px/1.6 Inter,sans-serif}
+.ic{flex:none;width:16px;height:16px}
+.scene{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:52px 24px;border-radius:16px;overflow:hidden;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%201200%20700%27%20preserveAspectRatio%3D%27xMidYMid%20slice%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27s%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%270%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%233f6fb5%27/%3E%3Cstop%20offset%3D%27.45%27%20stop-color%3D%27%238fb4d9%27/%3E%3Cstop%20offset%3D%27.72%27%20stop-color%3D%27%23f6c99a%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%271200%27%20height%3D%27700%27%20fill%3D%27url%28%23s%29%27/%3E%3Ccircle%20cx%3D%27850%27%20cy%3D%27330%27%20r%3D%2770%27%20fill%3D%27%23fff1d0%27/%3E%3Cpath%20d%3D%27M0%20430%20180%20300%20330%20400%20520%20240%20700%20410%20860%20330%201040%20430%201200%20350V700H0Z%27%20fill%3D%27%236f86b3%27/%3E%3Cpath%20d%3D%27M0%20520Q200%20400%20430%20490T860%20470T1200%20480V700H0Z%27%20fill%3D%27%233f6a7d%27/%3E%3Cpath%20d%3D%27M0%20600Q260%20480%20560%20580T1200%20560V700H0Z%27%20fill%3D%27%2323504f%27/%3E%3Cpath%20d%3D%27M0%20670Q340%20590%20700%20650T1200%20640V700H0Z%27%20fill%3D%27%23143433%27/%3E%3C/svg%3E") 50% 60%/cover}
+.scene.b{background-position:12% 88%;background-size:max(1500px,170%)}
+.scene.c{background-position:82% 62%;background-size:max(1600px,190%)}
+.glass{color:#fff;background:linear-gradient(rgba(255,255,255,.17),rgba(255,255,255,.04) 45%,rgba(255,255,255,.02)),rgba(24,32,62,.74);backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);box-shadow:0 12px 30px rgba(8,14,34,.36),inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.42)}
+.orb{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+.orb.good{color:#5ce68a;background:rgba(48,209,88,.2);box-shadow:inset 0 0 0 1px rgba(48,209,88,.5)}
+.orb.bad{color:#ffb340;background:rgba(255,179,64,.18);box-shadow:inset 0 0 0 1px rgba(255,179,64,.5)}
+.orb .ic{width:14px;height:14px}
+.pill{display:flex;align-items:center;gap:14px;width:100%;max-width:680px;height:60px;padding:0 18px 0 14px;border-radius:30px;font:400 20px/1.2 "Inter Display",Inter,sans-serif}
+.pill .orb{width:36px;height:36px}.pill .orb .ic{width:16px;height:16px}
+.pill>span:not(.orb,.shot){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill .x{width:24px;height:24px}.x .ic{width:11px;height:11px}
+.ph{color:#c2c8d6}
+.ph::before{content:"";display:inline-block;width:1px;height:22px;margin-right:3px;vertical-align:-4px;background:#fff}
+.shot{position:relative;flex:none;width:62px;height:38px;border-radius:7px;background:linear-gradient(#dfe6ec 0 9px,#f8fafb 9px);box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+.shot::after{content:"";position:absolute;inset:15px 22px 8px 7px;background:repeating-linear-gradient(#a9b5c1 0 2px,transparent 2px 6px)}
+.shot .orb{position:absolute;top:-6px;right:-6px;width:18px;height:18px;background:#2c303a}.shot .ic{width:9px;height:9px}
+.sheet{width:100%;max-width:680px;padding:10px;border-radius:22px}
+.sec{padding:3px 12px;font-size:11px;font-weight:600;color:#c2c8d6}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chip{display:flex;align-items:center;gap:7px;height:34px;padding:0 16px 0 12px;border-radius:17px;font-size:13px;background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.19)}
+.row{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 12px 0 10px;border-radius:21px;font-size:14px}
+.row+.row{margin-top:2px}
+.row.on{font-weight:600;background:rgba(255,255,255,.2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.row.two{min-height:54px;border-radius:15px}
+.row:has(.nick) em{margin-left:auto}
+.row:has(.nick) .t{flex:0 1 auto}
+.row:has(.nick) .ent{margin-left:auto}
+.row em+.ent{margin-left:0!important}
+.row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;font-size:12px;font-weight:400;line-height:1.4;color:#ccd1dd;overflow:hidden;text-overflow:ellipsis}
+.row em{font-style:normal;font-weight:400;font-size:12px;color:#ccd1dd}
+.nick{flex:none;padding:2px 7px;border-radius:9px;font-size:11px;font-weight:400;background:rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.24)}
+.ent{padding:0 7px;border-radius:6px;font-size:12px;line-height:20px;font-weight:400;background:rgba(255,255,255,.17);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.card{display:flex;gap:12px;width:max-content;min-width:min(280px,100%);max-width:min(410px,100%);padding:17px 20px 18px;border-radius:22px;font-size:14px;line-height:1.45}
+.card.wide{width:440px}
+.card>div{flex:1;min-width:0;padding-top:3px}
+.card b{display:block;font-size:15px;font-weight:600}
+.card p{color:#c2c8d6;overflow-wrap:anywhere}
+.card.bad b{color:#ffb340}
+.card p.say{color:#fff;white-space:pre-line}
+.card .head{display:flex;align-items:center;gap:10px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,.14)}
+.card .head.plain{border:0;padding:0;margin:0 0 4px}
+.card .head b{flex:1;font-size:16px}.card .head small{font-size:12px;color:#ccd1dd}
+.card .head .x{width:22px;height:22px}
+.card li{display:flex;gap:9px;padding:3px 0}
+.card li::before{content:"";flex:none;width:6px;height:6px;margin-top:7px;border-radius:50%;background:#e8ebf2}
+.card li span{flex:1}.card li i{font-style:normal;font-size:12px;font-weight:600;line-height:20px;color:#a4d2ff}
+ul{list-style:none;padding:0}
+.btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.btn{display:inline-block;padding:0 13px;border-radius:14px;font-size:12px;font-weight:600;line-height:28px;white-space:nowrap;color:#fff;background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.24)}
+.btn.main{background:#eceef3;color:#0e1018}
+.btn.fix{font-weight:400;line-height:22px;padding:0 10px}
+.tries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:36px 24px}
+.try{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;min-width:0}
+.tries.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.try .scene{justify-content:flex-start;min-height:220px;padding:28px 14px}
+.try .pill{height:46px;font-size:15.5px;gap:8px;padding:0 12px 0 8px}
+.try .pill .x{display:none}
+.try .pill .orb{width:30px;height:30px}
+.try .card{min-width:min(250px,100%)}
+.cap{margin-top:12px;color:var(--soft);font-size:16px}
+.cap .how{margin-right:6px}
+.learn{margin-top:96px;padding:84px 0 88px;background:var(--night);color:#fff}
+.learn header p,.learn .step p,.learn .lead{color:#c3cce0}
+.learn h2{font-size:clamp(32px,5vw,54px)}
+.flow{margin-top:60px}
+.flow>h3{font:400 clamp(22px,2.6vw,28px)/1.2 "Inter Display",Inter,sans-serif;letter-spacing:-.015em}
+.steps{display:grid;gap:32px 24px;margin-top:24px;padding:0;list-style:none}
+.steps.three{grid-template-columns:repeat(3,1fr)}.steps.two{grid-template-columns:1fr 1fr}
+.step{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0;min-width:0}
+.steps+.lead,.dl+.lead{margin-top:30px}
+.intro+section{padding-top:52px}
+.step .scene{min-height:220px;padding:26px 16px}
+.step h3{margin-top:14px}
+.step p{font-size:16px}
+.step .card p{font-size:14px;color:#c2c8d6}
+.step .pill{height:52px;font-size:18px}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:18px 26px;align-items:baseline;margin-top:26px}
+.dl dt{white-space:nowrap}.dl dd{margin:0;max-width:62ch}
+.learn .dl dd{color:#c3cce0}
+@media(min-width:861px){.three .row:has(.nick) em{display:none}.three .row:has(.nick){gap:6px;padding:0 8px;font-size:13px}.three .sheet{padding:10px 6px}}
+@media(max-width:860px){.steps.three,.steps.two{grid-template-columns:1fr}.step .scene{min-height:0}}
+@media(max-width:560px){.wrap{padding:0 16px}section{padding-top:72px}.scene{padding:32px 12px}.try .scene{min-height:0}.pill{font-size:18px}.keys{grid-template-columns:1fr;gap:4px}.keys dd{margin-bottom:12px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4.4 4.4"/></symbol>
+<symbol id="clear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 6.8l10.4 10.4M17.2 6.8 6.8 17.2" stroke-width="2.4"/></symbol>
+<symbol id="schedule" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.8" width="17.6" height="16" rx="3"/><path d="M8 2.8v3.8M16 2.8v3.8M3.6 9.6h16.8"/></symbol>
+<symbol id="list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.2"/><path d="m8.2 9.6 1.7 1.7L13.2 8M8.2 15.2h7.6"/></symbol>
+<symbol id="recent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6v4.6l3.4 1.8"/></symbol>
+<symbol id="app" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.2" width="17" height="15.6" rx="3"/><path d="M3.9 9h16.2M7 6.6h.01M9.6 6.6h.01"/></symbol>
+<symbol id="ask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m11.5 3 2 5.6 5.6 2-5.6 2-2 5.6-2-5.6-5.6-2 5.6-2zM18.5 15v5M16 17.5h5"/></symbol>
+<symbol id="file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 3.5h6.8l4.2 4.3v11l-1.6 1.6H7.4l-1.8-1.6V5.2zM14 3.8v4.4h4.2"/></symbol>
+<symbol id="web" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><ellipse cx="12" cy="12" rx="3.6" ry="8.4"/><path d="M4 9.6h16M4 14.4h16"/></symbol>
+<symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5.2 12.6 4.6 4.6 9-9.8" stroke-width="2.4"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.2v7.2M12 17.4h.01" stroke-width="2.6"/></symbol>
+</svg>
+<div class="wrap">
+<nav><a href="#learn">How it learns</a><a href="#ask">What you can say</a><a href="architecture.html">How it works inside</a></nav>
+<div class="top">
+<h1>Say it, then get back to&nbsp;work</h1>
+<p>Press Alt+Space in any window and say what you want. A card tells you what happened, and you’re back where you were.</p>
+</div>
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span class="ph">What do you need?</span></div><div class="glass sheet">
+<div class="chips"><span class="chip"><svg class="ic" aria-hidden="true"><use href="#schedule"/></svg>Today's schedule</span><span class="chip"><svg class="ic" aria-hidden="true"><use href="#list"/></svg>Buy list</span></div>
+<div class="sec">RECENT</div>
+<div class="row"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#recent"/></svg></span><span class="t">add toothpaste to Buy</span><span class="btn fix">Fix</span></div>
+<div class="row"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#recent"/></svg></span><span class="t">find my ECE345 midterm</span><span class="btn fix">Fix</span></div>
+</div>
+</div>
+
+<section>
+<header><h2>Speak or type</h2><p>Speaking uses Wispr Flow, which starts by itself when the bar opens.</p></header>
+<div class="tw"><table>
+<tr><th>Speak</th><td>Tap <kbd>Alt</kbd> <kbd>Space</kbd>, talk, then tap it again. The text sends itself.</td></tr>
+<tr><th>Type</th><td>Tap <kbd>Alt</kbd> <kbd>Space</kbd>, type, and press <kbd>Enter</kbd>. The highlighted row is what runs.</td></tr>
+</table></div>
+</section>
+</div>
+
+<div class="learn" id="learn">
+<div class="wrap">
+<header><h2>It learns how you talk</h2><p class="lead">You never set anything up. Use your own words, and correct it when it’s wrong.</p></header>
+<div class="flow">
+<h3>What you call your apps</h3>
+<ol class="steps three">
+<li class="step">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>vscode</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass sheet">
+<div class="sec">ACTIONS</div>
+<div class="row on"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#ask"/></svg></span><span class="t">vscode</span><em>Ask</em><span class="ent">↵</span></div>
+<div class="row"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#web"/></svg></span><span class="t">Search the web for “vscode”</span></div>
+</div>
+</div>
+<h3>1. The first time</h3>
+<p>No app is called “vscode”, so Haiku works out which one you mean. This takes a few seconds.</p>
+</li>
+<li class="step">
+<div class="scene b">
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Opened Visual Studio Code</b><p>“vscode” will open this from now on</p><div class="btns"><span class="btn">Wrong app</span><span class="btn">Wrong</span></div></div></div>
+</div>
+<h3>2. It opens, and it’s saved</h3>
+<p>Wrong guess? Press <b>Wrong app</b> and pick the right one.</p>
+</li>
+<li class="step">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>vscode</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass sheet">
+<div class="sec">APPS</div>
+<div class="row on"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#app"/></svg></span><span class="t">Visual Studio Code</span><span class="nick">“vscode”</span><em>App</em><span class="ent">↵</span></div>
+<div class="sec">ACTIONS</div>
+<div class="row"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#ask"/></svg></span><span class="t">vscode</span><em>Ask</em></div>
+</div>
+</div>
+<h3>3. Every time after</h3>
+<p>It’s the first row, and it opens right away. No Haiku.</p>
+</li>
+</ol>
+</div>
+<div class="flow">
+<h3>What you meant, when it gets one wrong</h3>
+<ol class="steps two">
+<li class="step">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>what’s cooking</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Searching the web</b><p>what's cooking</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<h3>1. It guesses wrong</h3>
+<p>You wanted your to-dos. Haiku searched the web.</p>
+</li>
+<li class="step">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>no, I meant my to-dos</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass sheet">
+<div class="row two"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#recent"/></svg></span><span class="t">You said “what’s cooking”<small>It did: Searching the web (search web: what's cooking)</small></span></div>
+<div class="row on"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#ask"/></svg></span><span class="t">no, I meant my to-dos</span><em>Correct</em><span class="ent">↵</span></div>
+</div>
+</div>
+<h3>2. You say what you meant</h3>
+<p>Press <b>Wrong</b> and say it again your way. Or just open the bar and start with “no, I meant”.</p>
+</li>
+<li class="step">
+<div class="scene ">
+<div class="glass card wide "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></span><div><div class="head"><b>Todo</b><small>2 items</small><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><ul><li><span>Finish lab report</span></li><li><span>Email Alex</span></li></ul><p>Saved what you meant by “what's cooking”</p><div class="btns"><span class="btn">Undo save</span><span class="btn">Wrong</span></div></div></div>
+</div>
+<h3>3. The right thing runs, and it’s saved</h3>
+<p>It’s saved only if the new action works.</p>
+</li>
+<li class="step">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>what’s cooking</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass card wide "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></span><div><div class="head"><b>Todo</b><small>2 items</small><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><ul><li><span>Finish lab report</span></li><li><span>Email Alex</span></li></ul></div></div>
+</div>
+<h3>4. Next time, it just knows</h3>
+<p>The same words skip Haiku. Similar words still go to Haiku, with yours as an example.</p>
+</li>
+</ol>
+<p class="lead">Requests with a date or your own text in them, like “dentist tomorrow”, are saved as examples but always go back to Haiku, so an old date never runs again.</p>
+</div>
+<div class="flow">
+<h3>When each button shows</h3>
+<dl class="dl">
+<dt><span class="btn">Wrong</span></dt><dd>On a card, when Haiku picked the action.</dd>
+<dt><span class="btn">Wrong app</span></dt><dd>On a card, when Haiku guessed which app a name means.</dd>
+<dt><span class="btn">Undo save</span></dt><dd>After a correction is saved. It forgets what was just saved.</dd>
+<dt><span class="btn fix">Fix</span></dt><dd>Beside your recent requests in the bar. It works even when Haiku wasn’t used or the card is gone.</dd>
+</dl>
+<p class="lead">Correcting doesn’t take back what the wrong action did. The card tells you what’s left to clean up.</p>
+</div>
+</div>
+</div>
+
+<div class="wrap" id="ask">
+<section class="intro">
+<header><h2>What you can say</h2><p>Each example is marked with how it’s handled. <span class="how now">Right away</span> means the app knows what to do by itself. <span class="how ai">Haiku</span> means Claude Haiku picks the action first, which takes a little longer.</p></header>
+</section>
+
+<section>
+<header><h2>Apps and websites</h2><p>If the app is already open, you go to its window instead of getting a second one.</p></header>
+<div class="tries">
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>notepad</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Switched to Notepad</b></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Opens it if it isn’t open yet.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>close notepad</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Closed Notepad</b><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Closes the window you used last. Notepad may ask to save.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>close all my notepad windows</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Closed 3 Notepad windows</b><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Closes every one.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>open github.com</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Opening website</b><p>https://github.com</p></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Any web address works.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>open YouTube</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Opening website</b><p>https://www.youtube.com</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Opens the app instead, if you have one.</p>
+</div>
+</div>
+</section>
+
+<section>
+<header><h2>Files and web</h2><p>Say what the file is. The bar stays open with up to five matches. It searches names, not what’s inside.</p></header>
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>find my ECE345 midterm</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass sheet">
+<div class="sec">FILES</div>
+<div class="row on two"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#file"/></svg></span><span class="t">ECE345 midterm.pdf<small>~ &nbsp;›&nbsp; Documents &nbsp;›&nbsp; Uni &nbsp;›&nbsp; ECE345</small></span><span class="ent">↵</span></div>
+<div class="row two"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#file"/></svg></span><span class="t">ECE345 midterm solutions.pdf<small>~ &nbsp;›&nbsp; Documents &nbsp;›&nbsp; Uni &nbsp;›&nbsp; ECE345</small></span></div>
+<div class="row two"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#file"/></svg></span><span class="t">ECE345 midterm notes.docx<small>~ &nbsp;›&nbsp; Documents &nbsp;›&nbsp; Uni &nbsp;›&nbsp; ECE345 &nbsp;›&nbsp; notes</small></span></div>
+</div>
+</div><p class="cap"><span class="how ai">Haiku</span> Arrows to choose, Enter to open.</p><div style="height:36px"></div><div class="tries">
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>google best ramen</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Searching the web</b><p>best ramen</p></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> “Search for ramen” works too.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>is it going to snow tomorrow</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Searching the web</b><p>snow forecast tomorrow</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Questions about the world become a search.</p>
+</div>
+</div>
+</section>
+
+<section>
+<header><h2>Your lists and your day</h2><p>These come from Dash.</p></header>
+<div class="tries">
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>add toothpaste to Buy</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Added to Buy</b><p>toothpaste</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> If something similar is there, it isn’t added, and you can press Add anyway.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>I bought the toothpaste</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Done</b><p>toothpaste</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Ticks it off. If several match, it asks which.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>what’s my schedule tomorrow</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card wide "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#schedule"/></svg></span><div><div class="head"><b>Wed 6 Jan 2027</b><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><ul><li><span>Study</span><i>9:00am–10:00am</i></li><li><span>Gym</span><i>11:00am–12:00pm</i></li><li><span>cut nails</span><i>Any time</i></li></ul><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Also “what’s on my to-do list”.</p>
+</div>
+</div>
+</section>
+
+<section>
+<header><h2>Calendar and reminders</h2><p>Events go to Google Calendar, with a reminder an hour before.</p></header>
+<div class="tries">
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>dentist Tuesday at 3</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><p>Added 1 event · 60 min reminder</p><b>Dentist</b><p>Tue Jan 5, 3:00 PM</p><div class="btns"><span class="btn">Undo</span><span class="btn main">Open</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Undo takes it off your calendar.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>add this to my calendar</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><p>Added 2 events · 60 min reminder</p><b>ECE345 Midterm</b><p>Tue Jan 12, 2:00 PM–4:00 PM · BA 1130</p><b>Due: Problem set 3</b><p>Fri Jan 15, 11:59 PM</p><div class="btns"><span class="btn">Undo</span><span class="btn main">Open</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Reads the dates on your screen. “Just the midterm” works too.</p>
+</div>
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>remind me in 20 minutes to stretch</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Reminder at 4:20 PM</b><p>stretch</p><div class="btns"><span class="btn">Undo</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div><div class="glass card  "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#schedule"/></svg></span><div><b>stretch</b><p>Reminder · 4:20 PM</p><div class="btns"><span class="btn">Snooze 10 min</span><span class="btn">Dismiss</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> The second card pops up when it’s time, and stays until you close it.</p>
+</div>
+</div>
+</section>
+<p class="cap">A reminder for another day, like “remind me Friday at 3 to pay rent”, becomes a calendar event, so your phone gets it. With no time, it’s added to Dash.</p>
+
+<section>
+<header><h2>What’s on your screen</h2><p>It sees the screen as it was when you opened the bar, so there’s nothing to select or paste.</p></header>
+<div class="tries four">
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>explain this</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><div class="head plain"><b>Answer</b><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><p class="say">The list is empty, so len(scores) is 0 and you’re dividing by zero. Return early when there are no scores.</p><div class="btns"><span class="btn main">Copy</span><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Also “summarize this” and “translate this”.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>draft a reply</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><div class="head plain"><b>Answer</b><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><p class="say">Hi Priya,
+
+Thursday doesn’t work for me, but Friday does. Would 2pm work?</p><div class="btns"><span class="btn main">Copy</span><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Copy it and paste it yourself. It never sends anything.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>copy text</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Copied text</b><p>The midterm covers chapters 1 through 6.</p></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Drag around the text. It’s read on this PC. Good on ordinary text, poor on code.</p>
+</div>
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>add the item on screen to Buy</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Added to Buy</b><p>Oat milk, unsweetened</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Good for something you’re looking at in a shop.</p>
+</div>
+</div>
+</section>
+
+<section>
+<header><h2>What you copied</h2><p>Copy something first, then say “this”.</p></header>
+<div class="tries">
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>google this</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Searching the web</b><p>ZeroDivisionError: division by zero</p></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> “Open this link” works the same way.</p>
+</div>
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>add this to Buy</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Added to Buy</b><p>USB-C cable, 2 m</p><div class="btns"><span class="btn">Wrong</span></div></div></div>
+</div>
+<p class="cap"><span class="how ai">Haiku</span> Haiku picks the list without seeing what you copied.</p>
+</div>
+</div>
+</section>
+<p class="cap">For calendar events and questions, a plain “this” means the screen. Say “what I copied” to use the clipboard.</p>
+
+<section>
+<header><h2>The PC itself</h2><p>These exact words run right away. Other wordings go to Haiku.</p></header>
+<div class="tries">
+<div class="try">
+<div class="scene c">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>mute</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Mute toggled</b></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Also “volume up” and “volume down”.</p>
+</div>
+<div class="try">
+<div class="scene ">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>pause</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Play / pause</b></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Also “next” and “previous”.</p>
+</div>
+<div class="try">
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>lock</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Locked</b></div></div>
+</div>
+<p class="cap"><span class="how now">Right away</span> Also “sleep”.</p>
+</div>
+</div>
+</section>
+
+<section>
+<header><h2>Ask Claude, Codex or Antigravity</h2><p>Your question goes into the agent’s box in VS Code, word for word, with a screenshot. It’s never sent: you read it and press Enter.</p></header>
+<div class="scene b">
+<div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>ask Claude why is this test failing</span><span class="shot"><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div><div class="glass sheet">
+<div class="sec">ACTIONS</div>
+<div class="row on"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#ask"/></svg></span><span class="t">why is this test failing</span><em>Ask Claude</em><span class="ent">↵</span></div>
+</div><div style="height:14px"></div><div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Claude is ready</b><p>In my-project. Press Enter there to send</p></div></div>
+</div><p class="cap"><span class="how now">Right away</span> Click the × on the small picture to leave the screenshot out.</p>
+</section>
+
+<section>
+<header><h2>Calendar snips from the tray</h2><p>Click the tray icon, without opening the bar. It reads the dates on your screen and adds them. Right-click it to snip just one area.</p></header>
+<div class="scene c">
+<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><p>Added 1 event · 60 min reminder</p><b>ECE345 Midterm</b><p>Tue Jan 12, 2:00 PM–4:00 PM · BA 1130</p><div class="btns"><span class="btn">Undo</span><span class="btn main">Open</span><span class="btn">Close</span></div></div></div>
+</div><p class="cap"><span class="how ai">Haiku</span> The screenshot goes to Haiku.</p>
+</section>
+
+<section>
+<header><h2>Keys</h2></header>
+<dl class="dl keys">
+<dt><kbd>Alt</kbd> <kbd>Space</kbd> or <kbd>F15</kbd></dt><dd>Open the bar. Again: stop or restart Wispr Flow, or close the bar if Wispr Flow isn’t running.</dd>
+<dt><kbd>Enter</kbd></dt><dd>Run the highlighted row</dd>
+<dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the highlight</dd>
+<dt><kbd>Esc</kbd></dt><dd>Close the bar</dd>
+<dt><kbd>Ctrl</kbd> <kbd>Backspace</kbd></dt><dd>Delete a word</dd>
+</dl>
+</section>
+
+<section>
+<header><h2>Not possible yet</h2><p>Sending or searching email, controlling things inside apps, moving or deleting calendar events, shutting down, and setting an exact volume or brightness. It says so and logs the request, so the log shows what to build next.</p></header>
+
+</section>
+
+<footer>
+<p><b>Not confirmed by hand yet:</b> a full spoken request through Wispr Flow, adding or ticking off notes in the real Dash, and adding events to the real Google Calendar from the bar. These were tested with stand-ins.</p>
+<p style="margin-top:14px">Next: <a href="architecture.html">how it works inside</a>. Every setting is in <a href="bar.md">bar.md</a>. The examples here are made up.</p>
+</footer>
+</div>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Architecture
 
-What this app is becoming, and the choices behind it. Decided December 22, 2026. Only the calendar snip exists today; everything marked *planned* is not built.
+What this app is for, and the choices behind it. Decided and mostly built on December 22, 2026. For how it works inside, with diagrams, open [docs/architecture.html](docs/architecture.html). For every feature and setting, see [docs/bar.md](docs/bar.md).
 
 ## Goal
 
@@ -8,43 +8,41 @@ Say what you want from any window and go back to work. A hotkey opens a small fl
 
 Keep it minimal and judge it by results: a simple version that gets used beats better technology.
 
-## How a request flows (planned)
+## How a request flows
 
 ```text
-hotkey → bar → router ─┬─ "ask Claude…", "ask Muse…"  → that app, word for word, no Haiku
-                       ├─ exact app name              → open it, no Haiku
-                       └─ Haiku picks a tool ─┬─ Dash
-                                              ├─ open an app
-                                              ├─ find a file or folder
-                                              └─ Muse (email, web tasks, anything else)
+hotkey → bar → router ─┬─ "ask Claude…"                       → that agent's box, word for word, no Haiku
+                       ├─ saved corrections, app names,
+                       │  exact phrases, addresses, searches  → run it, no Haiku
+                       └─ anything else: Haiku picks a tool   → apps, files, web, PC, screen,
+                                                                calendar, reminders or Dash
 result → card + short tone
 ```
 
 - One request goes to one place, so two services never add the same thing twice.
-- Muse is the default for anything without its own tool. For those requests this app is a thin layer that saves opening the Muse window. Calendar events have their own tool.
-- Dash is called directly because that is faster than going through Muse.
-- When Haiku picks wrong, add the request as an example in its prompt.
-- Log which requests have no direct tool. The ones that keep coming up are the next tools to build.
+- Haiku only picks a tool and fills in its details. A function does the work.
+- Dash is called directly because that is faster than going through Muse. Calendar events have their own tool.
+- When Haiku picks wrong, you say what you meant. The pair is saved, and shown to Haiku as an example.
+- Requests nothing can handle are logged. The ones that keep coming up are the next tools to build.
 
 ## Tech
 
 | Part | Choice | Why |
 | --- | --- | --- |
-| App | Python, in this repo | Screen capture, the result card and the tray icon already exist |
+| App | Python, in this repo | Screen capture, the result card and the tray icon already existed |
 | Process | One always-running tray app | It has to listen for the hotkey, and it avoids startup time on each request |
 | Voice | Wispr Flow typing into the bar | Accurate, already in use, nothing to build |
-| Router | Claude Haiku with tools | Already used here; a new action is one more tool. Cost is negligible at personal use |
+| Router | Claude Haiku with tools | A new action is one more tool. Cost is negligible at personal use |
 | Notes and to-dos | Dash REST API | Already live; it catches duplicates and knows what each category allows |
 | File search | Everything | Keeps an index of all file names, so it is nearly instant. Tools like ripgrep scan files as they go, which suits one project and is slow across a whole PC. Haiku supplies the keywords |
-| Email, web tasks | Muse | Already has those integrations |
-| Muse connection | Browser extension on a background tab | No known way to send to Muse from Windows. Unproven, so test it first |
+| Copying text from the screen | Windows' own text recognition | The picture never leaves the PC |
+| Agents in VS Code | Windows UI Automation | Finds boxes by name, so layout and screen size don't matter. See [ask-agents.md](docs/ask-agents.md) |
 
-## What exists today
+Tray snips (`snip_to_cal.py`) still work on their own, separate from the bar. Each one runs as its own process.
 
-- `tray.py`: tray icon. Starts a new process for each snip.
-- `snip_to_cal.py`: takes a screenshot, has Haiku extract events, adds them to Google Calendar, and shows a card with Undo.
+## Not built yet
 
-This stays working on its own, separate from the bar.
+**Muse**, for email, web tasks and anything without its own tool. It already has those integrations, so this app would only save opening its window. The planned connection is a browser extension on a background tab, because there is no known way to send to Muse from Windows. It is unproven, so test it first.
 
 ## Later
 

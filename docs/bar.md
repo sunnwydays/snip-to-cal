@@ -1,6 +1,6 @@
 # The bar
 
-Press **Alt+Space** (or F15) in any window and say what you want, or type it and press Enter. For a visual tour, open [demo.html](demo.html).
+Press **Alt+Space** (or F15) in any window and say what you want, or type it and press Enter. For a visual tour, open [demo.html](demo.html). For how it works inside, open [architecture.html](architecture.html).
 
 Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
