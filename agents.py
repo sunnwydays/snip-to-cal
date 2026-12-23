@@ -197,6 +197,8 @@ def _text_of(box):
     import uiautomation as auto
     if box.ControlType == COMBO:  # Antigravity: its value can stay empty long after text arrives
         text = box.GetPattern(auto.PatternId.TextPattern).DocumentRange.GetText(-1)
+        if " ".join(text.split()) == box.Name:  # an empty box reports its placeholder
+            return ""
     else:
         text = box.GetPattern(auto.PatternId.ValuePattern).Value
     return " ".join((text or "").split())
