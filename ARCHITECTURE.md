@@ -16,12 +16,12 @@ hotkey → bar → router ─┬─ "ask Claude…", "ask Muse…"  → that app
                        └─ Haiku picks a tool ─┬─ Dash
                                               ├─ open an app
                                               ├─ find a file or folder
-                                              └─ Muse (calendar, email, web, anything else)
+                                              └─ Muse (email, web tasks, anything else)
 result → card + short tone
 ```
 
 - One request goes to one place, so two services never add the same thing twice.
-- Muse is the default for anything without its own tool. For those requests this app is a thin layer that saves opening the Muse window.
+- Muse is the default for anything without its own tool. Calendar events get their own tool ([plan 4](plans/4-more-actions.md)). For those requests this app is a thin layer that saves opening the Muse window.
 - Dash is called directly because that is faster than going through Muse.
 - When Haiku picks wrong, add the request as an example in its prompt.
 - Log which requests have no direct tool. The ones that keep coming up are the next tools to build.
@@ -36,7 +36,7 @@ result → card + short tone
 | Router | Claude Haiku with tools | Already used here; a new action is one more tool. Cost is negligible at personal use |
 | Notes and to-dos | Dash REST API | Already live; it catches duplicates and knows what each category allows |
 | File search | Everything | Keeps an index of all file names, so it is nearly instant. Tools like ripgrep scan files as they go, which suits one project and is slow across a whole PC. Haiku supplies the keywords |
-| Calendar, email, web | Muse | Already has those integrations |
+| Email, web tasks | Muse | Already has those integrations |
 | Muse connection | Browser extension on a background tab | No known way to send to Muse from Windows. Unproven, so test it first |
 
 ## What exists today
