@@ -7,3 +7,5 @@ tzdata
 python-dotenv
 pystray
 requests
+uiautomation
+pyvda

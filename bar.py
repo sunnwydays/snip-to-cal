@@ -18,13 +18,15 @@ from ctypes import wintypes
 import win32api
 import win32con
 import win32gui
+import win32ui
 from PIL import Image, ImageDraw
 
 import actions
+import agents
 import router
 import suggest
-from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, draw_glass_pill, draw_icon,
-                   draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
+from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, capture_monitor,
+                   draw_glass_pill, draw_icon, draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
@@ -95,6 +97,11 @@ class Bar:
         self._clear_hit = None
         self._clear_hover = False
         self._text_box = (0, 0, 0, 0)
+        self.asked = None       # {agent, question, project} while the text is a question for an agent
+        self.shot = None        # the screen from before the bar opened, for those questions
+        self._thumb = None
+        self._shot_hit = None   # the thumbnail's x
+        self._shot_hover = False
 
         make_dpi_aware()
         load_fonts()
@@ -169,7 +176,10 @@ class Bar:
     def _close_if_left(self):
         """Clicking or switching anywhere outside the bar hides it."""
         if self.pill_lw.shown and win32gui.GetForegroundWindow() not in (self.pill_lw.hwnd, self.sheet_lw.hwnd):
+            filling_in = self.waiting and self.asked
             self.close(give_back=False)
+            if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
+                self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
 
     def _cursor_moved(self):
         self._reset_caret()
@@ -233,7 +243,7 @@ class Bar:
         text_ops = []
         text = self.text.get()
         right_reserve = 0
-        self._clear_hit = None
+        self._clear_hit = self._shot_hit = None
         if self.waiting:
             lbl = "Thinking…"
             lw = self.f_badge.measure(lbl) + self.px(22)
@@ -257,6 +267,8 @@ class Bar:
                       color=(255, 255, 255, 245))
             self._clear_hit = (cx, cy, cx + csz, cy + csz)
             right_reserve = csz + self.px(14)
+            if self.asked and self.shot:
+                right_reserve += self._draw_thumb(canvas, cx - self.px(16), pad + h // 2)
 
         # Clipped input text area (drawn with smooth 2x-supersampled Inter)
         tx0 = orb_x + orb_sz + self.px(14)
@@ -310,6 +322,20 @@ class Bar:
                     caret_d.rectangle((cx, cy0, cx + cw - 1, cy1), fill=(255, 255, 255, 232))
 
         return render_gdi_texts(canvas, text_ops)
+
+    def _draw_thumb(self, canvas, right, cy):
+        """The screenshot that goes with the question, with an x to leave it out. Returns the room it takes."""
+        px, tw, th = self.px, *self._thumb.size
+        x, y = right - tw, cy - th // 2
+        canvas.paste(self._thumb, (x, y), self._thumb)
+        draw_glass_pill(canvas, x, y, tw, th, px(7), fill=(255, 255, 255, 0), border=(255, 255, 255, 110))
+        sz = px(18)
+        bx, by = right - sz + px(6), y - px(6)
+        draw_glass_pill(canvas, bx, by, sz, sz, sz // 2, border=(255, 255, 255, 130),
+                        fill=(200, 60, 60, 255) if self._shot_hover else (44, 48, 58, 245))
+        draw_icon(canvas, "clear", bx + sz // 2, by + sz // 2, px(9), color=(255, 255, 255, 250))
+        self._shot_hit = (bx - px(3), by - px(3), bx + sz + px(3), by + sz + px(3))
+        return tw + px(22)
 
     def render_sheet_image(self, backdrop=None, bg_offset=(0, 0)):
         """Render the detached 22px-rounded Liquid Glass results sheet RGBA image and update hitboxes."""
@@ -501,33 +527,37 @@ class Bar:
 
     # ---- mouse events on pill
 
+    @staticmethod
+    def _over(box, event):
+        return bool(box) and box[0] <= event.x <= box[2] and box[1] <= event.y <= box[3]
+
     def _pill_motion(self, event):
-        hov = False
-        if self._clear_hit:
-            x0, y0, x1, y1 = self._clear_hit
-            hov = x0 <= event.x <= x1 and y0 <= event.y <= y1
-        if hov:
+        hov, shot_hov = self._over(self._clear_hit, event), self._over(self._shot_hit, event)
+        if hov or shot_hov:
             self.win.configure(cursor="hand2")
         else:
             tx0, ty0, tx1, ty1 = self._text_box
             self.win.configure(cursor="xterm" if (tx0 <= event.x <= tx1 and ty0 <= event.y <= ty1) else "")
-        if hov != self._clear_hover:
-            self._clear_hover = hov
+        if (hov, shot_hov) != (self._clear_hover, self._shot_hover):
+            self._clear_hover, self._shot_hover = hov, shot_hov
             if self.pill_lw.shown:
                 self.render_pill(show=False)
 
     def _pill_leave(self, _event):
-        if self._clear_hover:
-            self._clear_hover = False
+        if self._clear_hover or self._shot_hover:
+            self._clear_hover = self._shot_hover = False
             if self.pill_lw.shown:
                 self.render_pill(show=False)
 
     def _pill_click(self, event):
-        if self._clear_hit:
-            x0, y0, x1, y1 = self._clear_hit
-            if x0 <= event.x <= x1 and y0 <= event.y <= y1:
-                self.clear_input()
-                return
+        if self._over(self._clear_hit, event):
+            self.clear_input()
+            return
+        if self._over(self._shot_hit, event):
+            self.shot, self._shot_hover = None, False
+            self.entry.focus_force()
+            self._reset_caret()
+            return
         self.entry.focus_force()
         text = self.text.get()
         if text:
@@ -558,6 +588,8 @@ class Bar:
         self.prev = front
         if not self.pill_lw.shown or fixing:
             self.reset(fixing)
+        if not self.pill_lw.shown:
+            self.take_shot(front)
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
@@ -574,6 +606,21 @@ class Bar:
         self.entry.focus_force()
         self._reset_caret()
         self._set_busy_timer()
+
+    def take_shot(self, hwnd):
+        """Keep the window's whole monitor in memory. It is saved only if a request uses it."""
+        try:
+            self.shot = capture_monitor(hwnd)
+        except (win32gui.error, win32ui.error):  # e.g. an admin prompt is up
+            self.shot = None
+            return
+        th = self.px(38)
+        tw = min(self.px(110), th * self.shot.width // self.shot.height)
+        thumb = self.shot.resize((tw, th), Image.BILINEAR, reducing_gap=2).convert("RGBA")
+        mask = Image.new("L", (tw * 4, th * 4), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, tw * 4 - 1, th * 4 - 1), self.px(7) * 4, fill=255)
+        thumb.putalpha(mask.resize((tw, th), Image.LANCZOS))
+        self._thumb = thumb
 
     def fit(self, show=False):
         if self.pill_lw.shown or show:
@@ -597,6 +644,7 @@ class Bar:
             set_focus(self.prev)
         self.sheet_lw.hide()
         self.pill_lw.hide()
+        self.shot = None
 
     def reset(self, fixing=None):
         self.waiting, self.fixing = False, fixing
@@ -627,11 +675,12 @@ class Bar:
             return
         self.stale = False
         text = self.request_text()
+        self.asked = None if self.fixing else agents.parse(text)
         if self.fixing:
             self.show_rows(suggest.app_rows(text, limit=6), 0)
         elif text:
             self.show_rows(suggest.typed_rows(text), 0)
-            if self.quick.words(text) and not actions.web_query(text):
+            if self.quick.words(text) and not self.asked and not actions.web_query(text):
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
             self.show_rows(suggest.start_rows(), -1)
@@ -740,7 +789,10 @@ class Bar:
         self.send(row.ask or row.title, row.call)
 
     def send(self, text, call=None):
-        stay = call[0] in ("open_app", "search_web") if call else bool(MAY_LIST_FILES.search(text))
+        self.asked = None if call else agents.parse(text)
+        shot = self.shot if self.asked else None
+        # An agent takes focus straight from the bar, so the bar has to keep it until then
+        stay = call[0] in ("open_app", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         if stay:
             self.request += 1
             self.typed += 1
@@ -756,7 +808,7 @@ class Bar:
         request, start = self.request, time.time()
 
         def work():
-            result = self.handle(text, call)
+            result = self.handle(text, call, shot)
             self.root.after(0, lambda: self.done(result, request, stay, time.time() - start))
         threading.Thread(target=work, daemon=True).start()
 

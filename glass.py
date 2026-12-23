@@ -354,27 +354,45 @@ def _fallback_backdrop(w, h):
     return grid.resize((max(1, w), max(1, h)), Image.BICUBIC)
 
 
+def capture_screen(x, y, w, h):
+    """Fast desktop capture via Win32 BitBlt, on any monitor."""
+    import win32con
+    import win32gui
+    import win32ui
+
+    hdc_src = win32gui.GetDC(0)
+    src_dc = win32ui.CreateDCFromHandle(hdc_src)
+    mem_dc = src_dc.CreateCompatibleDC()
+    bmp = win32ui.CreateBitmap()
+    bmp.CreateCompatibleBitmap(src_dc, w, h)
+    mem_dc.SelectObject(bmp)
+    mem_dc.BitBlt((0, 0), (w, h), src_dc, (int(x), int(y)), win32con.SRCCOPY)
+    bits = bmp.GetBitmapBits(True)
+    img = Image.frombuffer("RGB", (w, h), bits, "raw", "BGRX", 0, 1).copy()
+    mem_dc.DeleteDC()
+    src_dc.DeleteDC()
+    win32gui.ReleaseDC(0, hdc_src)
+    win32gui.DeleteObject(bmp.GetHandle())
+    return img
+
+
+def capture_monitor(hwnd):
+    """The whole monitor a window is on. Uses real pixels: with a differently scaled second monitor, this
+    process's own coordinates are scaled and would cover only part of it."""
+    import win32api
+    before = u32.SetThreadDpiAwarenessContext(-4)  # per monitor, v2
+    try:
+        x0, y0, x1, y1 = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 1))["Monitor"]
+        return capture_screen(x0, y0, x1 - x0, y1 - y0)
+    finally:
+        u32.SetThreadDpiAwarenessContext(before)
+
+
 def capture_blur(x, y, w, h, blur_r=9, sat=1.85):
-    """Fast desktop capture via Win32 BitBlt + crisp frosted Gaussian blur + saturation boost."""
+    """Desktop capture + crisp frosted Gaussian blur + saturation boost."""
     w, h = max(1, int(w)), max(1, int(h))
     try:
-        import win32con
-        import win32gui
-        import win32ui
-
-        hdc_src = win32gui.GetDC(0)
-        src_dc = win32ui.CreateDCFromHandle(hdc_src)
-        mem_dc = src_dc.CreateCompatibleDC()
-        bmp = win32ui.CreateBitmap()
-        bmp.CreateCompatibleBitmap(src_dc, w, h)
-        mem_dc.SelectObject(bmp)
-        mem_dc.BitBlt((0, 0), (w, h), src_dc, (int(x), int(y)), win32con.SRCCOPY)
-        bits = bmp.GetBitmapBits(True)
-        img = Image.frombuffer("RGB", (w, h), bits, "raw", "BGRX", 0, 1).copy()
-        mem_dc.DeleteDC()
-        src_dc.DeleteDC()
-        win32gui.ReleaseDC(0, hdc_src)
-        win32gui.DeleteObject(bmp.GetHandle())
+        img = capture_screen(x, y, w, h)
     except Exception:
         return _fallback_backdrop(w, h)
 
@@ -696,11 +714,29 @@ class _BLENDFUNCTION(ctypes.Structure):
     ]
 
 
+def _typed(dll, name, result, *args):
+    fn = getattr(dll, name)
+    fn.restype, fn.argtypes = result, args
+
+
+# Our own copies: ctypes.windll is shared, and uiautomation changes the types on it, which broke drawing.
+u32, g32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+_P = ctypes.c_void_p
+_typed(u32, "GetDC", _P, _P)
+_typed(u32, "ReleaseDC", ctypes.c_int, _P, _P)
+_typed(u32, "UpdateLayeredWindow", ctypes.c_int, _P, _P, _P, _P, _P, _P, ctypes.c_uint32, _P, ctypes.c_uint32)
+_typed(u32, "SetThreadDpiAwarenessContext", _P, _P)
+_typed(g32, "CreateCompatibleDC", _P, _P)
+_typed(g32, "CreateDIBSection", _P, _P, _P, ctypes.c_uint, _P, _P, ctypes.c_uint32)
+_typed(g32, "SelectObject", _P, _P, _P)
+_typed(g32, "DeleteObject", ctypes.c_int, _P)
+_typed(g32, "DeleteDC", ctypes.c_int, _P)
+
+
 def _update_layered(hwnd, img_rgba, x, y):
     """Push a premultiplied-alpha RGBA PIL image directly to a WS_EX_LAYERED Win32 window."""
     w, h = img_rgba.size
     raw = img_rgba.convert("RGBa").tobytes("raw", "BGRa")
-    u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
     hdc_s = u32.GetDC(0)
     hdc_m = g32.CreateCompatibleDC(hdc_s)
     bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)

@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 import actions
+import agents
 import router
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
@@ -72,6 +73,10 @@ def app_rows(text, limit=MAX_APPS):
 
 def typed_rows(text):
     """What to show for the text so far. The first row is what Enter does."""
+    asked = agents.parse(text)
+    if asked:
+        where = f" in {asked['project']}" if asked["project"] else ""
+        return [Row(ASK, asked["question"] or "…", f"Ask {asked['agent']}{where}", ask=text)]
     query = actions.web_query(text)
     web = Row(WEB, f"Search the web for “{query or text}”", call=("search_web", {"query": query or text}))
     if query:

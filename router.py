@@ -1,4 +1,5 @@
-"""Decides what a request means: app names, nicknames and web searches directly, everything else through Haiku."""
+"""Decides what a request means. Questions for agents, app names, nicknames and web searches go directly,
+everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -7,8 +8,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import actions
+import agents
 from actions import Result
-from snip_to_cal import MODEL, TZ
+from snip_to_cal import CAPTURES, MODEL, TZ
 
 ROOT = Path(__file__).resolve().parent
 LOG = ROOT / "bar.jsonl"    # every request and where it went
@@ -116,6 +118,8 @@ def ask_haiku(text):
 def run_tool(name, args):
     if name == "cant_do":
         return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
+    if name == "ask_agent":
+        return agents.ask_agent(**args)
     return getattr(actions, name)(**args)
 
 
@@ -150,6 +154,9 @@ def _safely(row, fn):
 
 def _direct(text):
     """(calls, guessed phrase) when Haiku isn't needed, else (None, None)."""
+    asked = agents.parse(text)
+    if asked:
+        return [("ask_agent", asked)], None
     phrase = actions.app_phrase(text)
     learned = actions.nickname(phrase)
     if learned:
@@ -163,8 +170,16 @@ def _direct(text):
     return None, None
 
 
-def handle(text, call=None):
-    """Do the request and return a Result. Never raises. With call, run that tool instead of working it out."""
+def _save_shot(shot, ts):
+    CAPTURES.mkdir(exist_ok=True)
+    path = CAPTURES / f"ask_{ts}.png"
+    shot.save(path, compress_level=1)  # about 0.1 s, half the default's time
+    return str(path)
+
+
+def handle(text, call=None, shot=None):
+    """Do the request and return a Result. Never raises. With call, run that tool instead of working it out.
+    shot is the screen as an image; it is saved only if the request uses it."""
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
 
     def go():
@@ -173,6 +188,8 @@ def handle(text, call=None):
         if by_haiku:
             calls = ask_haiku(text)
             row["haiku_s"] = round(time.time() - t0, 1)
+        if shot and calls[0][0] == "ask_agent":
+            calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
         # one failing part must not hide what the others already did
         result = merge([_safely(row, lambda: run_tool(n, a)) for n, a in calls])
