@@ -1018,7 +1018,7 @@ class Bar:
                 fold_to = self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot(),
                                          from_bar=True)
                 waiting = self.card
-                self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
+                self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and waiting.shown and self.show_card(
                     actions.Result(text, seconds=30), pending=True))
             self.close(fade=not snipping, fold_to=fold_to)
         request, start = self.request, time.time()
