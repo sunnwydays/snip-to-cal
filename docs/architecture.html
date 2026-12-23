@@ -34,11 +34,59 @@ th{text-align:left;font-weight:600}
 th,td{padding:12px 18px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
 kbd{display:inline-block;padding:1px 9px;border-radius:6px;background:#fff;color:var(--ink);box-shadow:0 1px 0 1px #c4ced7;font:600 14px/1.6 Inter,sans-serif}
 .ic{flex:none;width:16px;height:16px}
+.trip .dot{position:absolute;top:0;left:0;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff}
+.trip .dot.ai{background:var(--ai-bg);color:var(--ai)}.trip .dot.now{background:var(--now)}
+.trip .dot .ic{width:20px;height:20px}
+.chain{display:flex;align-items:stretch;margin:14px 0 0;padding:0;list-style:none}
+.chain li{position:relative;flex:1 1 0;min-width:0;padding:11px 13px;border-radius:10px;background:var(--page);font-size:15px;line-height:1.4}
+.chain li+li{margin-left:30px}
+.chain li+li::before{content:"";position:absolute;left:-26px;top:50%;width:21px;height:2px;background:var(--ink)}
+.chain li+li::after{content:"";position:absolute;left:-13px;top:calc(50% - 3px);width:7px;height:7px;border:solid var(--ink);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.chain b{display:block}.chain span{display:block;color:var(--soft)}
+.chain .you{background:var(--night);color:#fff}.chain .you span{color:#c3cce0}
+.chain .now{background:var(--now-bg)}.chain .now span{color:#164e42}
+.chain .ai{background:var(--ai-bg)}.chain .ai span{color:#5c3a0d}
+.chain .run{display:block;margin:0 0 0 30px;background:var(--now);color:#fff}.chain .run span{font-size:15px;color:#d3eee5}
+.chain .save{background:none;box-shadow:inset 0 0 0 2px #9fb0bd}
+.trace .tag{margin-left:10px;color:var(--soft);font-size:15px;font-weight:400}
+.dec{display:grid;grid-template-columns:minmax(0,1fr) 96px minmax(0,1.25fr);align-items:center;margin-top:26px}
+.dec .q{align-self:stretch;display:flex;align-items:center;padding:18px 20px;border-radius:12px;background:var(--paper);box-shadow:0 0 0 2px var(--ink);font-weight:600}
+.dec .side,.leave .via{position:relative;text-align:center;font-size:14px;font-weight:600}
+.dec .side::before{content:"";position:absolute;left:0;right:3px;top:50%;height:2px;background:var(--ink)}
+.dec .side::after{content:"";position:absolute;right:3px;top:calc(50% - 3px);width:8px;height:8px;border:solid var(--ink);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.dec .side span{position:relative;padding:0 7px;background:var(--page)}
+.dec .down{grid-column:1/-1;font-weight:600;color:var(--ink)}
+.dec .end{grid-column:1}
+.fork{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px}
+.fork .from{grid-column:1/-1}
+.fork>div:not(.from){margin-top:46px;position:relative}
+.fork>div:not(.from)::before{content:"";position:absolute;left:34px;top:-46px;height:43px;width:2px;background:var(--ink)}
+.fork>div:not(.from)::after{content:"";position:absolute;left:30px;top:-14px;width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.leave{position:relative;display:grid;gap:12px}
+.leave .names,.leave .hop{display:grid;grid-template-columns:230px minmax(0,1fr) 210px;align-items:center}
+.leave .names{font-weight:600}
+.leave .hop>*{position:relative}
+.leave .via{padding:4px 26px;font-weight:400;font-size:15px;line-height:1.4;color:var(--soft);border-bottom:2px solid var(--ink);margin:0 8px 0 0;text-align:left}
+.leave .via::after{content:"";position:absolute;right:0;bottom:-5px;width:8px;height:8px;border:solid var(--ink);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.leave .stay .via{border-bottom-style:dashed;border-color:#9fb0bd}.leave .stay .via::after{display:none}
+.leave .box{padding:12px 16px}
+.layers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:0 46px}
+.layers .main{display:flex;flex-direction:column;justify-content:center;position:relative}
+.layers .main::after{content:"";position:absolute;left:100%;top:50%;width:46px;height:2px;background:#9fb0bd}
+.layers .main.alone::after{display:none}
+.layers .help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;border-radius:14px;box-shadow:inset 0 0 0 2px #9fb0bd}
+.layers .help>:last-child:nth-child(odd){grid-column:1/-1}
+.add-chain .chain li:last-child{background:var(--paper)}
+.layers .help .box{padding:10px 14px}.layers .help p,.layers .main p{font-size:15px;line-height:1.4}
+.layers code{font-size:15px;font-weight:600}
+.layers .down{grid-column:1/-1}
+.disk{display:block;margin-top:8px;padding-top:7px;border-top:2px dashed #9fb0bd;font-size:14px;line-height:1.4;color:var(--soft)}
+.disk code{font-size:13px;font-weight:400;color:var(--ink)}
+.dark .disk{color:#c3cce0}.dark .disk code{color:#fff}
 .trip{display:grid;grid-template-columns:repeat(7,1fr);gap:0;padding:0;list-style:none}
 .trip li{position:relative;padding:0 14px 0 0}
-.trip li::before{content:"";display:block;height:2px;margin:8px -14px 18px 0;background:var(--line)}
+.trip li::before{content:"";display:block;height:2px;margin:19px -14px 32px 0;background:var(--line)}
 .trip li:last-child::before{background:none}
-.trip li::after{content:"";position:absolute;top:0;left:0;width:18px;height:18px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px var(--page)}
 .trip b{display:block}.trip span{display:block;font-size:15px;line-height:1.45;color:var(--soft)}
 .box{padding:14px 18px;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
 .box p{color:var(--soft);font-size:16px}
@@ -61,30 +109,42 @@ kbd{display:inline-block;padding:1px 9px;border-radius:6px;background:#fff;color
 .haiku{position:relative}
 .haiku::after{content:"";position:absolute;left:100%;top:50%;width:34px;height:2px;background:var(--ai)}
 .traces{display:grid;gap:14px}
-.trace{display:grid;grid-template-columns:230px minmax(0,1fr);gap:8px 28px;padding:20px 22px;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
-.trace h3{overflow-wrap:anywhere}.trace h3 .how{display:table;margin-top:8px}
-.trace ol{margin:0;padding-left:20px;color:var(--soft)}.trace li+li{margin-top:4px}
-.trace li b{color:var(--ink);font-weight:600}
+.trace{padding:18px 22px 22px;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
 .fixflow{display:grid;grid-template-columns:1fr 56px 200px 56px 1.2fr;align-items:center}
 .fixflow .col{display:grid;gap:12px}
 .arrow{height:2px;margin:0 10px;background:var(--ink);position:relative}
 .arrow::after{content:"";position:absolute;right:0;top:-4px;width:8px;height:8px;border:solid var(--ink);border-width:2px 2px 0 0;transform:rotate(45deg)}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:28px}
-.cols .box p{margin-top:4px}
 pre{margin:8px 0 22px;padding:14px 18px;border-radius:10px;background:var(--night);color:#e4e9f5;font:400 14.5px/1.55 Consolas,monospace;overflow-x:auto}
 .add{padding-left:22px}.add li{margin-bottom:4px}
 td:first-child{white-space:nowrap}
 .lead+.lead{margin-top:8px}
-@media(max-width:860px){.trip{grid-template-columns:1fr}.trip li{padding:0 0 18px 34px}.trip li::before{position:absolute;left:8px;top:8px;bottom:-8px;width:2px;height:auto;margin:0}
+@media(max-width:860px){.trip{grid-template-columns:1fr}.trip li{min-height:66px;padding:0 0 18px 54px}.trip li::before{position:absolute;left:19px;top:8px;bottom:-8px;width:2px;height:auto;margin:0}
 .fixflow{grid-template-columns:1fr}.arrow{width:2px;height:26px;margin:6px auto}.arrow::after{right:-3px;top:auto;bottom:0;transform:rotate(135deg)}
-.trace{grid-template-columns:1fr}.cols{grid-template-columns:1fr}}
-@media(max-width:620px){.wrap{padding:0 16px}section{padding-top:72px}.route{grid-template-columns:minmax(0,1fr) 84px}.run{margin-left:20px;padding:10px;font-size:15px}.run span{display:none}
+.chain{flex-direction:column}.chain li+li,.chain .run{margin:28px 0 0}
+.chain li+li::before{left:24px;top:-24px;width:2px;height:20px}.chain li+li::after{left:21px;top:-13px;transform:rotate(135deg)}
+.layers{grid-template-columns:1fr}.layers .main::after{left:34px;top:100%;width:2px;height:22px}.layers .help{margin-top:22px}
+.leave .names{display:none}.leave .hop{grid-template-columns:1fr}.leave .via{margin:0 0 0 34px;padding:10px 14px;border:0;border-left:2px solid var(--ink)}.leave .via::after{left:-5px;right:auto;bottom:2px;transform:rotate(135deg)}.leave .stay .via{border-left-style:dashed}
+.leave{gap:26px}}
+@media(max-width:620px){.dec{grid-template-columns:88px minmax(0,1fr)}.dec .q,.dec .end{grid-column:1/-1}
+.dec .side{align-self:stretch}.dec .side+.box{margin:16px 0 4px}
+.dec .side::before{left:34px;right:3px;top:calc(50% + 5px)}.dec .side::after{top:calc(50% + 2px)}
+.dec .side span{position:absolute;left:34px;top:0;bottom:0;padding:0 0 0 12px;display:flex;align-items:center;transform:none;background:none;border-left:2px solid var(--ink)}
+.dec .side span{padding-bottom:18px}
+.fork{grid-template-columns:1fr}.fork>div:not(.from){margin:14px 0 0 64px}
+.fork>div:not(.from)::before{left:-30px;top:-14px;height:auto;bottom:0}.fork>div:last-child::before{bottom:50%}
+.fork>div:not(.from)::after{left:-30px;top:50%;width:27px;height:2px;border:0;background:var(--ink);transform:none}
+.layers .help{grid-template-columns:1fr}
+.wrap{padding:0 16px}section{padding-top:72px}.route{grid-template-columns:minmax(0,1fr) 84px}.run{margin-left:20px;padding:10px;font-size:15px}.route .run span{display:none}
 .checks li{grid-template-columns:18px minmax(0,1fr) 14px;gap:0 10px;padding-left:12px}.checks li>*{grid-column:2}.checks li i{grid-column:1;grid-row:1}.checks li::after{grid-column:3;grid-row:1/3;margin-right:-20px}.haiku::after{width:20px}
 td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{padding-right:12px;font-size:15px}}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="6" width="18.4" height="12" rx="2.6"/><path d="M6.4 10h.01M10 10h.01M14 10h.01M17.6 10h.01M8 14h8"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.4"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+<symbol id="fork" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h5M9 12c4 0 3-6 7-6h4M9 12c4 0 3 6 7 6h4M17.6 3.6 20 6l-2.4 2.4M17.6 15.6 20 18l-2.4 2.4"/></symbol>
+<symbol id="play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 5v14l11-7z"/></symbol>
 <symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4.4 4.4"/></symbol>
 <symbol id="clear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 6.8l10.4 10.4M17.2 6.8 6.8 17.2" stroke-width="2.4"/></symbol>
 <symbol id="schedule" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.8" width="17.6" height="16" rx="3"/><path d="M8 2.8v3.8M16 2.8v3.8M3.6 9.6h16.8"/></symbol>
@@ -105,20 +165,27 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 </div>
 
 <section>
-<header><h2>The whole trip</h2><p>Every request goes through the same seven steps.</p></header>
+<header><h2>The whole trip</h2><p>Most requests go through the same seven steps. Only the router and the action ever need Haiku.</p></header>
 <ol class="trip">
-<li><b>Hotkey</b><span>Alt+Space, in any window.</span></li>
-<li><b>Screenshot</b><span>Your screen as it was, kept in memory.</span></li>
-<li><b>Bar</b><span>You speak or type. Wispr Flow turns speech into text.</span></li>
-<li><b>Router</b><span>Decides what you meant.</span></li>
-<li><b>Action</b><span>A Python function does it.</span></li>
-<li><b>Card</b><span>Says what happened. You keep your keyboard.</span></li>
-<li><b>Log</b><span>Your words, the action and the time it took.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#key"/></svg></i><b>Hotkey</b><span>Alt+Space, in any window.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#camera"/></svg></i><b>Screenshot</b><span>Your screen as it was, kept in memory.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#search"/></svg></i><b>Bar</b><span>You speak or type. Wispr Flow turns speech into text.</span></li>
+<li><i class="dot ai"><svg class="ic" aria-hidden="true"><use href="#fork"/></svg></i><b>Router</b><span>Decides what you meant.</span></li>
+<li><i class="dot now"><svg class="ic" aria-hidden="true"><use href="#play"/></svg></i><b>Action</b><span>A Python function does it.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#check"/></svg></i><b>Card</b><span>Says what happened. You keep your keyboard.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></i><b>Log</b><span>Your words, the action and the time it took.</span></li>
 </ol>
 </section>
 
 <section id="routing">
 <header><h2>Routing: how it decides</h2><p>The router tries nine simple checks in order, and the first match wins. None of them use Haiku to pick, so they’re fast and always do the same thing. Only what’s left goes to Haiku.</p></header>
+<h3 style="margin-bottom:16px">First, which row did you press Enter on?</h3>
+<div class="fork"><div class="box dark from"><b>Enter runs the highlighted row</b><p>Spoken text is sent the same way.</p></div>
+<div class="box "><b>A file</b><p>Opens it straight away.</p></div>
+<div class="box "><b>An app or web search</b><p>Already knows what to do, so it skips the checks.</p></div>
+<div class="box dark"><b>A row marked “Ask”</b><p>Your words go through the checks below.</p></div>
+</div>
+<h3 style="margin:56px 0 16px">Then your words go through the checks</h3>
 <div class="box dark"><b>Your words</b><p>If they start with “no, I meant”, or you pressed Wrong or Fix, they go to <a href="#fix" style="color:#a4d2ff">corrections</a> first.</p></div>
 <div class="down"></div>
 <div class="route">
@@ -137,82 +204,120 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="box ai haiku"><b>Haiku picks a tool and fills in its details</b><p>It gets your words, the list of tools, your app names, your Dash categories, the date, your word list and your last 30 corrections. It has to pick a tool; it can’t reply in text. If nothing fits, it picks “can’t do”.</p></div>
 <div class="run"><b>The action runs</b><span>A function in <code>actions.py</code> does the work. For agents, it’s in <code>agents.py</code>.</span></div>
 </div>
-<p class="lead" style="margin-top:22px"><b>Some rows skip all of this.</b> Enter runs the highlighted row. An app, file or web search row already knows what to do, so it runs directly. A row marked “Ask” sends your words through the flow above.</p>
-<p class="lead"><b>Why the order matters:</b> your corrections come before everything except agents, so what you taught it beats what it would have done.</p>
+<p class="lead" style="margin-top:22px"><b>Why the order matters:</b> your corrections come before everything except agents, so what you taught it beats what it would have done.</p>
 </section>
 
 <section>
-<header><h2>Follow a few requests</h2></header>
-<div class="traces"><div class="trace"><h3>“mute”<span class="how now">Right away</span></h3><ol><li>Checks 1 to 6 don’t match.</li><li><b>Check 7</b> knows the phrase “mute”.</li><li>The app presses the mute key. Nothing goes to Haiku.</li></ol></div>
-<div class="trace"><h3>“vscode”<span class="how ai">Haiku</span><span class="how ai" style="background:none;padding-left:0">First time</span></h3><ol><li>None of the nine checks match: no app has that exact name.</li><li><b>Haiku</b> sees your app list and picks <code>open_app</code> with “Visual Studio Code”.</li><li>It opens, and <code>vscode → Visual Studio Code</code> is saved in <code>nicknames.json</code>.</li></ol></div>
-<div class="trace"><h3>“vscode”<span class="how now">Right away</span><span class="how now" style="background:none;padding-left:0">Second time</span></h3><ol><li>The bar finds the nickname as you type and puts the app in the first row, so Enter opens it.</li><li>If the words reach the router instead, <b>check 4</b> does the same.</li></ol></div>
-<div class="trace"><h3>“dentist Tuesday at 3”<span class="how ai">Haiku</span></h3><ol><li>Nothing matches, so <b>Haiku</b> picks <code>add_event</code> and fills in the title, date and time.</li><li>The code checks the date. If it’s Tuesday evening and Haiku picked today, it moves to next week.</li><li>The event goes to Google Calendar, and the card gets an Undo button.</li></ol></div>
-<div class="trace"><h3>“explain this”<span class="how ai">Haiku</span></h3><ol><li><b>Haiku</b> picks <code>ask_screen</code> from your words alone. It hasn’t seen the screen yet.</li><li>A <b>second Haiku call</b> gets the screenshot and your words, and writes the answer.</li><li>The answer card stays until you close it.</li></ol></div>
-<div class="trace"><h3>“no, I meant my to-dos”<span class="how ai">Haiku</span></h3><ol><li>“No, I meant” marks it as a correction of your last request, “what’s cooking”.</li><li><b>Haiku</b> sees both, plus what was done, and picks <code>read_notes</code> for Todo.</li><li>It works, so the pair is saved. Next time, “what’s cooking” stops at <b>check 2</b>.</li></ol></div></div>
+<header><h2>Follow a few requests</h2><p>Green means it ran without Haiku picking. Amber is a call to Haiku.</p></header>
+<div class="traces"><div class="trace"><h3>“mute” <span class="how now">Right away</span><span class="tag"></span></h3>
+<ol class="chain">
+<li class="you"><b>“mute”</b><span>Your words</span></li>
+<li class="now"><b>Check 7</b><span>A PC control</span></li>
+<li class="run"><b>Presses the mute key</b><span>Nothing goes to Haiku</span></li>
+</ol>
+</div>
+<div class="trace"><h3>“vscode” <span class="how ai">Haiku</span><span class="tag">the first time</span></h3>
+<ol class="chain">
+<li class="you"><b>“vscode”</b><span>Your words</span></li>
+<li class=""><b>No check matches</b><span>No app has that exact name</span></li>
+<li class="ai"><b>Haiku</b><span>Picks open_app, Visual Studio Code</span></li>
+<li class="run"><b>Opens it</b><span>The card offers Wrong app</span></li>
+<li class="save"><b>Saved</b><span>In nicknames.json</span></li>
+</ol>
+</div>
+<div class="trace"><h3>“vscode” <span class="how now">Right away</span><span class="tag">every time after</span></h3>
+<ol class="chain">
+<li class="you"><b>“vscode”</b><span>Your words</span></li>
+<li class="now"><b>Nickname found</b><span>First row in the bar, or check 4</span></li>
+<li class="run"><b>Opens it</b><span>No waiting</span></li>
+</ol>
+</div>
+<div class="trace"><h3>“dentist Tuesday at 3” <span class="how ai">Haiku</span><span class="tag"></span></h3>
+<ol class="chain">
+<li class="you"><b>“dentist Tuesday at 3”</b><span>Your words</span></li>
+<li class="ai"><b>Haiku</b><span>Picks add_event: title, date and time</span></li>
+<li class=""><b>The code checks the date</b><span>A Tuesday already past moves to next week</span></li>
+<li class="run"><b>Adds it to Google Calendar</b><span>The card offers Undo</span></li>
+</ol>
+</div>
+<div class="trace"><h3>“explain this” <span class="how ai">Haiku</span><span class="tag">two calls</span></h3>
+<ol class="chain">
+<li class="you"><b>“explain this”</b><span>Your words</span></li>
+<li class="ai"><b>Haiku picks</b><span>ask_screen, from your words alone</span></li>
+<li class="ai"><b>Haiku answers</b><span>Now it gets the screenshot too</span></li>
+<li class="run"><b>Shows the answer</b><span>The card stays until you close it</span></li>
+</ol>
+</div>
+<div class="trace"><h3>“no, I meant my to-dos” <span class="how ai">Haiku</span><span class="tag">after “what’s cooking” searched the web</span></h3>
+<ol class="chain">
+<li class="you"><b>“no, I meant…”</b><span>Corrects your last request</span></li>
+<li class="ai"><b>Haiku</b><span>Sees both, and picks read_notes for Todo</span></li>
+<li class="run"><b>Shows your to-dos</b><span>The card offers Undo save</span></li>
+<li class="save"><b>Saved</b><span>In corrections.json</span></li>
+</ol>
+</div></div>
 </section>
 
 <section id="fix">
 <header><h2>Corrections</h2><p>No model is retrained. The app keeps a list of what you meant, which you can open and edit from the tray icon.</p></header>
 <div class="fixflow">
-<div class="col"><div class="box"><b>What you said first</b><p>“what’s cooking”</p></div><div class="box"><b>What it did</b><p>Searched the web</p></div><div class="box"><b>What you say now</b><p>“no, I meant my to-dos”</p></div></div>
+<div class="col"><div class="box"><b>What you said first</b><p>“what’s cooking”</p></div><div class="box"><b>What it did</b><p>Searched the web</p></div><div class="box dark"><b>What you say now</b><p>“no, I meant my to-dos”</p></div></div>
 <div class="arrow"></div>
 <div class="box ai"><b>Haiku</b><p>Is this a fix, or something new?</p></div>
 <div class="arrow"></div>
 <div class="col"><div class="box now"><b>A fix</b><p>The right action runs. If it works, the pair is saved.</p></div><div class="box"><b>A new request</b><p>It runs as usual. Nothing is saved.</p></div></div>
 </div>
-<h3 style="margin-top:52px">Why some saved corrections still go to Haiku</h3>
-<p class="lead">A saved action runs again only if it would mean the same thing on any day.</p>
-<div class="cols">
-<div class="box now"><b>Runs again without Haiku</b><p>Opening or closing an app, showing a Dash list, a PC control, “today” or “tomorrow” on your schedule. Nothing in them goes out of date.</p></div>
-<div class="box ai"><b>Goes to Haiku, as an example</b><p>Anything with a set date or free text, like “dentist tomorrow”, a search or a new note. Replaying one would add last week’s dentist again.</p></div>
+<h3 style="margin-top:56px">When you say the same words again</h3>
+<div class="dec">
+<div class="q">Is there a saved correction for these words?</div><div class="side"><span>No</span></div><div class="box "><b>Routes as usual</b><p>The other checks, then Haiku. It sees your latest corrections, which helps with similar words.</p></div><div class="down">Yes</div>
+<div class="q">Would it mean the same thing on any day?</div><div class="side"><span>No</span></div><div class="box ai"><b>Goes to Haiku, as an example</b><p>It has a set date or free text: “dentist tomorrow”, a search, a new note. Replaying it would add last week’s dentist again.</p></div><div class="down">Yes</div>
+<div class="end"><div class="box now"><b>Runs again without Haiku</b><p>Opening or closing an app, showing a Dash list, a PC control, or “today” and “tomorrow” on your schedule.</p></div></div>
 </div>
 </section>
 
 <section id="leaves">
-<header><h2>What leaves the PC, and when</h2></header>
-<div class="tw"><table>
-<tr><th>What</th><th>When it’s sent</th></tr>
-<tr><td>Your words</td><td>To Haiku, when none of the nine checks match or you’re correcting something. App names, Dash categories, your word list and saved corrections go with them.</td></tr>
-<tr><td>The screenshot</td><td>To Haiku, only for a question about the screen, a calendar event from the screen, or an item “on screen”. A tray snip sends one too.</td></tr>
-<tr><td>Copied text</td><td>To Haiku, only for calendar events from the clipboard. Otherwise it goes just where you asked: a search, a link or Dash.</td></tr>
-<tr><td>“Copy text”</td><td>Nothing. Windows reads the text on this PC.</td></tr>
-<tr><td>A question for an agent</td><td>Nothing until you press Enter in the agent’s box. The screenshot is saved in <code>captures/</code>, and its file path goes in the question.</td></tr>
-<tr><td>Events and notes</td><td>To Google Calendar and Dash, when you add, show or tick off something.</td></tr>
-</table></div>
-<p class="lead">Your voice is handled by Wispr Flow, which is a separate app.</p>
+<header><h2>What leaves the PC, and when</h2><p>Each line is something that can leave, and what has to happen first. Dashed lines stay here.</p></header>
+<div class="leave">
+<div class="names"><span>On your PC</span><span></span><span>Where it goes</span></div>
+<div class="hop"><div class="box "><b>Your words</b><p>With your app names, Dash categories, word list and corrections</p></div><div class="via">When no check matches, or you’re correcting something</div><div class="box ai"><b>Claude Haiku</b></div></div>
+<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it. Tray snips send one too</div><div class="box ai"><b>Claude Haiku</b></div></div>
+<div class="hop"><div class="box "><b>Copied text</b><p>Read only when you point at it</p></div><div class="via">Only for calendar events from what you copied</div><div class="box ai"><b>Claude Haiku</b></div></div>
+<div class="hop"><div class="box "><b>Copied text</b><p>For a search, a link or a note</p></div><div class="via">Goes just where you asked, and Haiku never sees it</div><div class="box "><b>The browser or Dash</b></div></div>
+<div class="hop"><div class="box "><b>Events and notes</b><p></p></div><div class="via">When you add, show, tick off or undo something</div><div class="box "><b>Google Calendar or Dash</b></div></div>
+<div class="hop"><div class="box "><b>A question for an agent</b><p>With the screenshot’s file path</p></div><div class="via">Only once you press Enter in the agent’s box</div><div class="box "><b>Claude, Codex or Antigravity</b></div></div>
+<div class="hop stay"><div class="box "><b>“Copy text”</b><p></p></div><div class="via">Windows reads the text itself</div><div class="box now"><b>Stays on this PC</b></div></div>
+<div class="hop stay"><div class="box "><b>Saved files and the log</b><p></p></div><div class="via">Out of git too. Your words and corrections still go to Haiku as above</div><div class="box now"><b>Stay on this PC</b></div></div>
+</div>
+<p class="lead" style="margin-top:22px">Your voice is handled by Wispr Flow, which is a separate app. Screenshots for agents and tray snips are saved in <code>captures/</code>.</p>
 </section>
 
 <section>
-<header><h2>Which file does what</h2></header>
-<div class="tw"><table>
-<tr><th>Code</th><th></th></tr>
-<tr><td><code>tray.py</code></td><td>The app that’s always running, and its tray menu</td></tr>
-<tr><td><code>bar.py</code></td><td>The hotkey, the bar, keyboard focus and where cards go</td></tr>
-<tr><td><code>suggest.py</code></td><td>The rows under the bar</td></tr>
-<tr><td><code>router.py</code></td><td>Everything in the routing diagram, and the log</td></tr>
-<tr><td><code>actions.py</code></td><td>What it can do: apps, files, web, PC, clipboard, calendar, Dash</td></tr>
-<tr><td><code>agents.py</code></td><td>Fills in questions for Claude, Codex and Antigravity</td></tr>
-<tr><td><code>screen.py</code></td><td>Reads text from the screen and answers questions about it</td></tr>
-<tr><td><code>corrections.py</code></td><td>Saves and replays corrections</td></tr>
-<tr><td><code>reminders.py</code></td><td>Popup reminders</td></tr>
-<tr><td><code>windows.py</code></td><td>Finds, switches to and closes an app’s windows</td></tr>
-<tr><td><code>glass.py</code></td><td>The glass look and the cards</td></tr>
-<tr><td><code>snip_to_cal.py</code></td><td>Tray snips, and the Google Calendar connection</td></tr>
-</table></div>
-<div class="tw" style="margin-top:40px"><table>
-<tr><th>Saved file</th><th></th></tr>
-<tr><td><code>nicknames.json</code></td><td>What you call your apps</td></tr>
-<tr><td><code>corrections.json</code></td><td>What you said, what it did and what you meant</td></tr>
-<tr><td><code>words.txt</code></td><td>Names and course codes that dictation gets wrong. You write this one</td></tr>
-<tr><td><code>reminders.json</code></td><td>Popups still to come, so they survive a restart</td></tr>
-<tr><td><code>bar.jsonl</code></td><td>Every request, including the ones it couldn’t do</td></tr>
-</table></div>
-<p class="lead">The saved files stay on this PC and out of git.</p>
+<header><h2>Which file does what</h2><p>A request goes down the left side. Each file on the right helps the one beside it. Under a dashed line is what a file saves.</p></header>
+<div class="layers">
+<div class="box main"><code>tray.py</code><p>Always running. Starts the bar and has the tray menu.</p></div>
+<div class="help"><div class="box "><code>snip_to_cal.py</code><p>Tray snips, each in its own process. Also connects to Google Calendar for the bar.</p><span class="disk"><code>log.jsonl</code> every snip</span></div></div>
+<div class="down">You press Alt+Space</div>
+<div class="box main"><code>bar.py</code><p>The hotkey, the bar, keyboard focus and where cards go.</p></div>
+<div class="help"><div class="box "><code>suggest.py</code><p>The rows under the bar.</p></div><div class="box "><code>glass.py</code><p>Draws the glass and the cards.</p></div></div>
+<div class="down">Your words</div>
+<div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> every request, even ones it couldn’t do</span></div>
+<div class="help"><div class="box "><code>corrections.py</code><p>Saves and replays what you meant.</p><span class="disk"><code>corrections.json</code> what you said, what it did, what you meant<br><code>words.txt</code> names dictation gets wrong. You write this one</span></div><div class="box "><code>agents.py</code><p>Fills in questions for Claude, Codex and Antigravity.</p></div></div>
+<div class="down">A tool and its details</div>
+<div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps</span></div>
+<div class="help"><div class="box "><code>screen.py</code><p>Reads the screen and answers questions about it.</p></div><div class="box "><code>windows.py</code><p>Finds, switches to and closes windows.</p></div><div class="box "><code>reminders.py</code><p>Keeps the popup reminders.</p><span class="disk"><code>reminders.json</code> popups still to come</span></div></div>
+<div class="down">A result</div>
+<div class="box now main alone"><b>Back to <code>bar.py</code></b><p>Shows the card.</p></div>
+</div>
 </section>
 
 <section id="add">
 <header><h2>Adding a tool</h2><p>Three small pieces. Say you want “heads or tails” to flip a coin:</p></header>
-<ol class="add">
+<div class="add-chain"><ol class="chain">
+<li class="you"><b>“heads or tails”</b><span>Your words</span></li>
+<li class="ai"><b>Haiku</b><span>Knows the tool from pieces 1 and 3</span></li>
+<li class="run"><b>flip_coin()</b><span>Piece 2</span></li>
+<li class=""><b>Card</b><span>“Heads”</span></li>
+</ol></div><ol class="add" style="margin-top:30px">
 <li><b>Describe it for Haiku</b>, in <code>TOOLS</code> in <code>router.py</code>.
 <pre>_tool("flip_coin", "Flip a coin to decide something."),</pre></li>
 <li><b>Write the function</b>, with the same name, in <code>actions.py</code>. What it returns becomes the card.
