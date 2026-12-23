@@ -25,9 +25,9 @@ Haiku only picks. It doesn't chat, and a tool does the work.
 
 No model is retrained. The app keeps a list of what you meant, which you can open and edit.
 
-**Today** it does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`, and Haiku's examples are edited by hand in `router.py`.
+It does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`.
 
-**Planned:** the same for any request. If it gets one wrong, you say it again your way.
+It does the same for any request. If it gets one wrong, you say it again your way.
 
 1. You say "what's on my plate" and it searches the web.
 2. You say "no, I meant my to-dos", or press **Wrong** and reword it.
@@ -41,7 +41,7 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 - Only an explicit correction changes behaviour. Closing a card or rephrasing without flagging it is only logged.
 - A correction is saved only after the corrected action works.
 - If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
-- Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples.
+- Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
 - **Wrong** and **Fix** (beside recent requests in the bar) stay available after a card disappears.
 
@@ -49,4 +49,4 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 
 - **Word list:** course codes and names in `words.txt`, so dictation mistakes like "ece3rm" get fixed.
 - **Replay check:** a script runs the saved phrases through Haiku, without doing anything, and lists the ones that now come out differently.
-- **Missing tools:** requests nothing can handle are logged, and the frequent ones are built next.
+- **Missing tools (by hand for now):** requests nothing can handle are logged, and the frequent ones are built next.

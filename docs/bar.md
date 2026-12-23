@@ -49,6 +49,17 @@ If the guess is wrong, click **Wrong app** on the card and choose the right one.
 
 To see or change everything it learned, right-click the tray icon and choose **Edit app nicknames**.
 
+## When it gets one wrong
+
+Say "no, I meant my to-dos", press **Wrong** on the card, or click **Fix** beside a recent request and say what you meant. Haiku picks again. Something unrelated just runs, and Esc drops it.
+
+- When the new action works, the card says it saved what you meant, with **Undo save**.
+- The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.
+- The wrong action isn't reversed. The card says what was left in Dash or an agent's box.
+- To see or change what's saved, right-click the tray icon and choose **Edit corrections** (`corrections.json`).
+- Put course codes and names that dictation mishears in `words.txt`, one per line.
+- `.venv\Scripts\python scripts\replay_corrections.py` asks Haiku for each saved phrase again, runs nothing, and lists what now comes out differently.
+
 ## Setup
 
 1. Install the packages: `.venv\Scripts\pip install -r requirements.txt`
@@ -79,11 +90,12 @@ For the first minute or so after starting, requests can be slow while the app li
 | `suggest.py` | The rows under the bar |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | Apps, nicknames, files, web and Dash |
+| `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds and switches to an app's open window |
 | `glass.py` | The frosted glass look and the result card |
 | `snip_to_cal.py` | Calendar snips |
 
-`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It and `nicknames.json` stay on this PC.
+`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 
