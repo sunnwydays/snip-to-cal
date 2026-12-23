@@ -44,7 +44,6 @@ START = [
 
 def start_rows():
     rows, seen = list(START), {r.title.lower() for r in START}
-    rows += [Row(s.icon, s.name, shortcut=s) for s in shortcuts.load()]
     full = len(rows) + MAX_RECENT
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")
@@ -53,7 +52,7 @@ def start_rows():
             rows.append(Row(RECENT, text, ask=text, past=past))
         if len(rows) >= full:
             break
-    return rows
+    return rows + [Row(s.icon, s.name, shortcut=s) for s in shortcuts.load()]
 
 
 def app_row(name, detail=""):

@@ -43,6 +43,7 @@ PILL_H = 60                 # true semicircular pill (radius = 30)
 GAP = 10                    # gap between the pill and detached results sheet
 ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
+KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
 QUICK_CARD_S = 0.5          # time on screen, starting with the first result frame
@@ -409,24 +410,20 @@ class Bar:
         y = pad_y
         if idle:
             rest = [(i, r) for i, r in enumerate(self.rows) if r.icon == suggest.RECENT]
-            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon != suggest.RECENT]
-            groups = [[c for c in chips if not c[1].shortcut], [c for c in chips if c[1].shortcut]]
-            for chips in filter(None, groups):
-                if chips[0][1].shortcut:
-                    ops.append(("section", "SHORTCUTS  ·  TYPE THE LETTERS, THEN SPACE", y))
-                    y += px(SECTION_H)
+            keys = [(i, r) for i, r in enumerate(self.rows) if r.shortcut]
+            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon != suggest.RECENT and not r.shortcut]
+            if chips:
                 chip_h = px(CHIP_H)
                 cx = 0
                 gap_x, gap_y = px(CONTROL_GAP), px(6)
                 for i, row in chips:
-                    cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16)
-                             + (self._key_width(row) + px(4) if row.shortcut else 0))
+                    cw = min(inner_w, px(14) + px(20) + self.f_chip.measure(row.title) + px(16))
                     if cx > 0 and cx + cw > inner_w:
                         cx = 0
                         y += chip_h + gap_y
                     ops.append(("chip", i, row, cx, y, cw, chip_h))
                     cx += cw + gap_x
-                y += chip_h + (px(10) if rest or chips is not groups[1] and groups[1] else 0)
+                y += chip_h + (px(10) if rest else 0)
             if rest:
                 ops.append(("section", "RECENT", y))
                 y += px(SECTION_H)
@@ -434,6 +431,16 @@ class Bar:
                     rh = px(TALL_ROW if row.path else ROW)
                     ops.append(("row", i, row, y, rh))
                     y += rh + px(2)
+            if keys:    # a quiet line at the bottom
+                y += px(6)
+                kx = 0
+                for i, row in keys:
+                    kw = px(8) + self._key_width(row) + px(6) + self.f_path.measure(row.title) + px(10)
+                    if kx and kx + kw > inner_w:
+                        kx, y = 0, y + px(KEY_H)
+                    ops.append(("key", i, row, kx, y, kw))
+                    kx += kw + px(4)
+                y += px(KEY_H)
         else:
             show_sections = bool(self.request_text()) and not (self.fixing or self.correcting or self.shortcut)
             last_sec = None
@@ -480,18 +487,27 @@ class Bar:
                 draw_glass_pill(canvas, cx0, cy0, cw, ch, ch // 2, fill=fill, border=bdr, top_sheen=ts)
                 draw_icon(canvas, row.icon, cx0 + px(19), cy0 + ch // 2, px(14),
                           color=(255, 255, 255, 245 if is_sel else 218))
-                key_w = self._key_width(row) if row.shortcut else 0
-                lbl = fit_text_gdi(row.title, self.f_chip, cw - px(46) - key_w)
-                if key_w:
-                    kh = px(18)
-                    kx, ky = cx0 + cw - px(10) - key_w, cy0 + (ch - kh) // 2
-                    draw_glass_pill(canvas, kx, ky, key_w, kh, px(5), fill=(255, 255, 255, 26),
-                                    border=(255, 255, 255, 46))
-                    text_ops.append((kx + (key_w - self.f_nick.measure(row.shortcut.key)) // 2,
-                                     ky + (kh - self.f_nick.height) // 2, row.shortcut.key, self.f_nick, SECONDARY))
+                lbl = fit_text_gdi(row.title, self.f_chip, cw - px(46))
                 text_ops.append((cx0 + px(33), cy0 + (ch - self.f_chip.height) // 2,
                                  lbl, self.f_chip, (255, 255, 255, 248)))
                 self.hits.append((cx0, cy0, cx0 + cw, cy0 + ch, i))
+            elif kind == "key":
+                _, i, row, x_rel, oy, kw = op
+                x0, y0, kh, cap_h = pad + pad_x + x_rel, pad + oy, px(KEY_H), px(18)
+                lit = i in (self.pick, self.hover_idx)
+                if lit:
+                    down = self._sheet_pressed == ("row", i)
+                    draw_glass_pill(canvas, x0, y0, kw, kh, kh // 2, fill=(255, 255, 255, 60 if down else 34),
+                                    border=(255, 255, 255, 60))
+                cap_w, cap_y = self._key_width(row), y0 + (kh - cap_h) // 2
+                draw_glass_pill(canvas, x0 + px(8), cap_y, cap_w, cap_h, px(5), fill=(255, 255, 255, 18),
+                                border=(255, 255, 255, 40))
+                color = PRIMARY if lit else (255, 255, 255, 165)
+                text_ops.append((x0 + px(8) + (cap_w - self.f_nick.measure(row.shortcut.key)) // 2,
+                                 cap_y + (cap_h - self.f_nick.height) // 2, row.shortcut.key, self.f_nick, color))
+                text_ops.append((x0 + px(8) + cap_w + px(6), y0 + (kh - self.f_path.height) // 2,
+                                 row.title, self.f_path, color))
+                self.hits.append((x0, y0, x0 + kw, y0 + kh, i))
             elif kind == "row":
                 _, i, row, oy, rh = op
                 rx0 = pad + pad_x
@@ -591,7 +607,7 @@ class Bar:
         return render_gdi_texts(canvas, text_ops)
 
     def _key_width(self, row):
-        """Room for the letters on a shortcut's chip."""
+        """Width of the keycap with a shortcut's letters."""
         return max(self.px(18), self.f_nick.measure(row.shortcut.key) + self.px(12))
 
     def _area(self):
