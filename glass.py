@@ -1,4 +1,4 @@
-"""The look: frosted glass windows, rounded shapes, and the result card used by the bar and the calendar snip.
+"""The look: frosted Liquid Glass windows, rounded shapes, and the result card used by the bar and the calendar snip.
 
 Windows blurs what's behind the window. Pixels painted pure black show the glass, anything lighter is added on top,
 so GLASS is the background color everywhere.
@@ -9,13 +9,16 @@ import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageTk
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
-FG, DIM, WARN, ACC, GOOD = "#ffffff", "#98989f", "#ffb340", "#0a84ff", "#30d158"
-FILL, FILL_HOVER = "#2c2c30", "#404046"     # buttons and the selected row
-TINT = 0xA02A2424                           # opacity, blue, green, red: how dark the glass is
+FG, DIM, WARN, ACC, GOOD = "#ffffff", "#9c9ea8", "#ffb340", "#0a84ff", "#30d158"
+FILL, FILL_HOVER = "#2c2f3c", "#414558"     # buttons and selected items
+CHIP, CHIP_EDGE = "#222531", "#464b5e"      # idle quick-action pills
+SEL_FILL, SEL_EDGE = "#34394c", "#6a7290"   # active row/pill highlight
+HOVER_FILL = "#20232e"                      # subtle hover wash
+TINT = 0x9C241A18                           # AABBGGRR: ~61% opacity cool midnight glass (#181a24)
 TEXT, DISPLAY, BOLD = "Inter", "Inter Display", "Inter SemiBold"
 ICONS = "Segoe Fluent Icons"
 SEARCH, CHECK, ALERT = "\ue721", "\ue73e", "\ue783"
@@ -42,6 +45,17 @@ def hwnd_of(win):
 
 def scale_of(win):
     return win.winfo_fpixels("1i") / 96
+
+
+def no_focus(win):
+    """Prevent a popup window from ever activating or stealing keyboard focus."""
+    import win32con
+    import win32gui
+
+    hwnd = hwnd_of(win)
+    style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+    win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE,
+                           style | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW)
 
 
 def make_glass(win):
@@ -75,8 +89,28 @@ def fit_text(text, font, width):
     return text[:keep // 3] + "…" + text[-(keep - keep // 3):]
 
 
+def _cap_gradient(w, h, top):
+    """Subtle prismatic Liquid Glass gradient: cool cyan left, crisp neutral top/bottom, soft rose right."""
+    grid = Image.new("RGB", (3, 2))
+    if top:
+        grid.putpixel((0, 0), (0xB8, 0xD2, 0xEC))
+        grid.putpixel((1, 0), (0xCC, 0xCC, 0xD4))
+        grid.putpixel((2, 0), (0xE2, 0xB8, 0xDA))
+        grid.putpixel((0, 1), (0x4B, 0x5F, 0x72))
+        grid.putpixel((1, 1), (0x50, 0x50, 0x56))
+        grid.putpixel((2, 1), (0x63, 0x4C, 0x61))
+    else:
+        grid.putpixel((0, 0), (0x4B, 0x5F, 0x72))
+        grid.putpixel((1, 0), (0x50, 0x50, 0x56))
+        grid.putpixel((2, 0), (0x63, 0x4C, 0x61))
+        grid.putpixel((0, 1), (0x64, 0x72, 0x82))
+        grid.putpixel((1, 1), (0x6A, 0x6A, 0x72))
+        grid.putpixel((2, 1), (0x7C, 0x62, 0x7A))
+    return grid.resize((w, h), Image.BILINEAR)
+
+
 def draw_edge(win, w, h):
-    """Draw the frosted edge, brightest along the top. Call when the size changes."""
+    """Draw the Liquid Glass specular rim, brightest along the top with subtle prismatic side tints."""
     if getattr(win, "shaped", None) == (w, h):
         return
     win.shaped = (w, h)
@@ -86,7 +120,7 @@ def draw_edge(win, w, h):
         win.rim.place(x=0, y=0, relwidth=1, relheight=1)
         tk.Misc.lower(win.rim)
     win.rim.delete("all")
-    k, side = 4, 0x46
+    k = 4
     win.rim_images = []
     for top in (True, False):  # only the two rounded ends are drawn as images
         mask = Image.new("L", (w * k, (r + 1) * k), 0)
@@ -94,17 +128,12 @@ def draw_edge(win, w, h):
         y1 = r * 5 * k if top else (r + 1) * k - 1
         ImageDraw.Draw(mask).rounded_rectangle((0, y0, w * k - 1, y1), r * k, outline=255, width=int(1.3 * k))
         mask = mask.resize((w, r + 1), Image.LANCZOS)
-        fade = Image.new("L", (1, r + 1))
-        bright = 0xA8 if top else 0x5C
-        for y in range(r + 1):
-            t = (y if top else r - y) / r
-            fade.putpixel((0, y), int(bright + (side - bright) * t))
-        img = ImageTk.PhotoImage(ImageChops.multiply(mask, fade.resize(mask.size)).convert("RGB"), master=win)
+        grad = _cap_gradient(w, r + 1, top)
+        img = ImageTk.PhotoImage(ImageChops.multiply(grad, mask.convert("RGB")), master=win)
         win.rim_images.append(img)
         win.rim.create_image(0, 0 if top else h, anchor="nw" if top else "sw", image=img)
-    gray = f"#{side:02x}{side:02x}{side + 4:02x}"
-    for x in (0, w - 1):
-        win.rim.create_line(x, r + 1, x, h - r - 1, fill=gray)
+    win.rim.create_line(0, r + 1, 0, h - r - 1, fill="#4b5f72")
+    win.rim.create_line(w - 1, r + 1, w - 1, h - r - 1, fill="#634c61")
 
 
 def _smooth(win, w, h, draw):
@@ -114,18 +143,62 @@ def _smooth(win, w, h, draw):
     return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS), master=win)
 
 
-def rounded(win, w, h, radius, color):
-    return _smooth(win, w, h, lambda d: d.rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), radius * 4, fill=color))
+def _apply_top_edge(img, box, draw_shape, top_edge):
+    """Overlay a crisp top specular stroke that fades gently down the upper curves."""
+    w4, h4 = img.size
+    stroke = Image.new("L", (w4, h4), 0)
+    draw_shape(ImageDraw.Draw(stroke), box, outline=255, width=4)
+    fade_h = max(2, int(h4 * 0.42))
+    fade = Image.new("L", (1, h4), 0)
+    for y in range(fade_h):
+        fade.putpixel((0, y), int(255 * (1 - y / fade_h) ** 1.4))
+    mask = ImageChops.multiply(stroke, fade.resize((w4, h4)))
+    tint = Image.new("RGB", (w4, h4), ImageColor.getrgb(top_edge))
+    img.paste(tint, (0, 0), mask)
+
+
+def _rounded_pil(w, h, radius, color, outline=None, top_edge=None):
+    k = 4
+    img = Image.new("RGB", (w * k, h * k), GLASS)
+    box = (0, 0, w * k - 1, h * k - 1)
+    rad = min(radius * k, (h * k - 1) // 2)
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle(box, rad, fill=color, outline=outline, width=k if outline else 0)
+    if top_edge:
+        _apply_top_edge(img, box, lambda d, b, **kw: d.rounded_rectangle(b, rad, **kw), top_edge)
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def _circle_pil(size, fill, outline=None, top_edge=None):
+    k = 4
+    img = Image.new("RGB", (size * k, size * k), GLASS)
+    box = (0, 0, size * k - 1, size * k - 1)
+    draw = ImageDraw.Draw(img)
+    draw.ellipse(box, fill=fill, outline=outline, width=k if outline else 0)
+    if top_edge:
+        _apply_top_edge(img, box, lambda d, b, **kw: d.ellipse(b, **kw), top_edge)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def rounded(win, w, h, radius, color, outline=None, top_edge=None):
+    return ImageTk.PhotoImage(_rounded_pil(w, h, radius, color, outline=outline, top_edge=top_edge), master=win)
+
+
+def circle_badge(win, size, fill, outline=None, top_edge=None):
+    return ImageTk.PhotoImage(_circle_pil(size, fill, outline=outline, top_edge=top_edge), master=win)
 
 
 class Button(tk.Canvas):
-    """Rounded button."""
+    """Pill-shaped frosted glass button."""
     def __init__(self, parent, text, command):
         s, font = scale_of(parent), tkfont.Font(parent, family=TEXT, size=9)
-        w, h = font.measure(text) + int(26 * s), int(28 * s)
+        w, h = font.measure(text) + int(28 * s), int(28 * s)
         super().__init__(parent, width=w, height=h, bg=GLASS, highlightthickness=0, cursor="hand2")
         self.font = font
-        self.images = [rounded(self, w, h, int(8 * s), c) for c in (FILL, FILL_HOVER)]
+        self.images = [
+            rounded(self, w, h, h // 2, FILL, outline="#4e5368", top_edge="#747a94"),
+            rounded(self, w, h, h // 2, FILL_HOVER, outline="#646a82", top_edge="#9299b5"),
+        ]
         shape = self.create_image(0, 0, anchor="nw", image=self.images[0])
         self.create_text(w // 2, h // 2, text=text, fill=FG, font=font)
         self.bind("<Enter>", lambda e: self.itemconfigure(shape, image=self.images[1]))
@@ -145,6 +218,55 @@ class Spinner(tk.Canvas):
     def turn(self, i):
         self.itemconfigure(self.shape, image=self.frames[i % len(self.frames)])
         self.after(50, self.turn, i + 1)
+
+
+class SearchOrb(tk.Canvas):
+    """Calm frosted circular orb holding the search glyph, or a rotating arc while busy (no focus glow/pulse)."""
+    def __init__(self, parent, size=None):
+        s = scale_of(parent)
+        self.size = size or int(34 * s)
+        super().__init__(parent, width=self.size, height=self.size, bg=GLASS, highlightthickness=0)
+        self.busy = False
+        self._after = None
+        self._step = 0
+        base = _circle_pil(self.size, "#242734", outline="#52576b", top_edge="#80869e")
+        self.idle_img = ImageTk.PhotoImage(base, master=self)
+        pad = int(round(self.size * 0.25))
+        line = max(2, int(round(self.size * 0.065)))
+        self.frames = []
+        base4 = base.resize((self.size * 4, self.size * 4), Image.LANCZOS)
+        arc_box = (pad * 4, pad * 4, (self.size - pad) * 4 - 1, (self.size - pad) * 4 - 1)
+        for angle in range(0, 360, 24):
+            frame = base4.copy()
+            d = ImageDraw.Draw(frame)
+            d.arc(arc_box, angle, angle + 250, fill=FG, width=line * 4)
+            self.frames.append(ImageTk.PhotoImage(frame.resize((self.size, self.size), Image.LANCZOS), master=self))
+        self.bg_item = self.create_image(0, 0, anchor="nw", image=self.idle_img)
+        icon_pt = max(10, int(round(12 * self.size / (34 * s))))
+        self.glyph = self.create_text(self.size // 2, self.size // 2, text=SEARCH, fill=FG, font=(ICONS, icon_pt))
+
+    def set_busy(self, busy):
+        busy = bool(busy)
+        if busy == self.busy:
+            return
+        self.busy = busy
+        if self._after:
+            self.after_cancel(self._after)
+            self._after = None
+        if busy:
+            self.itemconfigure(self.glyph, state="hidden")
+            self._step = 0
+            self._turn()
+        else:
+            self.itemconfigure(self.bg_item, image=self.idle_img)
+            self.itemconfigure(self.glyph, state="normal")
+
+    def _turn(self):
+        if not self.busy or not self.winfo_exists():
+            return
+        self.itemconfigure(self.bg_item, image=self.frames[self._step % len(self.frames)])
+        self._step += 1
+        self._after = self.after(50, self._turn)
 
 
 class Card:
@@ -170,15 +292,7 @@ class Card:
         self.root.bind("<Enter>", lambda e: setattr(self, "hover", True))
         self.root.bind("<Leave>", lambda e: setattr(self, "hover", False))
         if parent:
-            self._no_focus()
-
-    def _no_focus(self):
-        import win32con
-        import win32gui
-        hwnd = hwnd_of(self.root)
-        style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-        win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE,
-                               style | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW)
+            no_focus(self.root)
 
     def close(self):
         if self.root.winfo_exists():
@@ -206,8 +320,13 @@ class Card:
             if icon == "busy":
                 Spinner(self.side, int(18 * self.scale)).pack(pady=int(2 * self.scale))
             else:
-                glyph, color = (CHECK, GOOD) if icon == "good" else (ALERT, WARN)
-                tk.Label(self.side, text=glyph, fg=color, bg=GLASS, bd=0, font=(ICONS, 13)).pack(pady=int(2 * self.scale))
+                glyph, fg, fill = (CHECK, GOOD, "#183824") if icon == "good" else (ALERT, WARN, "#3a2c16")
+                sz = int(26 * self.scale)
+                c = tk.Canvas(self.side, width=sz, height=sz, bg=GLASS, highlightthickness=0)
+                c.img = circle_badge(c, sz, fill, outline=fg)
+                c.create_image(0, 0, anchor="nw", image=c.img)
+                c.create_text(sz // 2, sz // 2, text=glyph, fill=fg, font=(ICONS, 10))
+                c.pack(pady=int(1 * self.scale))
         build()
         self.root.update_idletasks()
         w, h = max(self.root.winfo_reqwidth(), int(240 * self.scale)), self.root.winfo_reqheight()
