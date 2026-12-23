@@ -28,9 +28,14 @@ user_data_dir = None        # for tests: a separate VS Code instance
 
 CLAUDE, CODEX, ANTIGRAVITY = "Claude", "Codex", "Antigravity"
 NAMES = {"claude": CLAUDE, "claud": CLAUDE, "cloud": CLAUDE, "codex": CODEX, "codecs": CODEX,   # dictation mishears
-         "gemini": ANTIGRAVITY, "antigravity": ANTIGRAVITY}
-ASK = re.compile(r"\s*(?:hey\s+|please\s+)?ask\s+(claude?|cloud|codex|codecs|gemini|anti[- ]?gravity)\b(?!['’-])"
-                 r"(?-i:\s+Code\b)?[\s,:;.]*(.*)", re.I | re.S)
+         "gemini": ANTIGRAVITY, "antigravity": ANTIGRAVITY,
+         "sonnet": CLAUDE, "opus": CLAUDE, "fable": CLAUDE, "haiku": CLAUDE, "astra": CODEX, "gpt": CODEX}
+# A model named after the agent ("claude sonnet") is dropped: the chat keeps the model it has
+ASK = re.compile(r"\s*(?:hey\s+|please\s+)?ask\s+(?P<new>(?:a\s+)?new\s+(?=claude?\b|cloud|sonnet|opus|fable|haiku))?"
+                 r"(?P<name>claude?|cloud|codex|codecs|gemini|anti[- ]?gravity|sonnet|opus|fable|haiku|astra|gpt)"
+                 r"\b(?!['’])(?:(?:(?<=gpt)|(?<=opus)|(?<=sonnet)|(?<=fable)|(?<=haiku))[- ]?\d+(?:\.\d+)?)?(?!-)(?-i:\s+Code\b)?"
+                 r"(?:\s+(?:sonnet|opus|fable|haiku|astra|neon)\b(?:\s+\d+(?:\.\d+)?)?)?"
+                 r"[\s,:;.]*(?P<question>.*)", re.I | re.S)
 # Words that point at the screen. Without one, no screenshot goes with the question
 ON_SCREEN = re.compile(r"\b(this|that|these|those|here|errors?|looks?|see|screen|screenshot)\b", re.I)
 WRAPPED = re.compile(r'["“]([^"“”]*)["”][.?!]?')     # dictation sometimes quotes the whole question
@@ -43,11 +48,11 @@ class Problem(Exception):
 
 
 def parse(text):
-    """{agent, question, project} if this is a question for an agent, else None."""
+    """{agent, question, project, new} if this is a question for an agent, else None."""
     m = ASK.match(text)
     if not m:
         return None
-    question, project = m[2].strip(), None
+    question, project = m["question"].strip(), None
     where = re.match(r"(?:in|an)\s+(?:my\s+|the\s+)?(?=\S)", question, re.I)
     if where:
         names = _project_names()
@@ -61,7 +66,8 @@ def parse(text):
     quoted = WRAPPED.fullmatch(question)
     if quoted:
         question = quoted[1].strip()
-    return {"agent": NAMES[re.sub(r"[- ]", "", m[1].lower())], "question": question, "project": project}
+    return {"agent": NAMES[re.sub(r"[- ]", "", m["name"].lower())], "question": question, "project": project,
+            "new": bool(m["new"])}
 
 
 def wants_screen(question):
@@ -213,7 +219,18 @@ def _press(control):
         control.GetPattern(auto.PatternId.LegacyIAccessiblePattern).DoDefaultAction()
 
 
-def _empty_box(agent, get_box, get_opener, hwnd):
+def _claude_has_draft(box):
+    """An empty Claude box reports its placeholder or a suggested prompt as text, so ask its Send button."""
+    around = box
+    for _ in range(3):
+        around = around.GetParentControl()
+        send = _find(around, BUTTON, lambda n, c: n == "Send message")
+        if send:
+            return send.IsEnabled
+    return True  # no button to go by: leave the box alone
+
+
+def _empty_box(agent, get_box, get_opener, hwnd, has_draft=_text_of):
     """The agent's box, focused. Opens its panel if needed."""
     import uiautomation as auto
     found = _wait(lambda: get_box() or get_opener(), PANEL_S)
@@ -225,7 +242,7 @@ def _empty_box(agent, get_box, get_opener, hwnd):
         box = _wait(get_box, PANEL_S)
     if not box:
         raise Problem(f"{agent} didn't open in time", "Ask again once it's open")
-    if _text_of(box):
+    if has_draft(box):
         raise Problem(f"{agent} already has a draft", "Left it alone. Send or clear it, then ask again")
     box.SetFocus()
 
@@ -283,18 +300,24 @@ def _paste(box, text):
         _with_clipboard(lambda: _write_clipboard(ours))
         for key, flag in ((win32con.VK_CONTROL, 0), (ord("V"), 0), (ord("V"), 2), (win32con.VK_CONTROL, 2)):
             win32api.keybd_event(key, 0, flag, 0)
-        _wait(lambda: _text_of(box), 3)
+        _wait(lambda: _text_of(box) == text, 3)  # the box may show a placeholder until then
     finally:
         _with_clipboard(lambda: _write_clipboard(before))
 
 
-def _fill_claude(win, hwnd, text):
+def _fill_claude(win, hwnd, text, new):
+    def get_box():
+        return _find(win, EDIT, lambda n, c: n == "Message input")
+    if not new and get_box():  # the chat on screen
+        box = _empty_box(CLAUDE, get_box, get_box, hwnd, _claude_has_draft)
+        _paste(box, text)
+        return lambda: _text_of(box) == text
     _run_code("--open-url", "--", "vscode://anthropic.claude-code/open?prompt=" + quote(text, safe=""))
     # Every open Claude tab has a box with this name, so look for the one holding the question
     return lambda: _find(win, EDIT, lambda n, c: n == "Message input", text)
 
 
-def _fill_codex(win, hwnd, text):
+def _fill_codex(win, hwnd, text, new):
     import uiautomation as auto
     box = _empty_box(CODEX, lambda: _find(win, EDIT, lambda n, c: "ProseMirror" in c),
                      lambda: _find(win, BUTTON, lambda n, c: n == "Open Codex Sidebar"), hwnd)
@@ -302,7 +325,7 @@ def _fill_codex(win, hwnd, text):
     return lambda: _text_of(box) == text
 
 
-def _fill_antigravity(win, hwnd, text):
+def _fill_antigravity(win, hwnd, text, new):
     box = _empty_box(ANTIGRAVITY, lambda: _find(win, COMBO, lambda n, c: n == "Message input"),
                      lambda: _find(win, TAB, lambda n, c: n.startswith("Antigravity")), hwnd)
     _paste(box, text)  # it ignores set text
@@ -312,7 +335,7 @@ def _fill_antigravity(win, hwnd, text):
 FILL = {CLAUDE: _fill_claude, CODEX: _fill_codex, ANTIGRAVITY: _fill_antigravity}
 
 
-def ask_agent(agent, question, project=None, image=None):
+def ask_agent(agent, question, project=None, image=None, new=False):
     """Bring VS Code forward with the question filled in. Call it right after Enter in the bar: it takes focus."""
     text = " ".join(f"{question} {f'Screenshot: {image}' if image else ''}".split())  # a typed newline would send it
     if not text:
@@ -325,11 +348,11 @@ def ask_agent(agent, question, project=None, image=None):
         try:
             hwnd, opened = _find_window(project)
             _bring_forward(hwnd, [started_in] + (vscode_windows() if opened else []))
-            landed = FILL[agent](auto.ControlFromHandle(hwnd), hwnd, text)
+            landed = FILL[agent](auto.ControlFromHandle(hwnd), hwnd, text, new)
             if not _wait(landed, PANEL_S + (START_S if opened else 0)):
                 raise Problem(f"Couldn't check that {agent} got it",
-                              "VS Code may be asking to allow the link or trust the folder" if agent == CLAUDE
-                              else "Read it before you send it")
+                              "Read it before you send it. If there's nothing, VS Code may be asking "
+                              "to allow the link or trust the folder" if agent == CLAUDE else "Read it before you send it")
             where = _project_of(hwnd)
             return Result(f"{agent} is ready", [f"{f'In {where}. ' if where else ''}Press Enter there to send"],
                           took_focus=True, changed=f"Your question is in {agent}'s box, not sent")

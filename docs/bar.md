@@ -85,7 +85,7 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 ## Asking an agent
 
-"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into that agent's chat in VS Code and never sends it. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
+"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into the chat that agent has open in VS Code and never sends it. A draft is left alone. "Ask new Claude ..." starts a new chat, and so does asking Claude when no chat is on screen. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
 
 ## Copying and asking about the screen
 
