@@ -316,7 +316,7 @@ def _add_to_draft(box, text, mode):
     def landed():
         now = _text_of(box)
         return now == text if mode == "replace" else now != old and now.endswith(text)
-    _paste(box, text if mode == "replace" else " " + text, landed)
+    _paste(box, text if mode == "replace" else "\n" + text, landed)
     return landed
 
 
