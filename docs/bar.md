@@ -46,7 +46,9 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 
 **Before you type**, the bar offers today's schedule, the Buy list and your last two requests.
 
-The bar, suggestions and cards fade in even when Windows animation effects are off. You can type immediately. A loading card expands to fit a taller answer.
+You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card expands to fit a wider or taller answer. These animations run even when Windows animation effects are off.
+
+Buttons, chips and rows light up under the pointer. Press and release on the same control to use it. Drag away before releasing to cancel. If search results change while you're pressing a row, the click is cancelled.
 
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
 
@@ -127,6 +129,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Search engine | `SEARCH_URL` in `actions.py` |
 | How dark / blurred the glass is | `_MAX_LIGHT` / `frost` in `glass.py` |
 | How often the glass looks behind itself | `LiveBackdrop.EVERY_MS` in `glass.py` |
+| Loading wheel speed and redraw interval | `_spinner_angles()`, `draw_spinner_arc()` and `SPINNER_MS` in `glass.py` |
 | Examples that teach Haiku what to pick | `SYSTEM` in `router.py` |
 
 ## The code
@@ -155,7 +158,7 @@ For the first minute or so after starting, requests can be slow while the app li
 - **Cards were cut off** when an answer arrived while the card was still sliding in.
 - **Fast typing lagged.** The rows now update once your typing catches up.
 - **"Notepad" opened a second window.** It now switches to the open one.
-- **Rounder corners and Liquid Glass polish.** DWM acrylic caps corners at `8px` and wouldn't clip blur to custom shapes. The bar and cards now use Win32 `UpdateLayeredWindow` + `BitBlt` blur for true pill corners, soft shadows, visible frosted transparency, and smooth 2x-supersampled `Inter` text. See [ui-challenges.md](ui-challenges.md) for the full write-up.
+- **Glass, focus and motion.** The bar and cards use Win32 layered windows. Windows Magnifier lets the glass follow the background while keeping these windows visible in screenshots. See [UI challenges](ui-challenges.md) for the drawing code, animation timings and performance checks.
 
 ## How it was tested
 

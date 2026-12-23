@@ -1,12 +1,14 @@
 # UI challenges
 
-Notes from building the Liquid Glass redesign of the **Alt+Space** bar and result cards (December 22, 2026), in [glass.py](../glass.py), [bar.py](../bar.py), [actions.py](../actions.py), and [router.py](../router.py). See [bar.md](bar.md) for usage and setup.
+The **Alt+Space** bar should accept the first keystroke immediately. A result can replace a loading card at any point in its animation. Quick confirmations keep their original deadline.
+
+[bar.py](../bar.py) handles input, suggestions and request timing. [glass.py](../glass.py) draws the windows and runs the animations. See [Using the bar](bar.md) for controls and setup.
 
 ## 1. True pill corners and shadows vs. Windows DWM acrylic
 
 - **Problem:** Windows DWM's `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)` caps corner rounding at `8px`, refuses to clip its blur to custom `SetWindowRgn` shapes, leaves opaque rectangular seams behind tkinter child widgets, and draws a harsh wireframe border. It could not produce the semicircular pill (`30px` radius), `22px` sheet/card corners, soft drop shadows, or glossy sheen from the V2 Liquid Glass design.
-- **Fix:** Replaced DWM acrylic painting on the bar and cards with Win32 `UpdateLayeredWindow` (`WS_EX_LAYERED` + premultiplied `BGRA` DIBs) paired with a fast Win32 `BitBlt` desktop capture (`capture_blur()`). Capture runs once on open (~24 ms) and caches a single blurred strip covering both the pill and sheet, so each keystroke or hover redraw only crops from memory (< 5 ms).
-- **Trade-off:** The backdrop is a picture, so it has to be taken again when the screen behind changes; see section 7. Legacy DWM helpers (`make_glass`, `draw_edge`, `Button`, `Spinner`) stay exported in `glass.py` so [snip_to_cal.py](../snip_to_cal.py) keeps working without changes.
+- **Drawing.** Each window has a bitmap with its own transparency per pixel. Pillow converts it to premultiplied BGRA in one pass for Win32 `UpdateLayeredWindow`. The pill and sheet share one blurred strip. Keystrokes and hover changes reuse the strip in memory.
+- **Capture.** The normal path uses Magnifier (section 7). If the first grab fails, `capture_blur()` falls back to `BitBlt`. If a refresh fails over the same area, keep the previous image so the glass doesn't capture itself.
 
 ## 2. Keeping native typing, shortcuts, and dictation inside a layered window
 
@@ -21,7 +23,7 @@ Notes from building the Liquid Glass redesign of the **Alt+Space** bar and resul
 ## 4. Frosted transparency disappearing over dark terminals and VS Code
 
 - **Problem:** The initial `28px` downsampled blur combined with a fixed `~58%` opaque dark tint flattened thin dark-mode terminal and editor text into a uniform charcoal slab — the bar looked solid instead of translucent.
-- **Fix:** Switched `capture_blur()` to a tighter direct `1×` `ImageFilter.GaussianBlur(9)` with `1.85×` saturation so recognizable wisps of code and color survive behind the glass. The tint adapts to the background; see section 7.
+- **Current blur.** `frost()` reduces the capture to a third of each dimension, blurs there at one third of the requested radius (9 px at screen size), then scales it back up and boosts saturation by 1.85×. This keeps patches of colour visible without paying for a full-size blur.
 
 ## 5. Text rendering at 100% (96 DPI) scaling
 
@@ -32,13 +34,47 @@ Notes from building the Liquid Glass redesign of the **Alt+Space** bar and resul
 
 ## 6. Smaller visual and layout fixes
 
-- **3px caret overlapping the placeholder:** Pillow's `rounded_rectangle((cx, y0, cx + 2, y1))` uses inclusive end coordinates, drawing a `3px` bar instead of `1px`. Switched to `rectangle((cx, cy0, cx + cw - 1, cy1))` with `cw = max(1, int(round(scale)))` and nudged the empty placeholder `+3px` to the right so the caret sits cleanly before `"W"`.
+- **Caret.** Pillow includes the last pixel of a rectangle. The caret ends at `cx + cw - 1`, and the placeholder starts five scaled pixels past the caret. Typed text keeps its original position.
+- **Shadows.** The old bitmap ended while the shadow was still visible, leaving a straight line on white. Cards and sheets now allow 44 physical pixels for the 14 px blur and 8 px drop. The pill uses a tighter shadow and 20 px of padding to keep its bitmap small and clear the first clickable row. Only the card body counts for hover.
+- **Reading order.** White titles and coloured status icons separate the message from its status. The main card sizes are 16 px for titles, 14 px for body text and 12 px for captions at 100% scaling. Long filenames keep both ends visible and buttons wrap onto another line. [router.py](../router.py) explains unsupported requests in plain language.
 - **Octagonal bullet dots:** Un-supersampled `6px` ellipses looked chunky. Added a cached `4×`-supersampled circular bullet dot with a soft halo (`_bullet_dot_img()`).
 - **Flat, unreadable Todo cards:** Returning todos as plain `lines` packed wrapped multi-line items together with no separation. Added structured `items`, `subtitle`, `footer`, and `icon` fields to `Result` so `Card` renders a header row with count and `×` dismiss button, a hairline divider, wider card width (`440–468px`), bullet dots with `16px` hanging indents, generous item spacing, and right-aligned schedule time tags.
-- **HTML prototype keystroke flicker:** In [bar-designs.html](../bar-designs.html), replacing `mount.innerHTML` on every keypress tore down the `<input>` and re-triggered the `:focus-within` glow pulse on V2's search orb. Removed the orb focus glow and switched to in-place updates for the dynamic right-side control and results slots.
+- **Pointer feedback.** Press feedback is immediate. Releasing over a different control cancels the action. `Bar.show_rows()` also clears a pending press because a late file match can put a different action under the pointer.
 
 ## 7. Keeping the glass live, and its text readable
 
 - **Problem:** The backdrop was one picture taken on open, so switching tabs left the old page in the glass. Taking it again captured our own card too. `SetWindowDisplayAffinity` hides a window from grabs, but also from your screenshots and recordings.
 - **Fix:** `capture_behind()` grabs through Windows' Magnifier API, which can leave out chosen windows for our grab only. `LiveBackdrop` looks about 7 times a second while a bar or card is open, and redraws only if something changed. Resizing a magnifier window crashes the process, so a bigger one replaces it when needed.
 - **Text:** The tint used average brightness, so white or bright pink patches washed the text out. `readable_tint()` now picks the lightest tint that keeps the brighter patches under `_MAX_LIGHT`. Dark screens stay airy, bright ones get darker glass. Grey text is lighter too.
+- **Refraction.** `glass_surface()` samples slightly farther inside the panel near the rounded rim. A feathered mask limits the effect to the edge. Icons and text go on afterward, so the lens never bends the letters.
+- **Cost.** Cache the shadow, rounded mask, highlights and edge mask by geometry. Cache the finished surface by backdrop and geometry, and copy it before drawing controls. Typing postpones the next grab. A changed background blends two finished renders so the tint and image move together. An edit can interrupt that blend immediately.
+
+## 8. Motion and response time
+
+The app keeps its own motion settings even when Windows animation effects are off. `LayeredWindow._animate()` uses elapsed time. A late callback skips ahead instead of making the animation run longer. Tk runs drawing and input on the same thread, so each window runs only one transition at a time. Live capture waits until the transition finishes.
+
+| Interaction | Timing | What to preserve |
+| --- | --- | --- |
+| Open the bar, sheet or card | 110 ms cubic ease-out | Draw the first frame immediately. Use the latest input on every frame. |
+| Hover | 75 ms cubic ease-out | Keep the target in place while its highlight changes. |
+| Background change | 135 ms cubic ease-out | Leave the glass still if the capture hasn't changed. |
+| Loading card grows into an answer | 176 ms smoothstep | Accelerate and settle in both dimensions. Keep the top centre fixed at the bar or the bottom right fixed in the corner. |
+| Dismiss | 90 ms cubic ease-out | Let clicks through while fading. Skip the exit fade for quick timeouts, snips and immediate replacements. |
+
+The original 110 ms ease-out covered most of the expansion in the first few frames. Smoothstep, `t²(3 − 2t)`, starts and ends at zero speed. `_reveal_card()` crops the finished answer and blends in the moving edges. This keeps the type at its final size throughout. Quick confirmations still aim to close 0.5 seconds after sending, with at least 0.3 seconds allotted when the result arrives late.
+
+### Loading wheel
+
+The bar and busy card share `_spinner_angles()`. The old wheel advanced 24° per timer tick. The new wheel completes one turn per second, stretching from 90° to 250° as it accelerates and shortening as it slows. Both ends move forward through the loop. If you tune the curve, check both ends for a pause or reversal at the join.
+
+`SPINNER_MS` sets the target interval between redraws (32 ms). The clock sets the rotation speed. `LayeredWindow._paint()` draws the rounded arc on a copy of the current bitmap, so the timer never needs to lay out text or recapture the desktop. During a fade or backdrop blend, the transition draws the wheel itself. This avoids ghost arcs and competing redraws. Replacing the wheel or hiding the window stops the timer.
+
+## 9. How to check a UI change
+
+Use made-up requests and a temporary script outside the repo. Keep the real hotkeys, dictation, clipboard and services out of the test.
+
+1. Render over white, dark and colourful backgrounds. Check the shadow at the bitmap edge, the caret gap and long labels at 100%, 125%, 150% and 200% scaling.
+2. Change a test window behind the glass while the wheel runs. Check for a smooth tint change, a single sharp arc and no redraw of a stationary background.
+3. Replace a busy card mid-animation, close it, then reopen it. Check focus, timer cleanup, quick-card deadlines and release outside a pressed control.
+4. Use a labelled grid for layout differences. For motion, inspect consecutive frames around a loop boundary or interruption. A few stills can miss a jump.
+5. Compare redraw time on the same machine with the same synthetic rows. Include the Windows bitmap update. In one alternating run of 360 samples per version, the median pill and sheet redraw fell from 4.00 ms to 2.49 ms. That measures drawing with a cached backdrop. Screen capture, search and request time are separate.
