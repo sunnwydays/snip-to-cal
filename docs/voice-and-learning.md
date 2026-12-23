@@ -1,0 +1,51 @@
+# Toward a voice assistant that learns from you
+
+Written December 22, 2026. Where the app is heading and how it improves. Parts marked **planned** are not built.
+
+## Where this is going
+
+The goal is to say what you want from any window and go back to work, without learning commands or clicking through menus. It started as a tool that turned screenshots into calendar events, and is moving toward the [voice assistant proposal](../plans/done/voice-assistant.md).
+
+**Today:** press Alt+Space, dictate with Wispr Flow or type, press Enter. It opens apps, finds files, searches the web and uses Dash. See [bar.md](bar.md).
+
+**Planned:**
+
+- Websites, system controls, clipboard actions, calendar events and reminders ([plan 4](../plans/4-more-actions.md))
+- Copying text from the screen, and asking about what's on it ([plan 5](../plans/5-screen-tools.md))
+- Asking Claude in VS Code ([plan 2](../plans/2-ask-agents.md)) and Muse ([plan 3](../plans/3-muse.md))
+- Speaking without the bar ([later list](../ARCHITECTURE.md#later))
+
+## Understanding different wordings
+
+There are many ways to ask for the same thing. Claude Haiku works as a labeler: it reads what you said and picks a tool with its details. Obvious requests, such as an exact app name, skip Haiku.
+
+Haiku only picks. It doesn't chat, and a tool does the work.
+
+## How it improves
+
+No model is retrained. The app keeps a list of what you meant, which you can open and edit.
+
+**Today** it does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`, and Haiku's examples are edited by hand in `router.py`.
+
+**Planned:** the same for any request. If it gets one wrong, you say it again your way.
+
+1. You say "what's on my plate" and it searches the web.
+2. You say "no, I meant my to-dos", or press **Wrong** and reword it.
+3. Haiku gets your first words, what it did and your correction, and picks again.
+4. The right action runs.
+5. It saves the pair to `corrections.json`. The card says so, with Undo.
+6. Next time, the same words run straight away. Similar words go to Haiku with that pair as an example.
+
+### Rules
+
+- Only an explicit correction changes behaviour. Closing a card or rephrasing without flagging it is only logged.
+- A correction is saved only after the corrected action works.
+- Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples.
+- Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
+- **Wrong** and **Fix** (beside recent requests in the bar) stay available after a card disappears.
+
+### Around it
+
+- **Word list:** course codes and names in `words.txt`, so dictation mistakes like "ece3rm" get fixed.
+- **Replay check:** a script runs the saved phrases through Haiku, without doing anything, and lists the ones that now come out differently.
+- **Missing tools:** requests nothing can handle are logged, and the frequent ones are built next.
