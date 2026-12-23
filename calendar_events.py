@@ -1,42 +1,19 @@
-"""Snip -> Google Calendar.
+"""Google Calendar: signing in, reading events out of a screenshot or text with Haiku, and what an event looks like.
 
-Run once per snip (AutoHotkey hotkey). Opens the Windows snip overlay, waits for
-the image on the clipboard, asks Haiku for the events, adds them to Google
-Calendar with a 60-min popup reminder, then shows a card with Undo.
-
-python snip_to_cal.py            grab the screen center (10% cropped per side)
-python snip_to_cal.py --snip     manual snip overlay instead
-python snip_to_cal.py img.png    use an image file instead (testing)
-python snip_to_cal.py --auth     sign in to Google once
+python calendar_events.py --auth     sign in to Google once
 """
 import base64
-import ctypes
 import datetime as dt
-import io
-import json
-import os
 import re
 import sys
-import threading
-import time
-import traceback
-import webbrowser
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from glass import CAPTION_SIZE, DIM, Card
-
 ROOT = Path(__file__).resolve().parent
-CAPTURES = ROOT / "captures"
-LOG = ROOT / "log.jsonl"
 TZ = "America/Toronto"		# event timezone
 MODEL = "claude-haiku-5-5"	# reads the screenshot
 REMINDER_MIN = 60			# popup reminder, min before start
-SNIP_TIMEOUT_S = 60			# --snip wait limit, seconds
-CROP_PCT = 0.10				# trimmed per screen edge (10%)
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
-HIDE_TIME_EVENT_ADDED = 5	# card seconds after adding
-HIDE_TIME_NO_EVENT = 5		# card seconds when nothing found
 
 # ---------------------------------------------------------------- Google auth
 
@@ -61,47 +38,6 @@ def calendar_service():
         creds = flow.run_local_server(port=0)
     token.write_text(creds.to_json())
     return build("calendar", "v3", credentials=creds, cache_discovery=False)
-
-# ---------------------------------------------------------------- snip
-
-def screen_image():
-    """Grab the primary screen, minus CROP_PCT padding on every side."""
-    from PIL import ImageGrab
-
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # real pixels, not scaled
-    except Exception:
-        pass
-    img = ImageGrab.grab()
-    w, h = img.size
-    dx, dy = int(w * CROP_PCT), int(h * CROP_PCT)
-    return img.crop((dx, dy, w - dx, h - dy))
-
-
-def snip_image(cancelled=lambda: False):
-    """Open the snip overlay and return the new clipboard image (or None)."""
-    import win32clipboard
-    from PIL import ImageGrab
-
-    seq = win32clipboard.GetClipboardSequenceNumber()
-    os.startfile("ms-screenclip:")
-    end = time.time() + SNIP_TIMEOUT_S
-    while time.time() < end and not cancelled():
-        time.sleep(0.2)
-        if win32clipboard.GetClipboardSequenceNumber() != seq:
-            time.sleep(0.2)  # let the snip tool finish writing all formats
-            for _ in range(10):
-                try:
-                    img = ImageGrab.grabclipboard()
-                    break
-                except OSError:  # clipboard busy
-                    time.sleep(0.1)
-            else:
-                img = None
-            if hasattr(img, "save"):
-                return img
-            seq = win32clipboard.GetClipboardSequenceNumber()  # text copied etc.: keep waiting
-    return None
 
 # ---------------------------------------------------------------- Haiku
 
@@ -148,15 +84,6 @@ EVENT_TOOL = {
         "required": ["events", "none_reason"],
     },
 }
-
-
-def png_for_haiku(img):
-    """The image as PNG bytes, no larger than Haiku reads."""
-    buf = io.BytesIO()
-    small = img.convert("RGB")
-    small.thumbnail((1568, 1568))
-    small.save(buf, "PNG")
-    return buf.getvalue()
 
 
 def to_local(ev):
@@ -267,7 +194,7 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
 def to_body(ev):
     title = ev["title"] if not ev.get("unsure") else "?? " + ev["title"]
     notes = "\n".join(x for x in [ev.get("notes"), ev.get("unsure") and f"Unsure: {ev['unsure']}",
-                                  "(added by snip-to-cal)"] if x)
+                                  "(added by Jarvis)"] if x)
     body = {
         "summary": title,
         "description": notes,
@@ -299,105 +226,7 @@ def when_text(ev):
         s += " (all day)"
     return s
 
-# ---------------------------------------------------------------- main
 
-def log(row):
-    with LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-
-def run(image_path=None, manual=False):
-    if image_path:
-        from PIL import Image
-        img = Image.open(image_path)
-    elif manual:
-        img = snip_image()
-    else:
-        img = screen_image()
-    if img is None:
-        return  # cancelled / timed out: stay silent
-
-    card = Card()
-    card.show(lambda: card.label("Reading snip…", fg=DIM), icon="busy")
-    state = {}
-
-    def work():
-        ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-        row = {"ts": ts}
-        try:
-            CAPTURES.mkdir(exist_ok=True)
-            cap = CAPTURES / f"{ts}.png"
-            img.convert("RGB").save(cap)
-            row["image"] = str(cap)
-            png = png_for_haiku(img)
-            t0 = time.time()
-            out = extract_events(png)
-            row["extracted"] = out
-            row["llm_s"] = round(time.time() - t0, 1)
-            svc = calendar_service() if out["events"] else None
-            created = []
-            for ev in out["events"]:
-                res = svc.events().insert(calendarId="primary", body=to_body(ev)).execute()
-                created.append({"id": res["id"], "link": res.get("htmlLink"), "ev": ev})
-            row["created"] = [c["id"] for c in created]
-            state.update(created=created, none_reason=out.get("none_reason"), svc=svc)
-        except Exception as e:
-            row["error"] = traceback.format_exc()
-            state["error"] = f"{type(e).__name__}: {e}"
-        state["row"] = row
-        log(row)
-        card.root.after(0, done)
-
-    def undo():
-        svc = state["svc"]
-        for c in state["created"]:
-            try:
-                svc.events().delete(calendarId="primary", eventId=c["id"]).execute()
-            except Exception:
-                pass
-        log({"ts": state["row"]["ts"], "undo": [c["id"] for c in state["created"]]})
-        card.show(lambda: card.label("Removed.", fg=DIM), close_after=2, icon="good")
-
-    def done():
-        if "error" in state:
-            card.show(lambda: (card.label("Snip to calendar failed", bold=True),
-                               card.label(state["error"][:300], fg=DIM),
-                               card.buttons([("Close", card.close)])), close_after=30, icon="bad")
-            return
-        created = state["created"]
-        if not created:
-            card.show(lambda: (card.label("No events found", bold=True),
-                               card.label(state.get("none_reason") or "", fg=DIM),
-                               card.buttons([("Close", card.close)])), close_after=HIDE_TIME_NO_EVENT)
-            return
-
-        def build():
-            n = len(created)
-            card.label(f"Added {n} event{'s' if n > 1 else ''} · {REMINDER_MIN} min reminder", fg=DIM, size=CAPTION_SIZE)
-            for c in created:
-                ev = c["ev"]
-                card.label(ev["title"], bold=True)
-                card.label(when_text(ev) + (f" · {ev['location']}" if ev.get("location") else ""), fg=DIM)
-                if ev.get("unsure"):
-                    card.label("Please check · " + ev["unsure"], fg=DIM, size=CAPTION_SIZE)
-            card.buttons([("Undo", undo),
-                          ("Open", lambda: (webbrowser.open(created[0]["link"]), card.close())),
-                          ("Close", card.close)])
-        card.show(build, close_after=HIDE_TIME_EVENT_ADDED, icon="good")
-
-    threading.Thread(target=work, daemon=True).start()
-    card.root.mainloop()
-
-
-if __name__ == "__main__":
-    if "--auth" in sys.argv:
-        calendar_service()
-        print("signed in, token.json saved")
-    else:
-        try:
-            args = [a for a in sys.argv[1:] if not a.startswith("--")]
-            run(args[0] if args else None, manual="--snip" in sys.argv)
-        except Exception:  # pythonw has no console: keep the error somewhere visible
-            (ROOT / "error.log").open("a", encoding="utf-8").write(
-                f"--- {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n{traceback.format_exc()}")
-            raise
+if __name__ == "__main__" and "--auth" in sys.argv:
+    calendar_service()
+    print("signed in, token.json saved")

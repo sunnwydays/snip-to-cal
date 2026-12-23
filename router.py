@@ -12,9 +12,10 @@ import agents
 import corrections
 import shortcuts
 from actions import Result
-from snip_to_cal import CAPTURES, MODEL, TZ
+from calendar_events import MODEL, TZ
 
 ROOT = Path(__file__).resolve().parent
+CAPTURES = ROOT / "captures"     # screenshots given to agents
 LOG = ROOT / "bar.jsonl"    # every request and where it went
 _client = None
 

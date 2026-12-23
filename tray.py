@@ -1,5 +1,4 @@
-"""Tray app: the Alt+Space / F15 bar (bar.py), plus calendar snips.
-Click = snip the screen center; right-click for the menu.
+"""Tray app: the Alt+Space / F15 bar (bar.py) and its icon. Click = open the bar; right-click for the menu.
 
 pythonw tray.py
 """
@@ -26,14 +25,8 @@ import shortcuts
 from bar import Bar
 
 ROOT = Path(__file__).resolve().parent
-SCRIPT = ROOT / "snip_to_cal.py"
 PYTHONW = ROOT / ".venv" / "Scripts" / "pythonw.exe"
 STARTUP = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_STARTUP, None, 0)) / "JARVIS.lnk"
-
-
-def run(*args):
-    """Each snip is its own process (tkinter card needs its own main loop)."""
-    subprocess.Popen([str(PYTHONW), str(SCRIPT), *args], cwd=ROOT)
 
 
 def edit(path, empty):
@@ -89,9 +82,8 @@ def main():
         icon.stop()
         bar.root.after(0, bar.root.destroy)
 
-    icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Snip to Calendar", pystray.Menu(
-        pystray.MenuItem("Snip screen", lambda: run(), default=True),
-        pystray.MenuItem("Manual snip", lambda: run("--snip")),
+    icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Jarvis", pystray.Menu(
+        pystray.MenuItem("Open the bar", lambda: bar.root.after(0, bar.toggle), default=True),
         pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
         pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
         pystray.MenuItem("Edit shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),

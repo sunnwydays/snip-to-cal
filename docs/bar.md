@@ -40,7 +40,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "tell me a joke" | Shows one, with a Copy button. Skips the last ten it told | Yes |
 | "add the item on screen to Buy" | Reads the item from the screen and adds it to Dash | Yes, with the screenshot |
 
-The tray icon still does calendar snips: click it to turn what's on screen into Google Calendar events, with Undo. Its right-click menu also has **Copy text**, **What can I say?** and **Start with Windows**.
+Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**, **What can I say?** and **Start with Windows**.
 
 **Not possible yet:** sending or searching email, controlling things inside apps, moving or deleting calendar events, shutting down, and setting an exact volume or brightness. The bar says so and logs the request.
 
@@ -187,12 +187,12 @@ For the first minute or so after starting, requests can be slow while the app li
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
-| `screen.py` | Reads text from the screen and answers questions about it |
+| `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `reminders.py` | Saved popup reminders |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds and switches to an app's open window |
 | `glass.py` | The frosted glass look and the result card |
-| `snip_to_cal.py` | Calendar snips |
+| `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
 
 `bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 

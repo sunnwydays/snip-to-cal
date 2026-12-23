@@ -1,16 +1,48 @@
-"""Reading the screen: text with Windows' own OCR, which stays on this PC, and questions about it with Haiku."""
+"""Reading the screen: snipping part of it, its text with Windows' own OCR, which stays on this PC, and questions
+about it with Haiku."""
 import base64
+import io
+import os
 import threading
+import time
 from pathlib import Path
 
 from PIL import Image, ImageOps, ImageStat
 
-from snip_to_cal import MODEL, png_for_haiku
+from calendar_events import MODEL
 
 ROOT = Path(__file__).resolve().parent
 ASK_MODEL = MODEL       # answers questions about the screen; change it here if they aren't good enough
+SNIP_TIMEOUT_S = 60     # how long to wait for you to drag a box
 OCR_SCALE = 2           # small text reads much better enlarged
 OCR_PAD = 20            # text touching the edge of a snip is easy to miss
+
+# ---------------------------------------------------------------- snip
+
+def snip_image(cancelled=lambda: False):
+    """Open the snip overlay and return the new clipboard image (or None)."""
+    import win32clipboard
+    from PIL import ImageGrab
+
+    seq = win32clipboard.GetClipboardSequenceNumber()
+    os.startfile("ms-screenclip:")
+    end = time.time() + SNIP_TIMEOUT_S
+    while time.time() < end and not cancelled():
+        time.sleep(0.2)
+        if win32clipboard.GetClipboardSequenceNumber() != seq:
+            time.sleep(0.2)  # let the snip tool finish writing all formats
+            for _ in range(10):
+                try:
+                    img = ImageGrab.grabclipboard()
+                    break
+                except OSError:  # clipboard busy
+                    time.sleep(0.1)
+            else:
+                img = None
+            if hasattr(img, "save"):
+                return img
+            seq = win32clipboard.GetClipboardSequenceNumber()  # text copied etc.: keep waiting
+    return None
 
 # ---------------------------------------------------------------- text (on this PC only)
 
@@ -94,6 +126,15 @@ ITEMS_TOOL = {
         "additionalProperties": False,
     },
 }
+
+
+def png_for_haiku(img):
+    """The image as PNG bytes, no larger than Haiku reads."""
+    buf = io.BytesIO()
+    small = img.convert("RGB")
+    small.thumbnail((1568, 1568))
+    small.save(buf, "PNG")
+    return buf.getvalue()
 
 
 def _ask(shot, request, **kw):

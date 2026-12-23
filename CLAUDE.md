@@ -1,7 +1,7 @@
 # Snip to Cal: project instructions
 
 ## What this is
-A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar, Sunny says or types a request, it gets done, and a card says what happened. It began as a tool that turned screenshots into calendar events, and the tray icon still does that.
+A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar, Sunny says or types a request, it gets done, and a card says what happened. It began as a tool that turned screenshots into calendar events, which the bar now does. Clicking the tray icon opens the bar.
 
 - [docs/bar.md](docs/bar.md): every feature, key and setting, and what each file does. Update it when behaviour changes.
 - [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.

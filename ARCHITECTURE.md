@@ -38,8 +38,6 @@ result → card + short tone
 | Copying text from the screen | Windows' own text recognition | The picture never leaves the PC |
 | Agents in VS Code | Windows UI Automation | Finds boxes by name, so layout and screen size don't matter. See [ask-agents.md](docs/ask-agents.md) |
 
-Tray snips (`snip_to_cal.py`) still work on their own, separate from the bar. Each one runs as its own process.
-
 ## Not built yet
 
 **Muse**, for email, web tasks and anything without its own tool. It already has those integrations, so this app would only save opening its window. The planned connection is a browser extension on a background tab, because there is no known way to send to Muse from Windows. It is unproven, so test it first.

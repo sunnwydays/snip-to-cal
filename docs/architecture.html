@@ -281,7 +281,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="leave">
 <div class="names"><span>On your PC</span><span></span><span>Where it goes</span></div>
 <div class="hop"><div class="box "><b>Your words</b><p>With your app names, Dash categories, word list and corrections</p></div><div class="via">When no check matches, or you’re correcting something</div><div class="box ai"><b>The AI</b></div></div>
-<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it. Tray snips send one too</div><div class="box ai"><b>The AI</b></div></div>
+<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it.</div><div class="box ai"><b>The AI</b></div></div>
 <div class="hop"><div class="box "><b>Copied text</b><p>Read only when you point at it</p></div><div class="via">Only for calendar events from what you copied</div><div class="box ai"><b>The AI</b></div></div>
 <div class="hop"><div class="box "><b>Copied text</b><p>For a search, a link or a note</p></div><div class="via">Goes just where you asked, and the AI never sees it</div><div class="box "><b>The browser or Dash</b></div></div>
 <div class="hop"><div class="box "><b>Events and notes</b><p></p></div><div class="via">When you add, show, tick off or undo something</div><div class="box "><b>Google Calendar or Dash</b></div></div>
@@ -289,14 +289,14 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="hop stay"><div class="box "><b>“Copy text”</b><p></p></div><div class="via">Windows reads the text itself</div><div class="box now"><b>Stays on this PC</b></div></div>
 <div class="hop stay"><div class="box "><b>Saved files and the log</b><p></p></div><div class="via">Out of git too. Your words and corrections still go to the AI as above</div><div class="box now"><b>Stay on this PC</b></div></div>
 </div>
-<p class="lead" style="margin-top:22px">Your voice is handled by Wispr Flow, which is a separate app. Screenshots for agents and tray snips are saved in <code>captures/</code>.</p>
+<p class="lead" style="margin-top:22px">Your voice is handled by Wispr Flow, which is a separate app. Screenshots for agents are saved in <code>captures/</code>.</p>
 </section>
 
 <section>
 <header><h2>Which file does what</h2><p>A request goes down the left side. Each file on the right helps the one beside it. Under a dashed line is what a file saves.</p></header>
 <div class="layers">
 <div class="box main"><code>tray.py</code><p>Always running. Starts the bar and has the tray menu.</p></div>
-<div class="help"><div class="box "><code>snip_to_cal.py</code><p>Tray snips, each in its own process. Also connects to Google Calendar for the bar.</p><span class="disk"><code>log.jsonl</code> every snip</span></div></div>
+<div class="help"><div class="box "><code>calendar_events.py</code><p>Reads events from a screenshot or text, and signs in to Google Calendar.</p></div></div>
 <div class="down">You press Alt+Space</div>
 <div class="box main"><code>bar.py</code><p>The hotkey, the bar, keyboard focus and where cards go.</p></div>
 <div class="help"><div class="box "><code>suggest.py</code><p>The rows under the bar.</p></div><div class="box "><code>glass.py</code><p>Draws the glass and the cards.</p></div></div>

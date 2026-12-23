@@ -328,10 +328,9 @@ def snip_phrase(text):
 def copy_text():
     """Snip a region and put the text in it on the clipboard."""
     global _snips
-    import snip_to_cal
     _snips = mine = _snips + 1
     before_snip()
-    img = snip_to_cal.snip_image(lambda: mine != _snips)
+    img = screen.snip_image(lambda: mine != _snips)
     if img is None:     # cancelled or timed out
         return Result("Nothing snipped", ok=False, quiet=True)
     text = screen.read_text(img)
@@ -550,7 +549,7 @@ def _length(minutes):
 def add_event(source, title, date, start, end, location, unsure, choices=(), remind_minutes="", said="", shot=None):
     """Add what was said, or what is on screen (shot) or copied, to Google Calendar. What was said also picks
     which events, and wins over what they show."""
-    import snip_to_cal
+    import calendar_events
     minutes = _remind_minutes(remind_minutes)
     if source == "words" and not date and shot is not None:
         source = "screen"       # no day said: the event is on screen
@@ -559,7 +558,7 @@ def add_event(source, title, date, start, end, location, unsure, choices=(), rem
               "location": location or None, "notes": None, "unsure": unsure or None, "choices": list(choices)}
         try:
             ev["date"] = _coming(date, ev["start"], said)
-            snip_to_cal.to_body(ev), snip_to_cal.when_text(ev)     # are the date and times usable?
+            calendar_events.to_body(ev), calendar_events.when_text(ev)     # are the date and times usable?
         except ValueError:
             ev["title"] = ""
         if not ev["title"]:
@@ -568,14 +567,14 @@ def add_event(source, title, date, start, end, location, unsure, choices=(), rem
     if source == "screen":
         if shot is None:
             return Result("Couldn't capture the screen", ok=False)
-        out = snip_to_cal.extract_events(snip_to_cal.png_for_haiku(shot), request=said)
+        out = calendar_events.extract_events(screen.png_for_haiku(shot), request=said)
     else:
         if not POINTS.search(said):
             return Result("Say “this” or “clipboard” to use what you copied", ok=False)
         text, problem = clipboard_text()
         if problem:
             return Result(problem, ok=False)
-        out = snip_to_cal.extract_events(text=text[:20000], request=said)
+        out = calendar_events.extract_events(text=text[:20000], request=said)
     if not out.get("events"):
         return Result("No events found", [out.get("none_reason") or ""], ok=False, seconds=8)
     if len(out["events"]) == 1:     # a day, time or place they said wins, even if Haiku kept the one shown
@@ -592,7 +591,7 @@ def add_event(source, title, date, start, end, location, unsure, choices=(), rem
 
 def _choices(ev):
     """[(button text, event)] for what an unsure event could be. The text is only what tells them apart."""
-    import snip_to_cal
+    import calendar_events
     found = []
     for c in ev.get("choices") or []:
         new = {**ev, "date": c.get("date"), "start": c.get("start") or None,
@@ -603,7 +602,7 @@ def _choices(ev):
             elif ev.get("start") and ev.get("end"):     # as long as before
                 at = lambda t: dt.datetime.combine(dt.date.fromisoformat(new["date"]), dt.time.fromisoformat(t))
                 new["end"] = f"{at(new['start']) + (at(ev['end']) - at(ev['start'])):%H:%M}"
-            snip_to_cal.to_body(new), snip_to_cal.when_text(new)
+            calendar_events.to_body(new), calendar_events.when_text(new)
         except (ValueError, TypeError):
             continue
         if all(any(new[k] != f[k] for k in ("date", "start", "location")) for f in found):
@@ -612,7 +611,7 @@ def _choices(ev):
     differ = [k for k in ("date", "start", "location") if len({f[k] for f in found}) > 1]
 
     def text(f):
-        day, _, clock = snip_to_cal.when_text({**f, "end": None}).partition(", ")
+        day, _, clock = calendar_events.when_text({**f, "end": None}).partition(", ")
         parts = {"date": day, "start": clock or "All day", "location": (f["location"] or "No place")[:24]}
         return ", ".join(parts[k] for k in differ)
     return [(text(f), f) for f in found]
@@ -620,13 +619,13 @@ def _choices(ev):
 
 def create_events(events, minutes=None):
     """Put the events on the calendar, with a popup this many minutes before."""
-    import snip_to_cal
-    minutes = snip_to_cal.REMINDER_MIN if minutes is None else minutes
-    svc = snip_to_cal.calendar_service()
+    import calendar_events
+    minutes = calendar_events.REMINDER_MIN if minutes is None else minutes
+    svc = calendar_events.calendar_service()
     created, failed = [], []
     for ev in events:
         try:    # one bad event must not hide the ones already added, which need their Undo
-            body = snip_to_cal.to_body(ev)
+            body = calendar_events.to_body(ev)
             body["reminders"]["overrides"][0]["minutes"] = minutes
             res = svc.events().insert(calendarId="primary", body=body).execute()
             created.append({"id": res["id"], "link": res.get("htmlLink"), "ev": ev, "minutes": minutes})
@@ -639,21 +638,21 @@ def create_events(events, minutes=None):
 
 def events_result(created, failed=()):
     """The card for added events, with Undo and Open."""
-    import snip_to_cal
+    import calendar_events
     n, minutes = len(created), created[0]["minutes"]
     reminder = f"{_length(minutes)} reminder" if minutes else "reminder at that time"
     entries, asks = [], False
 
     def pick(c, new):
         """The answer to "which one?": change the event that was added."""
-        body = snip_to_cal.to_body(new)
+        body = calendar_events.to_body(new)
         body["reminders"]["overrides"][0]["minutes"] = c["minutes"]
-        snip_to_cal.calendar_service().events().update(calendarId="primary", eventId=c["id"], body=body).execute()
+        calendar_events.calendar_service().events().update(calendarId="primary", eventId=c["id"], body=body).execute()
         c["ev"] = new
         return replace(events_result(created, failed), changed="")      # it was already noted as added
     for c in created:
         ev = c["ev"]
-        detail = snip_to_cal.when_text(ev) + (f" · {ev['location']}" if ev.get("location") else "")
+        detail = calendar_events.when_text(ev) + (f" · {ev['location']}" if ev.get("location") else "")
         picks = _choices(ev) if ev.get("unsure") else []
         if len(picks) > 1:
             asks = True
@@ -664,7 +663,7 @@ def events_result(created, failed=()):
     changed = f"“{', '.join(c['ev']['title'] for c in created)}” was added to your calendar"
 
     def undo():
-        svc, left = snip_to_cal.calendar_service(), []
+        svc, left = calendar_events.calendar_service(), []
         for c in created:
             try:
                 svc.events().delete(calendarId="primary", eventId=c["id"]).execute()
