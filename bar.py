@@ -45,9 +45,8 @@ ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
-QUICK_CARD_S = 0.5          # a plain success is gone this long after you send it
+QUICK_CARD_S = 0.5          # time on screen, starting with the first result frame
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
-MIN_CARD_S = 0.3            # but it always shows this long, if the action itself took a while
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
@@ -106,6 +105,7 @@ class Bar:
         self.prev = None        # window to give focus back to
         self.request = 0        # goes up per request; an answer to an older one never reopens the bar
         self.waiting = False
+        self._quick_control = False
         self.sent = ""          # the latest request's text
         self.escaped_at = 0     # when the bar last took an Esc, which the card must leave alone
         self.left_at = 0        # when you last clicked away from one that was still going
@@ -231,7 +231,7 @@ class Bar:
             self.close(give_back=False)
             if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
                 self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
-            elif left:
+            elif left and not self._quick_control:
                 self.show_card(actions.Result(self.sent, seconds=30), pending=True)
 
     def _cursor_moved(self):
@@ -269,8 +269,9 @@ class Bar:
         draw_glass_pill(canvas, orb_x, orb_y, orb_sz, orb_sz, orb_sz // 2,
                         fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 100))
         ocx, ocy = orb_x + orb_sz // 2, orb_y + orb_sz // 2
-        self.pill_lw.spinner = (ocx, ocy, self.px(8), max(2, self.px(2))) if self.waiting else None
-        if not self.waiting:
+        thinking = self.waiting and not self._quick_control
+        self.pill_lw.spinner = (ocx, ocy, self.px(8), max(2, self.px(2))) if thinking else None
+        if not thinking:
             draw_icon(canvas, "search", ocx, ocy, self.px(16), color=(255, 255, 255, 232))
 
         # Right-side controls (NO Alt+Space hint!)
@@ -278,7 +279,7 @@ class Bar:
         text = self.text.get()
         right_reserve = 0
         self._clear_hit = self._shot_hit = None
-        if self.waiting:
+        if thinking:
             lbl = "Thinking…"
             lw = self.f_badge.measure(lbl) + self.px(22)
             lh = self.px(26)
@@ -289,7 +290,7 @@ class Bar:
             text_ops.append((lx + (lw - self.f_badge.measure(lbl)) // 2,
                              ly + (lh - self.f_badge.height) // 2, lbl, self.f_badge, (255, 255, 255, 210)))
             right_reserve = lw + self.px(12)
-        elif text:
+        elif text and not self.waiting:
             csz = self.px(24)
             cx = pad + w - self.px(18) - csz
             cy = pad + (h - csz) // 2
@@ -801,6 +802,7 @@ class Bar:
 
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
+        self._quick_control = False
         self.hover_idx = -1
         self._clear_hover = False
         self._scroll_x = 0
@@ -986,8 +988,17 @@ class Bar:
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot
         self.sent = text
+        # Keep the text in place for local media keys. Don't flash a loading card or
+        # run the full router on the Tk thread just to decide whether to show one.
+        if call:
+            control = call[1].get("action") if call[0] == "control_pc" else None
+        else:
+            control = None if wrong else router.known_control(text)
+        self._quick_control = control in actions.KEYS
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
+        stay = stay or self._quick_control
+        snipping = not stay and actions.snip_phrase(text)
         if stay:
             self.request += 1
             self.typed += 1
@@ -995,9 +1006,9 @@ class Bar:
             self.entry.configure(state="disabled")
             self.show_rows([], -1)
         else:
-            self.close(fade=False)
+            self.close(fade=not snipping)
         # a snip needs the screen to itself
-        if not stay and not actions.snip_phrase(text) and (wrong or not router.shows_itself(text, call)):
+        if not stay and not snipping and (wrong or not router.shows_itself(text, call)):
             self.show_card(actions.Result(text, seconds=30), pending=True, spot=self.spot())
             waiting = self.card
             self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and self.show_card(
@@ -1054,16 +1065,17 @@ class Bar:
                 self.show_card(actions.Result("Files are in the bar", notes=result.notes, saved=result.saved,
                                               request=result.request, seconds=10))
             return
-        if in_bar:
-            self.close(give_back=not result.took_focus, fade=False)
-        elif stay and result.files and not left:     # Esc dropped the search
+        if not in_bar and stay and result.files and not left:     # Esc dropped the search
             return
         tone(result.ok)
         if result.ok and result.shows_itself and not (result.notes or result.saved or result.guess):
             if self.card and self.card._icon == "busy":
                 self.card.close()
-            return
-        self.show_card(result, spot=self.spot() if took <= INSTANT_S and not left else None, start=start)
+        else:
+            self.show_card(result, spot=self.spot() if took <= INSTANT_S and not left else None)
+        if in_bar:
+            # The replacement is already on screen before the pill starts to fade.
+            self.close(give_back=not result.took_focus)
 
     def open_path(self, path):
         try:
@@ -1080,13 +1092,11 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None, start=None):
-        """start: when the request was sent, which a plain success counts its time from."""
+    def show_card(self, result, pending=False, spot=None):
         from_size = None
-        if self.card:
-            if self.card.shown and self.card._icon == "busy" and self.card.spot == spot and not pending:
-                from_size = self.card._card_size
-            self.card.close(fade=False)
+        previous = self.card
+        if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
+            from_size = previous._card_size
         self.card = card = Card(self.root, spot)
         if self.popup:      # sit above the reminder, which stays in the corner
             card.lift = self.popup._card_size[1] + self.px(10)
@@ -1187,12 +1197,15 @@ class Bar:
                 card.buttons(fixes, correction=True)
         seconds = result.seconds
         if spot and not pending and not by_haiku and only_confirms(result):
-            seconds = max(MIN_CARD_S, QUICK_CARD_S - (time.time() - start if start else 0))
+            seconds = QUICK_CARD_S
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not pending and (not seconds or seconds > QUICK_CARD_S)
-        card.show(build, close_after=seconds, icon=icon, from_size=from_size)
+        strip = self._live.blurred if (self.pill_lw.shown or pending) and spot == self.spot() else None
+        card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip)
+        if previous:
+            previous.close(fade=False)
         if not pending and not seconds:     # it doesn't time out, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:

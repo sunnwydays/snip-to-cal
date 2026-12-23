@@ -1,6 +1,6 @@
 # UI challenges
 
-The **Alt+Space** bar should accept the first keystroke immediately. A result can replace a loading card at any point in its animation. Quick confirmations keep their original deadline.
+The **Alt+Space** bar should accept the first keystroke immediately. A result can replace a loading card at any point in its animation. A quick confirmation gets half a second on screen from its first frame.
 
 [bar.py](../bar.py) handles input, suggestions and request timing. [glass.py](../glass.py) draws the windows and runs the animations. See [Using the bar](bar.md) for controls and setup.
 
@@ -61,7 +61,13 @@ The app keeps its own motion settings even when Windows animation effects are of
 | Loading card grows into an answer | 176 ms smoothstep | Accelerate and settle in both dimensions. Keep the top centre fixed at the bar or the bottom right fixed in the corner. |
 | Dismiss | 90 ms cubic ease-out | Let clicks through while fading. Skip the exit fade for quick timeouts, snips and immediate replacements. |
 
-The original 110 ms ease-out covered most of the expansion in the first few frames. Smoothstep, `t²(3 − 2t)`, starts and ends at zero speed. `_reveal_card()` crops the finished answer and blends in the moving edges. This keeps the type at its final size throughout. Quick confirmations still aim to close 0.5 seconds after sending, with at least 0.3 seconds allotted when the result arrives late.
+The original 110 ms ease-out covered most of the expansion in the first few frames. Smoothstep, `t²(3 − 2t)`, starts and ends at zero speed. `_reveal_card()` crops the finished answer and blends in the moving edges. This keeps the type at its final size throughout.
+
+### Quick confirmations
+
+Previously the bar subtracted the request time, then the card counted capture and drawing against the time left. A slow first frame could turn the confirmation into a flash. `Card.show()` now starts a monotonic timer after presenting the first frame. Quick confirmations skip further screen grabs, hover extensions and the exit fade so the half-second timeout stays predictable.
+
+For recognised media keys, keep the pill visible without a spinner until the result is ready. Present the new card before fading the pill or removing a busy card. When a card fits inside the bar's blurred strip, crop the first backdrop from that strip using their shared top centre. This saves a screen grab during the transition. Longer cards resume live capture after the entrance.
 
 ### Loading wheel
 

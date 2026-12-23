@@ -1680,9 +1680,8 @@ class Card:
             fn = self._btn_hits[key[1]][4]
             fn()
 
-    def show(self, build, close_after=None, icon=None, from_size=None):
+    def show(self, build, close_after=None, icon=None, from_size=None, strip=None):
         """icon: "good", "bad", "busy", "list", "schedule", or None."""
-        asked = time.time()     # drawing the card counts towards close_after
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
@@ -1702,19 +1701,24 @@ class Card:
             x, y = self.spot[0] - w // 2, self.spot[1]
 
         self._place = (w, h, x, y)
-        self._live.grab()
+        if strip is not None and w <= strip.width and h <= strip.height:
+            # A card replacing the bar shares its top edge and horizontal centre.
+            left = strip.width // 2 - w // 2
+            self._live.blurred = strip.crop((left, 0, left + w, h))
+        else:
+            self._live.grab()
         img = self._measure_and_render(backdrop=self._live.blurred)
 
+        self._quick = bool(close_after and close_after <= 0.5)
         self._present(img, from_size)
 
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
         if close_after:
-            self._quick = close_after <= 0.5
-            self.deadline = asked + close_after
-            left = int((self.deadline - time.time()) * 1000)
-            self.timer = self.root.after(max(1, min(500, left)), self._tick)
+            # Neither the request nor drawing the first frame spends the user's reading time.
+            self.deadline = time.perf_counter() + close_after
+            self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)
 
     def dock(self):
         """Move a card that took the bar's place to the corner. Its close timer carries on."""
@@ -1732,14 +1736,16 @@ class Card:
         self.shown = True
         self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
                         anchor_bottom=not self.spot)
-        self._live.start()
+        if not self._quick:  # a capture on the Tk thread can delay a half-second timeout
+            self._live.start()
 
     def _tick(self):
         self.timer = None
-        if self.hover:
-            self.deadline = max(self.deadline, time.time() + 5)
-        if time.time() >= self.deadline:
+        now = time.perf_counter()
+        if self.hover and not self._quick:
+            self.deadline = max(self.deadline, now + 5)
+        if now >= self.deadline:
             self.close(fade=not self._quick)
         else:
-            left = int((self.deadline - time.time()) * 1000) + 1
+            left = int((self.deadline - now) * 1000) + 1
             self.timer = self.root.after(max(1, min(500, left)), self._tick)

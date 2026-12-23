@@ -18,7 +18,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
 | "open github.com" | Opens the website | No |
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
-| "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for exact phrases |
+| "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -62,9 +62,11 @@ Use **×** at the top right to dismiss a result without choosing anything. On a 
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows:** where the bar was if it takes up to 3 seconds, otherwise in the bottom-right corner. Where the bar was, a plain success like "Opened Notepad" is gone half a second after you send it. Answers, errors and cards with something to press (such as **Undo**, or **Wrong** when Haiku picked the action) stay longer, and so does everything in the corner. Resting the mouse on a card keeps it open. Cards never take keyboard focus.
+**Where the answer shows** depends on how long the request takes. Up to 3 seconds, the answer replaces the bar. Slower answers appear in the bottom-right corner. A simple confirmation that replaces the bar stays for **0.5 seconds from when it first appears**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
 
-**No card** when you can see or hear that it worked: web searches, opening a website, volume, mute, lock and sleep. You still get the sound, and a card if it fails or has a correction to report. There's no **Wrong** button then, so use **Fix** in the bar. Play/pause and next/previous keep their card.
+For recognised media controls, the bar stays in place while the key is sent. Play/pause and next/previous fade straight into a confirmation without a loading wheel.
+
+**No card** for successful web searches, opening a website, volume, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
