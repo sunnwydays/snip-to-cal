@@ -829,6 +829,11 @@ def _render_icon(name, size, color):
     if name == "search":
         d.ellipse((p(4.0), p(4.0), p(17.5), p(17.5)), outline=color, width=sw)
         line(16.0, 16.0, 20.4, 20.4, w=sw)
+    elif name == "correct":
+        poly([(9, 4), (3, 10), (9, 16)])
+        line(3, 10, 14, 10)
+        d.arc((p(8), p(10), p(21), p(22)), 270, 360, fill=color, width=sw)
+        line(21, 16, 21, 19)
     elif name == "clear":
         line(6.8, 6.8, 17.2, 17.2, w=sw_bold)
         line(17.2, 6.8, 6.8, 17.2, w=sw_bold)
@@ -1281,6 +1286,7 @@ class Card:
         self._page = 1
         self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
+        self.dismissible = False
         self._close_hit = None    # (x0, y0, x1, y1)
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._pressed = None
@@ -1351,8 +1357,8 @@ class Card:
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
 
-    def buttons(self, specs):
-        self._items.append(("buttons", list(specs)))
+    def buttons(self, specs, *, correction=False):
+        self._items.append(("buttons", list(specs), correction))
 
     # ---- layout & rendering
 
@@ -1373,7 +1379,7 @@ class Card:
         ops = []
         y = pad_y
         content_w = min_w - pad_x * 2 - icon_col
-        close_reserve = px(28) if self._has_list else 0
+        close_reserve = px(32) if self._has_list or self.dismissible else 0
 
         for item in self._items:
             kind = item[0]
@@ -1433,29 +1439,34 @@ class Card:
             elif kind == "label":
                 _, text, fg, bold, size = item
                 fnt = gdi_font("semibold" if bold else "regular", px(size))
-                lines = wrap_text_gdi(text, fnt, max_body)
+                reserve = 0 if ops else close_reserve
+                lines = wrap_text_gdi(text, fnt, max_body - reserve)
                 for ln in lines:
-                    content_w = max(content_w, min(max_body, fnt.measure(ln)))
+                    content_w = max(content_w, min(max_body, fnt.measure(ln) + reserve))
                 lh = fnt.height
                 step = lh + px(3)
                 ops.append(("label", y, lines, fnt, fg, step))
                 y += lh + (len(lines) - 1) * step + px(4)
             elif kind == "buttons":
-                _, specs = item
+                _, specs, correction = item
+                if correction:
+                    ops.append(("divider", y + px(5)))
+                    y += px(8)
                 bh, gap = px(30), px(CONTROL_GAP)
                 btn_infos = []
                 bx = 0
+                padding = px(40 if correction else 28)
                 for label, fn in specs:
-                    label = fit_text_gdi(label, f_btn, max_body - px(28), middle=True)
-                    bw = f_btn.measure(label) + px(28)
+                    label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
+                    bw = f_btn.measure(label) + padding
                     if bx and bx + bw > max_body:
-                        ops.append(("buttons", y + px(6), btn_infos, bh))
+                        ops.append(("buttons", y + px(6), btn_infos, bh, correction))
                         y += bh + gap
                         btn_infos, bx = [], 0
                     btn_infos.append((bx, bw, bh, label, fn))
                     content_w = max(content_w, bx + bw)
                     bx += bw + gap
-                ops.append(("buttons", y + px(6), btn_infos, bh))
+                ops.append(("buttons", y + px(6), btn_infos, bh, correction))
                 y += px(6) + bh + px(4)
 
         card_w = max(min_w, min(max_w, content_w + pad_x * 2 + icon_col))
@@ -1509,24 +1520,24 @@ class Card:
         self._btn_hits = []
         self._close_hit = self._track = None
         btn_global_idx = 0
+        if close_reserve:
+            csz = px(22)
+            cx0 = body_right - csz
+            cy0 = pad + pad_y + (f_header.height - csz) // 2
+            hov = self._hover_key == ("close",)
+            down = hov and self._pressed == self._hover_key
+            draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
+                            fill=(255, 255, 255, 82 if down else 48 if hov else 22),
+                            border=(255, 255, 255, 76 if hov else 40))
+            draw_icon(canvas, "clear", cx0 + csz // 2, cy0 + csz // 2, px(10),
+                      color=(255, 255, 255, 245 if hov else 185))
+            self._close_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
 
         for op in ops:
             kind = op[0]
             if kind == "header":
                 _, oy, title, subtitle, lh = op
                 text_ops.append((bx_start, pad + oy, title, f_header, PRIMARY))
-                csz = px(22)
-                cx0 = body_right - csz
-                cy0 = pad + oy + (lh - csz) // 2
-                hov = self._hover_key == ("close",)
-                down = hov and self._pressed == self._hover_key
-                draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
-                                fill=(255, 255, 255, 82 if down else 48 if hov else 22),
-                                border=(255, 255, 255, 76 if hov else 40))
-                draw_icon(canvas, "clear", cx0 + csz // 2, cy0 + csz // 2, px(10),
-                          color=(255, 255, 255, 245 if hov else 185))
-                draw = ImageDraw.Draw(canvas)
-                self._close_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
                 if subtitle:
                     sw = f_sub.measure(subtitle)
                     text_ops.append((cx0 - px(10) - sw, pad + oy + (lh - f_sub.height) // 2,
@@ -1576,14 +1587,21 @@ class Card:
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "buttons":
-                _, oy, btn_infos, bh = op
+                _, oy, btn_infos, bh, correction = op
                 for bx_rel, bw, bh, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
                     is_primary = (label in ("Open", "Add anyway", "Copy"))
                     hov = self._hover_key == ("btn", btn_global_idx)
                     down = hov and self._pressed == self._hover_key
-                    if is_primary:
+                    if correction:
+                        # A text link under the choices, with a return arrow and no glass outline.
+                        tcol = (255, 217, 159, 255)
+                        if hov:
+                            draw_glass_pill(canvas, bx0, by0, bw, bh, px(9),
+                                            fill=(255, 188, 90, 58 if down else 30))
+                        draw_icon(canvas, "correct", bx0 + px(14), by0 + bh // 2, px(15), color=tcol)
+                    elif is_primary:
                         fill = (255, 255, 255, 190 if down else 250 if hov else 230)
                         bdr = (255, 255, 255, 255)
                         tcol = (14, 16, 24, 255)
@@ -1591,11 +1609,13 @@ class Card:
                         fill = (255, 255, 255, 82 if down else 50 if hov else 28)
                         bdr = (255, 255, 255, 88 if hov else 52)
                         tcol = (255, 255, 255, 248)
-                    draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
-                                    fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
-                    draw = ImageDraw.Draw(canvas)
+                    if not correction:
+                        draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
+                                        fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
+                        draw = ImageDraw.Draw(canvas)
                     tw = f_btn.measure(label)
-                    text_ops.append((bx0 + (bw - tw) // 2, by0 + (bh - f_btn.height) // 2,
+                    tx = bx0 + (px(28) if correction else (bw - tw) // 2)
+                    text_ops.append((tx, by0 + (bh - f_btn.height) // 2,
                                      label, f_btn, tcol))
                     self._btn_hits.append((bx0, by0, bx0 + bw, by0 + bh, fn))
                     btn_global_idx += 1

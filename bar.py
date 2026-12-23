@@ -1176,18 +1176,22 @@ class Bar:
                 feedback.append((copied[0] if copied else "Copy", copy))
             if result.saved:
                 feedback.append(("Undo save", undo_save))
-            if result.guess:
-                feedback.append(("Wrong app", lambda: (card.close(), self.wrong_app(result.guess))))
-            if by_haiku:
-                feedback.append(("Wrong", lambda: (card.close(), self.correct(result.request))))
             if feedback:
                 card.buttons(feedback)
+            fixes = []
+            if result.guess:
+                fixes.append(("Wrong app", lambda: (card.close(), self.wrong_app(result.guess))))
+            if by_haiku:
+                fixes.append(("Wrong", lambda: (card.close(), self.correct(result.request))))
+            if fixes:
+                card.buttons(fixes, correction=True)
         seconds = result.seconds
         if spot and not pending and not by_haiku and only_confirms(result):
             seconds = max(MIN_CARD_S, QUICK_CARD_S - (time.time() - start if start else 0))
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
+        card.dismissible = not pending and (not seconds or seconds > QUICK_CARD_S)
         card.show(build, close_after=seconds, icon=icon, from_size=from_size)
         if not pending and not seconds:     # it doesn't time out, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))

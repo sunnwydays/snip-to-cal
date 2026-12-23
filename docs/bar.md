@@ -50,6 +50,8 @@ You can type as soon as the bar appears. While a request runs, the white arc spe
 
 Buttons, chips and rows light up under the pointer. Press and release on the same control to use it. Drag away before releasing to cancel. If search results change while you're pressing a row, the click is cancelled.
 
+Use **×** at the top right to dismiss a result without choosing anything. On a file card, the amber **Wrong** link below the divider lets you correct the request. Only the filename buttons open files.
+
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
 
 | Key | Does |
