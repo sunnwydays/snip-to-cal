@@ -1318,6 +1318,16 @@ class Card:
             left = int((self.deadline - time.time()) * 1000)
             self.timer = self.root.after(max(1, min(500, left)), self._tick)
 
+    def dock(self):
+        """Move a card that took the bar's place to the corner. Its close timer carries on."""
+        self.spot = None
+        w, h = self._card_size
+        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
+        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
+        self._backdrop = capture_blur(x, y, w, h)
+        self._place = (w, h, x, y)
+        self._rise(self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle))
+
     def _rise(self, img, step=0, steps=9):
         if not self.root.winfo_exists():
             return

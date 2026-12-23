@@ -105,6 +105,8 @@ class Bar:
         self.prev = None        # window to give focus back to
         self.request = 0        # goes up per request; an answer to an older one never reopens the bar
         self.waiting = False
+        self.sent = ""          # the latest request's text
+        self.left_at = 0        # when you last clicked away from one that was still going
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.hover_idx = -1
         self.hits = []          # (x0, y0, x1, y1, row_index) in sheet layered-window coords
@@ -210,16 +212,23 @@ class Bar:
             self._caret_timer = None
         if self.pill_lw.shown:
             self.render_pill(show=False)
+        # Was it you (a click or Alt+Tab), or an app opening? Only known while the button is still down
+        you = held(win32con.VK_LBUTTON, win32con.VK_RBUTTON, win32con.VK_MBUTTON, win32con.VK_MENU)
         # Wait for Windows to finish moving focus before asking where it went
-        self.root.after(50, self._close_if_left)
+        self.root.after(50, self._close_if_left, you)
 
-    def _close_if_left(self):
-        """Clicking or switching anywhere outside the bar hides it."""
+    def _close_if_left(self, you=False):
+        """Clicking or switching anywhere outside the bar hides it. A request that was sent carries on."""
         if self.pill_lw.shown and win32gui.GetForegroundWindow() not in (self.pill_lw.hwnd, self.sheet_lw.hwnd):
             filling_in = self.waiting and self.asked
+            left = self.waiting and you
+            if left:
+                self.left_at = time.time()
             self.close(give_back=False)
             if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
                 self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
+            elif left:
+                self.show_card(actions.Result(self.sent, seconds=30), pending=True)
 
     def _cursor_moved(self):
         self._reset_caret()
@@ -942,6 +951,7 @@ class Bar:
         wrong, self.correcting = self.correcting, None
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot
+        self.sent = text
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         if stay:
@@ -986,9 +996,12 @@ class Bar:
     def done(self, result, request, stay, start):
         took = time.time() - start
         in_bar = stay and request == self.request
+        left = self.left_at >= start      # you clicked away, so it all goes to the corner
         if result.quiet:
             if in_bar:
                 self.close()
+            elif left and self.card:
+                self.card.close()
             return
         if in_bar and result.files:
             self.waiting = False
@@ -1000,10 +1013,10 @@ class Bar:
             return
         if in_bar:
             self.close(give_back=not result.took_focus)
-        elif stay and result.files:
+        elif stay and result.files and not left:     # Esc dropped the search
             return
         tone(result.ok)
-        self.show_card(result, spot=self.spot() if took <= INSTANT_S else None, start=start)
+        self.show_card(result, spot=self.spot() if took <= INSTANT_S and not left else None, start=start)
 
     def open_path(self, path):
         try:
@@ -1040,7 +1053,7 @@ class Bar:
                     res.request.setdefault("left", []).append(res.changed)
                 if res.undid and res.request is not None and res.undid in res.request.get("left", []):
                     res.request["left"].remove(res.undid)
-                self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=spot)))
+                self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=card.spot)))
             threading.Thread(target=work, daemon=True).start()
 
         def undo_save():
@@ -1051,7 +1064,7 @@ class Bar:
                 corrections.forget(said)
                 return actions.Result("Forgotten", [f"“{said}” isn't saved any more"])
             res = router._safely({}, forget)
-            self.show_card(res, spot=spot)
+            self.show_card(res, spot=card.spot)
 
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
@@ -1123,6 +1136,23 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
+        if spot:
+            self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
+
+    def _watch_click(self, card, was_down):
+        """A card where the bar was moves to the corner when you click outside it.
+        It never has focus, so there is no event for that: look at the mouse instead."""
+        if self.card is not card or not card.lw.shown:
+            return
+        down = held(win32con.VK_LBUTTON, win32con.VK_RBUTTON)
+        if down and not was_down:       # not the click that sent the request
+            w, h, x, y = card._place
+            mx, my = win32api.GetCursorPos()
+            if not (x <= mx <= x + w and y <= my <= y + h):
+                self.left_at = time.time()
+                card.dock()
+                return
+        self.root.after(30, self._watch_click, card, down)
 
     # ---- reminders
 

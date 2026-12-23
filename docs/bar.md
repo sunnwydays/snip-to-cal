@@ -53,7 +53,7 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 | Enter | Runs the highlighted row |
 | Up, Down | Moves the highlight |
 | Alt+Space again | Stops or restarts Wispr Flow. Closes the bar if Wispr Flow isn't running or an answer is on its way |
-| Esc, or clicking another window | Closes the bar |
+| Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
 **Where the answer shows:** where the bar was if it takes up to 3 seconds, otherwise in the bottom-right corner. Where the bar was, a plain success like "Opened Notepad" is gone half a second after you send it. Answers, errors and cards with something to press (such as **Undo**, or **Wrong** when Haiku picked the action) stay longer, and so does everything in the corner. Resting the mouse on a card keeps it open. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
