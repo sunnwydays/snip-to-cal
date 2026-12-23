@@ -362,7 +362,7 @@ def handle(text, call=None, shot=None, wrong=None):
             if actions.learn(guess, calls[0][1]["name"]):
                 row["learned"] = guess
                 result.lines.append(f"“{guess}” will open this from now on")
-        if result.ok and guess:
+        if result.ok and guess and by_haiku:
             result.guess, result.seconds = guess, 6
         return result
     result = _safely(row, go)

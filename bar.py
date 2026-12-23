@@ -955,6 +955,8 @@ class Bar:
             res = router._safely({}, forget)
             self.show_card(res, spot=spot)
 
+        # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
+        by_haiku = result.request is not None and bool(result.request.get("haiku"))
         copied = []
 
         def copy():
@@ -1012,12 +1014,12 @@ class Bar:
                 feedback.append(("Undo save", undo_save))
             if result.guess:
                 feedback.append(("Wrong app", lambda: (card.close(), self.wrong_app(result.guess))))
-            if result.request is not None:
+            if by_haiku:
                 feedback.append(("Wrong", lambda: (card.close(), self.correct(result.request))))
             if feedback:
                 card.buttons(feedback)
         seconds = result.seconds
-        if not pending and result.request is not None and seconds:
+        if not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
