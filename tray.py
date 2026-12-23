@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from PIL import Image
 
 import actions
+import corrections
 from bar import Bar
 
 ROOT = Path(__file__).resolve().parent
@@ -27,10 +28,10 @@ def run(*args):
     subprocess.Popen([str(PYTHONW), str(SCRIPT), *args], cwd=ROOT)
 
 
-def edit_nicknames():
-    if not actions.NICKNAMES.exists():
-        actions.NICKNAMES.write_text("{}", encoding="utf-8")
-    subprocess.Popen(["notepad.exe", str(actions.NICKNAMES)])
+def edit(path, empty):
+    if not path.exists():
+        path.write_text(empty, encoding="utf-8")
+    subprocess.Popen(["notepad.exe", str(path)])
 
 
 def main():
@@ -47,7 +48,8 @@ def main():
     icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Snip to Calendar", pystray.Menu(
         pystray.MenuItem("Snip screen", lambda: run(), default=True),
         pystray.MenuItem("Manual snip", lambda: run("--snip")),
-        pystray.MenuItem("Edit app nicknames", edit_nicknames),
+        pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
+        pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
         pystray.MenuItem("Quit", quit_app),
     ))
     icon.run_detached()
