@@ -271,6 +271,22 @@ def wrap_text_gdi(text, gfont, max_w):
     return lines or [""]
 
 
+@lru_cache(maxsize=512)
+def _text_mask(text, gfont, color):
+    """The text's shape as an alpha mask, 2 px larger on every side. Never draw on it: it's shared."""
+    f2 = gfont.font2x
+    pad2 = 4
+    w2 = max(2, int(round(f2.getlength(text))) + pad2 * 2)
+    asc2, desc2 = f2.getmetrics()
+    h2 = asc2 + desc2 + pad2 * 2
+    w2, h2 = w2 + (w2 & 1), h2 + (h2 & 1)      # even, for a clean 2x -> 1x Lanczos downsample
+    mask2 = Image.new("L", (w2, h2), 0)
+    ImageDraw.Draw(mask2).text((pad2, pad2), text, font=f2, fill=255)
+    mask = mask2.resize((w2 // 2, h2 // 2), Image.LANCZOS).point(_LUT_LIGHT if sum(color[:3]) >= 384 else _LUT_DARK)
+    alpha = color[3] if len(color) == 4 else 255
+    return mask.point(lambda v: v * alpha // 255) if alpha < 255 else mask
+
+
 def render_gdi_texts(canvas_rgba, ops):
     """Composite text ops using 2x-supersampled FreeType with gamma lift (smooth curves, zero fringing).
     Each op is (x, y, text, gfont, color) or (x, y, text, gfont, color, clip_rect).
@@ -287,29 +303,9 @@ def render_gdi_texts(canvas_rgba, ops):
         if not text:
             continue
 
-        f2 = gfont.font2x
+        mask = _text_mask(text, gfont, color)
+        r, g, b = color[:3]
         pad1 = 2
-        pad2 = pad1 * 2
-        w2 = max(2, int(round(f2.getlength(text))) + pad2 * 2)
-        # Ensure even dimensions for clean 2x -> 1x Lanczos downsample
-        if w2 & 1:
-            w2 += 1
-        asc2, desc2 = f2.getmetrics()
-        h2 = asc2 + desc2 + pad2 * 2
-        if h2 & 1:
-            h2 += 1
-
-        mask2 = Image.new("L", (w2, h2), 0)
-        ImageDraw.Draw(mask2).text((pad2, pad2), text, font=f2, fill=255)
-        mask = mask2.resize((w2 // 2, h2 // 2), Image.LANCZOS)
-
-        r, g, b = color[0], color[1], color[2]
-        lut = _LUT_LIGHT if (r + g + b) >= 384 else _LUT_DARK
-        mask = mask.point(lut)
-        alpha = color[3] if len(color) == 4 else 255
-        if alpha < 255:
-            mask = mask.point(lambda v, a=alpha: v * a // 255)
-
         dx = int(round(x)) - pad1
         dy = int(round(y)) - pad1
         mw, mh = mask.size
@@ -657,12 +653,19 @@ def _cached_mask_and_shadow(w, h, rad, pad):
     return mask, shadow, sheen, rim
 
 
+_SURFACES = []      # the latest few (backdrop, key, canvas), so redrawing over an unchanged screen is quick
+
+
 def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0), tint=None):
     """Build a per-pixel-alpha Liquid Glass surface with shadow, blur, adaptive airy tint, sheen & prismatic rim.
     Returns (canvas_rgba, pad).
     """
     w, h, pad = max(2, int(w)), max(2, int(h)), max(0, int(pad))
     rad = min(int(radius), h // 2)
+    key = (w, h, rad, pad, tuple(bg_offset), tint)
+    for behind, k, canvas in _SURFACES:
+        if behind is backdrop and k == key:
+            return canvas.copy(), pad
     mask, shadow, sheen, rim = _cached_mask_and_shadow(w, h, rad, pad)
 
     canvas = shadow.copy()
@@ -689,15 +692,22 @@ def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0),
 
     glass.putalpha(mask.copy())
     canvas.alpha_composite(glass, (pad, pad))
-    return canvas, pad
+    _SURFACES.append((backdrop, key, canvas))
+    del _SURFACES[:-6]
+    return canvas.copy(), pad
 
 
 def draw_glass_pill(canvas, x, y, w, h, radius, fill, border=None, top_sheen=None):
     """Draw a 4x-supersampled translucent RGBA pill/rounded-rect composited onto canvas."""
-    w, h = max(2, int(w)), max(2, int(h))
+    pill = _glass_pill_img(max(2, int(w)), max(2, int(h)), int(radius), fill, border, top_sheen)
+    canvas.alpha_composite(pill, (int(x), int(y)))
+
+
+@lru_cache(maxsize=256)
+def _glass_pill_img(w, h, radius, fill, border, top_sheen):
     k = 4
     w4, h4 = w * k, h * k
-    rad4 = min(int(radius) * k, (h4 - 1) // 2)
+    rad4 = min(radius * k, (h4 - 1) // 2)
     layer = Image.new("RGBA", (w4, h4), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     b_col = border if border else None
@@ -714,8 +724,7 @@ def draw_glass_pill(canvas, x, y, w, h, radius, fill, border=None, top_sheen=Non
         ts_a = top_sheen[3] if len(top_sheen) > 3 else 180
         ts.putalpha(smask.point(lambda v: v * ts_a // 255))
         layer = Image.alpha_composite(layer, ts)
-    small = layer.resize((w, h), Image.LANCZOS)
-    canvas.alpha_composite(small, (int(x), int(y)))
+    return layer.resize((w, h), Image.LANCZOS)
 
 
 @lru_cache(maxsize=8)
@@ -931,16 +940,20 @@ class LayeredWindow:
         self.shown = False
         self.last_img = None
         self.rect = (0, 0, 0, 0)
+        self._placed = None     # the size and place tkinter was last given
 
     def present(self, img_rgba, x, y, show=True):
         w, h = img_rgba.size
         self.last_img = img_rgba
         self.rect = (int(x), int(y), w, h)
-        self.win.geometry(f"{w}x{h}+{int(x)}+{int(y)}")
-        if show and not self.shown:
-            self.win.deiconify()
-            self.shown = True
-        self.win.update_idletasks()
+        opening = show and not self.shown
+        if opening or self.rect != self._placed:    # this also runs waiting redraws, so not on every key
+            self._placed = self.rect
+            self.win.geometry(f"{w}x{h}+{int(x)}+{int(y)}")
+            if opening:
+                self.win.deiconify()
+                self.shown = True
+            self.win.update_idletasks()
         return _update_layered(self.hwnd, img_rgba, int(x), int(y))
 
     def move(self, x, y):
