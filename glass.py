@@ -37,7 +37,7 @@ TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
-COLLAPSE_MS = 192
+COLLAPSE_MS = 160
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 

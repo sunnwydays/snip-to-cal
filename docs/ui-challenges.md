@@ -58,7 +58,7 @@ The app keeps its own motion settings even when Windows animation effects are of
 | Open the bar, sheet or card | 110 ms cubic ease-out | Draw the first frame immediately. Use the latest input on every frame. |
 | Hover | 75 ms cubic ease-out | Keep the target in place while its highlight changes. |
 | Background change | 135 ms cubic ease-out | Leave the glass still if the capture hasn't changed. |
-| Bar and results shrink into a single-line notification | 192 ms smoothstep | Hold the top centre fixed. Fade the query, then reveal the new label at its final text size. |
+| Bar and results shrink into a single-line notification | 160 ms smoothstep | Hold the top centre fixed. Fade the query, then reveal the new label at its final text size. |
 | Loading card grows into an answer | 176 ms smoothstep | Accelerate and settle in both dimensions. Keep the top centre fixed at the bar or the bottom right fixed in the corner. |
 | Dismiss | 90 ms cubic ease-out | Let clicks through while fading. Skip the exit fade for quick timeouts, snips and immediate replacements. |
 
