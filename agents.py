@@ -44,6 +44,10 @@ WRAPPED = re.compile(r'["“]([^"“”]*)["”][.?!]?')     # dictation sometim
 class Problem(Exception):
     """Why it stopped: a title and a line for the card."""
 
+
+class Draft(Problem):
+    """The box already holds something, so the card asks what to do."""
+
 # ---------------------------------------------------------------- what was asked
 
 
@@ -230,8 +234,9 @@ def _claude_has_draft(box):
     return True  # no button to go by: leave the box alone
 
 
-def _empty_box(agent, get_box, get_opener, hwnd, has_draft=_text_of):
-    """The agent's box, focused. Opens its panel if needed."""
+def _box(agent, get_box, get_opener, hwnd, mode, has_draft=_text_of):
+    """The agent's box, focused, and whether it holds a draft. Opens its panel if needed.
+    Without a mode (replace or append), a draft stops it."""
     import uiautomation as auto
     found = _wait(lambda: get_box() or get_opener(), PANEL_S)
     if not found:
@@ -242,8 +247,9 @@ def _empty_box(agent, get_box, get_opener, hwnd, has_draft=_text_of):
         box = _wait(get_box, PANEL_S)
     if not box:
         raise Problem(f"{agent} didn't open in time", "Ask again once it's open")
-    if has_draft(box):
-        raise Problem(f"{agent} already has a draft", "Left it alone. Send or clear it, then ask again")
+    draft = bool(has_draft(box))
+    if draft and not mode:
+        raise Draft(f"{agent} already has a draft", "Left it alone so far")
     box.SetFocus()
 
     def focused():
@@ -252,7 +258,7 @@ def _empty_box(agent, get_box, get_opener, hwnd, has_draft=_text_of):
                 (now.ControlType, now.Name, now.ClassName) == (box.ControlType, box.Name, box.ClassName))
     if not _wait(focused, 2):
         raise Problem("Stopped: focus went somewhere else", "Nothing was filled in")
-    return box
+    return box, draft
 
 
 def _with_clipboard(fn):
@@ -291,51 +297,79 @@ def _write_clipboard(contents):
         win32clipboard.SetClipboardData(kind, data)
 
 
-def _paste(box, text):
+def _keys(*keys):
+    """Press the keys together."""
+    for key in keys:
+        win32api.keybd_event(key, 0, 0, 0)
+    for key in reversed(keys):
+        win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+
+
+def _add_to_draft(box, text, mode):
+    """Paste over the draft or after it, and return the check that it arrived."""
+    old = _text_of(box)
+    if mode == "replace":
+        _keys(win32con.VK_CONTROL, ord("A"))
+    else:
+        _keys(win32con.VK_CONTROL, win32con.VK_END)
+
+    def landed():
+        now = _text_of(box)
+        return now == text if mode == "replace" else now != old and now.endswith(text)
+    _paste(box, text if mode == "replace" else " " + text, landed)
+    return landed
+
+
+def _paste(box, text, landed):
     """Paste text, then put the clipboard back. Typed characters arrive in the wrong order in Antigravity."""
     before = _with_clipboard(_read_clipboard)
     private = win32clipboard.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing")
     ours = {win32con.CF_UNICODETEXT: text, private: b"\0"}  # keeps it out of clipboard history
     try:
         _with_clipboard(lambda: _write_clipboard(ours))
-        for key, flag in ((win32con.VK_CONTROL, 0), (ord("V"), 0), (ord("V"), 2), (win32con.VK_CONTROL, 2)):
-            win32api.keybd_event(key, 0, flag, 0)
-        _wait(lambda: _text_of(box) == text, 3)  # the box may show a placeholder until then
+        _keys(win32con.VK_CONTROL, ord("V"))
+        _wait(landed, 3)
     finally:
         _with_clipboard(lambda: _write_clipboard(before))
 
 
-def _fill_claude(win, hwnd, text, new):
+def _fill_claude(win, hwnd, text, mode, new):
     def get_box():
         return _find(win, EDIT, lambda n, c: n == "Message input")
     if not new and get_box():  # the chat on screen
-        box = _empty_box(CLAUDE, get_box, get_box, hwnd, _claude_has_draft)
-        _paste(box, text)
+        box, draft = _box(CLAUDE, get_box, get_box, hwnd, mode, _claude_has_draft)
+        if draft:
+            return _add_to_draft(box, text, mode)
+        _paste(box, text, lambda: _text_of(box) == text)
         return lambda: _text_of(box) == text
     _run_code("--open-url", "--", "vscode://anthropic.claude-code/open?prompt=" + quote(text, safe=""))
     # Every open Claude tab has a box with this name, so look for the one holding the question
     return lambda: _find(win, EDIT, lambda n, c: n == "Message input", text)
 
 
-def _fill_codex(win, hwnd, text, new):
+def _fill_codex(win, hwnd, text, mode, new):
     import uiautomation as auto
-    box = _empty_box(CODEX, lambda: _find(win, EDIT, lambda n, c: "ProseMirror" in c),
-                     lambda: _find(win, BUTTON, lambda n, c: n == "Open Codex Sidebar"), hwnd)
+    box, draft = _box(CODEX, lambda: _find(win, EDIT, lambda n, c: "ProseMirror" in c),
+                      lambda: _find(win, BUTTON, lambda n, c: n == "Open Codex Sidebar"), hwnd, mode)
+    if draft:
+        return _add_to_draft(box, text, mode)
     box.GetPattern(auto.PatternId.ValuePattern).SetValue(text)
     return lambda: _text_of(box) == text
 
 
-def _fill_antigravity(win, hwnd, text, new):
-    box = _empty_box(ANTIGRAVITY, lambda: _find(win, COMBO, lambda n, c: n == "Message input"),
-                     lambda: _find(win, TAB, lambda n, c: n.startswith("Antigravity")), hwnd)
-    _paste(box, text)  # it ignores set text
+def _fill_antigravity(win, hwnd, text, mode, new):
+    box, draft = _box(ANTIGRAVITY, lambda: _find(win, COMBO, lambda n, c: n == "Message input"),
+                      lambda: _find(win, TAB, lambda n, c: n.startswith("Antigravity")), hwnd, mode)
+    if draft:
+        return _add_to_draft(box, text, mode)
+    _paste(box, text, lambda: _text_of(box) == text)  # it ignores set text
     return lambda: _text_of(box) == text
 
 
 FILL = {CLAUDE: _fill_claude, CODEX: _fill_codex, ANTIGRAVITY: _fill_antigravity}
 
 
-def ask_agent(agent, question, project=None, image=None, new=False):
+def ask_agent(agent, question, project=None, image=None, new=False, mode=None):
     """Bring VS Code forward with the question filled in. Call it right after Enter in the bar: it takes focus."""
     text = " ".join(f"{question} {f'Screenshot: {image}' if image else ''}".split())  # a typed newline would send it
     if not text:
@@ -348,7 +382,7 @@ def ask_agent(agent, question, project=None, image=None, new=False):
         try:
             hwnd, opened = _find_window(project)
             _bring_forward(hwnd, [started_in] + (vscode_windows() if opened else []))
-            landed = FILL[agent](auto.ControlFromHandle(hwnd), hwnd, text, new)
+            landed = FILL[agent](auto.ControlFromHandle(hwnd), hwnd, text, mode, new)
             if not _wait(landed, PANEL_S + (START_S if opened else 0)):
                 raise Problem(f"Couldn't check that {agent} got it",
                               "Read it before you send it. If there's nothing, VS Code may be asking "
@@ -356,6 +390,15 @@ def ask_agent(agent, question, project=None, image=None, new=False):
             where = _project_of(hwnd)
             return Result(f"{agent} is ready", [f"{f'In {where}. ' if where else ''}Press Enter there to send"],
                           took_focus=True, changed=f"Your question is in {agent}'s box, not sent")
+        except Draft as e:
+            title, line = e.args
+            where = project or _project_of(hwnd)    # the same window, whatever was used since
+
+            def again(how):
+                return ask_agent(agent, question, where or None, image, mode=how)
+            return Result(title, [line], ok=False, seconds=30, row=True, took_focus=True,
+                          buttons=[("Replace", lambda: again("replace")), ("Append", lambda: again("append")),
+                                   ("Cancel", lambda: None)])
         except (Problem, comtypes.COMError) as e:
             title, line = e.args if isinstance(e, Problem) else ("VS Code changed while filling it in", "Ask again")
             return Result(title, [line], ok=False, seconds=12,
