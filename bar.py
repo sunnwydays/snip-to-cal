@@ -1114,7 +1114,7 @@ class Bar:
             if feedback:
                 card.buttons(feedback)
         seconds = result.seconds
-        if spot and not pending and only_confirms(result):
+        if spot and not pending and not by_haiku and only_confirms(result):
             seconds = QUICK_CARD_S
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
