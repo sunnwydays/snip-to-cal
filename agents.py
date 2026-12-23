@@ -6,6 +6,7 @@ uiautomation and pyvda are slow to import, so that waits until the first request
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import time
 from pathlib import Path
@@ -84,23 +85,42 @@ def _project_of(hwnd):
     return re.sub(r" \(Workspace\)$", "", parts[-2]) if len(parts) > 1 else ""
 
 
-def _known_folders():
-    """{plain name: path} of folders VS Code has had open. One plain word is left out: "in python" isn't a project."""
+def project_folders():
+    """Folders VS Code has had open, the current ones first."""
     base = Path(user_data_dir) if user_data_dir else Path(os.environ["APPDATA"]) / "Code"
+    uris = []
     try:
         state = json.loads((base / "User/globalStorage/storage.json").read_text(encoding="utf-8"))
         opened = state.get("windowsState", {})
         uris = [w.get("folder") for w in [opened.get("lastActiveWindow") or {}, *opened.get("openedWindows", [])]]
         uris += state.get("profileAssociations", {}).get("workspaces", {})
     except (OSError, ValueError, AttributeError):
-        return {}
+        pass
+    try:    # the File > Open Recent list
+        db = sqlite3.connect((base / "User/globalStorage/state.vscdb").as_uri() + "?mode=ro", uri=True, timeout=1)
+        try:
+            row = db.execute("SELECT value FROM ItemTable WHERE key='history.recentlyOpenedPathsList'").fetchone()
+        finally:
+            db.close()
+        uris += [e.get("folderUri") for e in json.loads(row[0])["entries"]] if row else []
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+        pass
     found = {}
     for uri in uris:
         if uri and uri.startswith("file:///"):
             path = Path(unquote(urlparse(uri).path).lstrip("/"))
-            plain = windows._plain(path.name)
-            if plain != path.name.casefold() and path.is_dir():
-                found.setdefault(plain, path)
+            if path.name and path.is_dir():
+                found.setdefault(str(path).casefold(), path)
+    return list(found.values())
+
+
+def _known_folders():
+    """{plain name: path} of those folders. One plain word is left out: "in python" isn't a project."""
+    found = {}
+    for path in project_folders():
+        plain = windows._plain(path.name)
+        if plain != path.name.casefold():
+            found.setdefault(plain, path)
     return found
 
 

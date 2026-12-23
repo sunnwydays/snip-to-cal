@@ -1,11 +1,14 @@
-"""What the bar can do: open apps, find files (Everything), search the web, and read/write Dash.
+"""What the bar can do: apps, windows, tabs, files, the web, PC controls, answers, calendar, timers and Dash.
 
 Each action returns a Result, which bar.py shows as a card (or as a pick list for files).
 """
+import ast
 import ctypes
 import datetime as dt
 import glob
 import json
+import math
+import operator
 import os
 import re
 import shutil
@@ -21,6 +24,7 @@ from urllib.parse import quote_plus, urlsplit
 import win32api
 import win32clipboard
 import win32con
+import win32gui
 
 import reminders
 import screen
@@ -63,6 +67,7 @@ class Result:
     shows_itself: bool = False  # you see or hear that it worked, so no card
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
+    undo: object = None         # a function that takes it back, for "undo"
 
 # ---------------------------------------------------------------- apps
 
@@ -148,23 +153,222 @@ def open_app(name, new_window=False, window=None):
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
 
-def close_app(name, all_windows=False, window=None):
-    """Close the app's last used window, or all of them. window picks by title. The app may ask to save first."""
+def _named(name, window=None):
+    """(the windows the words mean, whether they are one app's). An app by its name or nickname, else any window
+    with the words in its title."""
     import windows
-    app = _app_id(name)
-    if not app:
-        return Result(f"{name} isn't installed", ok=False)
-    found, _ = windows.app_windows(app, window)
+    app = _app_id(name) or _app_id(nickname(app_phrase(name)) or "") if name else None
+    if app:
+        return windows.app_windows(app, window)[0], True
+    return (windows.mentioning(window or name) if window or name else []), False
+
+
+def _pick(title, hwnds, act):
+    """A card with a button for each window."""
+    import windows
+    return Result(title, buttons=[(windows.title(h), lambda h=h: act(h)) for h in hwnds[:MAX_FILES]], seconds=20)
+
+
+def close_app(name=None, all_windows=False, window=None, front=None):
+    """Close the app's last used window, or all of them. window picks by title. With neither name nor window, the
+    one you were in. The app may ask to save first."""
+    import windows
+    if name or window:
+        found, one_app = _named(name, window)
+        if not found:
+            if name and not _app_id(name):
+                return Result(f"No window called “{window or name}”", ok=False)
+            return Result(f"No {name} window called “{window}”" if window else f"{name} isn't open", ok=False)
+    else:
+        found, one_app = [h for h in [windows.current(front)] if h], True
+        if not found:
+            return Result("There is no window to close", ok=False)
+
+    def shut(hwnds):
+        what = name or windows.title(hwnds[0], 40)
+        left = windows.close(hwnds)
+        if not left:
+            return Result(f"Closed {len(hwnds)} {what} windows" if len(hwnds) > 1 else f"Closed {what}", seconds=2)
+        windows.bring_up(left[0])
+        title = f"{len(left)} of {len(hwnds)} windows are still open" if len(hwnds) > 1 else f"{what} is still open"
+        return Result(title, ["It may be asking you to save"], ok=False)
+    if not all_windows and not one_app and len(found) > 1:
+        return _pick("Which one should I close?", found, lambda h: shut([h]))
+    return shut(found if all_windows else found[:1])
+
+
+def move_windows(moves, front=None):
+    """Move, size, minimize or maximize windows. moves is [{name, window, place}]; with no name or window it is the
+    one you were in. Named ones go to that window's screen."""
+    import win32gui
+    import windows
+    here = windows.current(front)
+    screen = windows.screen_of(here) if here else None
+    done, problems, asking = [], [], []
+
+    def apply(hwnd, place):
+        snap = windows.snapshot(hwnd)
+        windows.move(hwnd, place, screen)
+        return hwnd, place, snap
+
+    def finish(moved):
+        """Bring the moved windows to the front and say how to take it back."""
+        for hwnd, place, _ in reversed(moved):
+            if place != "minimize":
+                windows.bring_up(hwnd)
+
+        def undo():
+            for hwnd, _, snap in reversed(moved):
+                if win32gui.IsWindow(hwnd):
+                    windows.put_back(hwnd, snap)
+            return Result("Put back", shows_itself=True, took_focus=True)
+        return Result("Moved", shows_itself=True, took_focus=True, undo=undo, changed="A window was moved")
+
+    for m in moves:
+        name, window, place = m.get("name"), m.get("window"), m.get("place")
+        if place not in windows.MOVES:
+            problems.append(f"Can't move a window to “{place}”")
+            continue
+        if name or window:
+            found, one_app = _named(name, window)
+        else:
+            found, one_app = [h for h in [here] if h], True
+        if not found:
+            problems.append(f"No window for “{window or name}”" if window or name else "There is no window to move")
+        elif len(found) > 1 and not one_app:
+            asking += [(f"{place.replace('_', ' ').capitalize()}: {windows.title(h, 45)}", h, place)
+                       for h in found[:MAX_FILES]]
+        else:
+            try:
+                done.append(apply(found[0], place))
+            except (win32gui.error, ValueError) as e:
+                problems.append(f"Couldn't move {windows.title(found[0], 40)}: "
+                                + (str(e) if isinstance(e, ValueError) else "Windows didn't allow it"))
+    result = finish(done) if done else Result("Couldn't move it", ok=False)
+    if asking or problems:
+        result.shows_itself, result.ok = False, bool(done) or bool(asking)
+        result.title = "Which one?" if asking else ("Moved some of them" if done else "Couldn't move it")
+        result.lines, result.seconds = problems, 20
+        result.buttons = [(text, lambda h=h, place=place: finish([apply(h, place)])) for text, h, place in asking]
+    return result
+
+
+def go_back(front=None):
+    """Switch to the window used before this one."""
+    import windows
+    here = windows.current(front)
+    other = next((h for h in windows.real_windows() if h != here and not win32gui.IsIconic(h)), None)
+    if not other or not windows.bring_up(other):
+        return Result("There is no window to go back to", ok=False)
+    return Result("Switched back", shows_itself=True, took_focus=True)
+
+
+def list_windows(app=None):
+    """The open windows, of one app or all of them, each a button that switches to it."""
+    import windows
+    if app:
+        found, _ = _named(app)
+    else:
+        found = windows.real_windows()
     if not found:
-        return Result(f"No {name} window called “{window}”" if window else f"{name} isn't open", ok=False)
-    if not all_windows:
-        found = found[:1]
-    left = windows.close(found)
-    if not left:
-        return Result(f"Closed {len(found)} {name} windows" if len(found) > 1 else f"Closed {name}", seconds=2)
-    windows.bring_up(left[0])
-    title = f"{len(left)} of {len(found)} {name} windows are still open" if len(found) > 1 else f"{name} is still open"
-    return Result(title, ["It may be asking you to save"], ok=False)
+        return Result(f"No {app} windows open" if app else "No windows open", ok=False)
+
+    def switch(hwnd):
+        if not windows.bring_up(hwnd):
+            return Result("Windows didn't let me switch to it", ok=False)
+
+    def label(hwnd):
+        text = win32gui.GetWindowText(hwnd)
+        if app:
+            text = re.sub(rf"\s+[-–—]\s+{re.escape(app)}$", "", text, flags=re.I)
+        other = "  (other desktop)" if windows.on_other_desktop(hwnd) else ""
+        return (text if len(text) <= 55 else text[:54] + "…") + other
+    title = f"{len(found)} {app + ' ' if app else ''}window{'s' if len(found) != 1 else ''}"
+    more = [f"+ {len(found) - MAX_LINES} more"] if len(found) > MAX_LINES else []
+    return Result(title, more, buttons=[(label(h), lambda h=h: switch(h)) for h in found[:MAX_LINES]], seconds=30)
+
+# ---------------------------------------------------------------- tabs
+
+TAB_APPS = {"code.exe", "notepad.exe", "explorer.exe", "windowsterminal.exe"}    # besides browsers
+CTRL, SHIFT = 0x11, 0x10
+
+
+def close_tabs(which="current", match=None, every=False, front=None):
+    """current: the tab you're on. all: every tab of the window you were in. matching: browser tabs whose title
+    mentions match, one or every one."""
+    import tabs
+    import windows
+    if which == "matching" and match:
+        import uiautomation as auto
+        with auto.UIAutomationInitializerInThread():
+            return _close_matching(match, every)
+    hwnd = windows.current(front)
+    program = windows.program(hwnd) if hwnd else ""
+    browser = program in tabs.BROWSERS
+    if not browser and not (program in TAB_APPS and (which == "current" or program == "code.exe")):
+        return Result("Can't close tabs there", [windows.title(hwnd)] if hwnd else [], ok=False)
+    name = windows.title(hwnd, 50)
+    if which == "current":
+        chords = [(CTRL, ord("W"))]
+    else:
+        chords = [(CTRL, SHIFT, ord("W"))] if browser else [(CTRL, ord("K")), (CTRL, ord("W"))]
+    if not windows.send_keys(hwnd, *chords):
+        return Result("Couldn't switch to that window", ["Nothing was closed"], ok=False)
+    result = Result("Closed the tab" if which == "current" else "Closed all the tabs", [name], seconds=3,
+                    took_focus=True, changed=f"Tabs were closed in {name}")
+    if browser or (program == "code.exe" and which == "current"):
+        def undo():
+            others = [hwnd] if win32gui.IsWindow(hwnd) else \
+                [h for h in windows.real_windows() if windows.program(h) == program]
+            if not others or not windows.send_keys(others[0], (CTRL, SHIFT, ord("T"))):
+                return Result("Couldn't reopen it", ["Press Ctrl+Shift+T in the app"], ok=False)
+            return Result("Reopened", shows_itself=True, took_focus=True)
+        result.undo, result.buttons = undo, [("Reopen", undo)]
+        result.seconds = 6
+    return result
+
+
+def _close_matching(match, every):
+    """Runs with UI Automation set up on this thread."""
+    import tabs
+    import windows
+    found = [(h, tab) for h in tabs.browser_windows() for tab in tabs.of(h)]
+    wanted = tabs.matching([tab for _, tab in found], match)
+    found = [(h, tab) for h, tab in found if any(tab is w for w in wanted)]
+    if not found:
+        return Result(f"No “{match}” tab open", ok=False)
+
+    def shut(chosen):
+        import uiautomation as auto
+        with auto.UIAutomationInitializerInThread():
+            closed = [(h, tab[0]) for h, tab in reversed(chosen) if tabs.close(h, tab)][::-1]
+        if not closed:
+            return Result("Couldn't close the tab" + ("s" if len(chosen) > 1 else ""), ok=False)
+
+        def undo():
+            left = 0
+            for hwnd, _ in closed:
+                others = [hwnd] if win32gui.IsWindow(hwnd) else tabs.browser_windows()
+                if not others or not windows.send_keys(others[0], (CTRL, SHIFT, ord("T"))):
+                    left += 1
+                time.sleep(0.2)
+            if left:
+                return Result(f"Couldn't reopen {left}", ["Press Ctrl+Shift+T in the browser"], ok=False)
+            return Result("Reopened", shows_itself=True, took_focus=True)
+        names = [t for _, t in closed]
+        lines = [t if len(t) <= 50 else t[:49] + "…" for t in names[:6]]
+        if len(names) > 6:
+            lines.append(f"+ {len(names) - 6} more")
+        missed = len(chosen) - len(closed)
+        title = f"Closed {len(closed)} tabs" if len(closed) > 1 else "Closed the tab"
+        return Result(title + (f", {missed} left open" if missed else ""), lines, ok=not missed, seconds=8,
+                      buttons=[("Reopen", undo)], undo=undo, changed=f"Tabs matching “{match}” were closed")
+
+    if len(found) > 1 and not every:
+        buttons = [(tab[0][:55], lambda item=(h, tab): shut([item])) for h, tab in found[:MAX_FILES]]
+        buttons.append((f"All {len(found)}", lambda: shut(found)))
+        return Result("Which tab?", buttons=buttons, seconds=20)
+    return shut(found)
 
 # ---------------------------------------------------------------- system
 
@@ -213,8 +417,122 @@ def control_pc(action):
     for _ in range(presses):
         for flag in (win32con.KEYEVENTF_EXTENDEDKEY, win32con.KEYEVENTF_EXTENDEDKEY | win32con.KEYEVENTF_KEYUP):
             win32api.keybd_event(key, 0, flag, 0)
+    opposite = {"volume_up": "volume_down", "volume_down": "volume_up", "mute": "mute",
+                "play_pause": "play_pause", "next": "previous", "previous": "next"}[action]
     return Result(title, seconds=2, changed=f"“{title}” was already done",
-                  shows_itself=action in SILENT_ACTIONS)
+                  shows_itself=action in SILENT_ACTIONS, undo=lambda: control_pc(opposite))
+
+
+def _speakers():
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+    comtypes.CoInitialize()
+    return AudioUtilities.GetSpeakers().EndpointVolume
+
+
+def set_volume(level):
+    level = max(0, min(100, round(float(level))))
+    volume = _speakers()
+    before, muted = volume.GetMasterVolumeLevelScalar(), volume.GetMute()
+
+    def undo():
+        volume = _speakers()
+        volume.SetMasterVolumeLevelScalar(before, None)
+        volume.SetMute(muted, None)
+        return Result(f"Volume {round(before * 100)}%", shows_itself=True)
+    volume.SetMasterVolumeLevelScalar(level / 100, None)
+    if level:
+        volume.SetMute(0, None)
+    return Result(f"Volume {level}%", seconds=2, shows_itself=True, undo=undo,
+                  changed=f"The volume was set to {level}%")
+
+# ---------------------------------------------------------------- answers
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv, ast.Pow: operator.pow,
+        ast.USub: operator.neg, ast.UAdd: operator.pos}
+_FUNCTIONS = {name: getattr(math, name) for name in ("sqrt", "log", "log10", "log2", "sin", "cos", "tan", "radians",
+                                                     "degrees", "exp", "floor", "ceil", "factorial")}
+_FUNCTIONS.update(abs=abs, round=round)
+
+
+def calculate(expression):
+    """The value of a sum such as "0.18*64". Only numbers, operators and a few maths functions."""
+    def value(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in ("pi", "e"):
+            return getattr(math, node.id)
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+            a, b = value(node.left), value(node.right)
+            if isinstance(node.op, ast.Pow) and (abs(b) > 1000 or abs(a) > 1e100):
+                raise ValueError("too big")
+            return _OPS[type(node.op)](a, b)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+            return _OPS[type(node.op)](value(node.operand))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCTIONS:
+            args = [value(a) for a in node.args]
+            if node.func.id == "factorial" and args and args[0] > 1000:
+                raise ValueError("too big")
+            return _FUNCTIONS[node.func.id](*args)
+        raise ValueError("not a sum")
+    return value(ast.parse(expression.replace("^", "**"), mode="eval").body)
+
+
+def _number(x):
+    if isinstance(x, int) or (abs(x) < 1e15 and x == int(x)):
+        return f"{int(x):,}"
+    return f"{x:,.6g}" if abs(x) < 1e6 else f"{x:,.2f}"
+
+
+def answer(answer="", expression="", unit="", said=""):
+    """Show a sum, a conversion or a fact on a card. Sums are worked out here, not by the model."""
+    if expression:
+        try:
+            text = _number(calculate(expression)) + (f" {unit}" if unit else "")
+        except (ValueError, SyntaxError, TypeError, ZeroDivisionError, OverflowError):
+            return Result("Couldn't work that out", [expression[:100]], ok=False)
+    else:
+        text = answer.strip()
+    if not text:
+        return Result("I don't know that one", ok=False)
+    return Result("Answer", body=text, copy=text, seconds=ANSWER_S,
+                  buttons=[("Search", lambda: search_web(said) and None)] if said else [])
+
+# ---------------------------------------------------------------- projects
+
+
+def open_project(name):
+    """Open a folder in VS Code, or switch to its window."""
+    import agents
+    import windows
+    wanted = windows._plain(name)
+    open_windows = {windows._plain(agents._project_of(h)): h for h in agents.vscode_windows()}
+    folders = agents.project_folders()
+    matches = [p for p in folders if windows._plain(p.name) == wanted] or \
+        [p for p in folders if wanted and wanted in windows._plain(p.name)]
+
+    def go(folder):
+        hwnd = open_windows.get(windows._plain(folder.name))
+        if hwnd:
+            if not windows.bring_up(hwnd):
+                return Result("Windows didn't let me switch to it", ok=False)
+            return Result(f"Switched to {folder.name}", seconds=2, took_focus=True)
+        try:
+            agents._run_code(str(folder))
+        except agents.Problem as e:
+            return Result(e.args[0], [e.args[1]], ok=False)
+        return Result(f"Opening {folder.name}", seconds=3, took_focus=True)
+
+    if wanted in open_windows and not matches:
+        windows.bring_up(open_windows[wanted])
+        return Result(f"Switched to {name}", seconds=2, took_focus=True)
+    if not matches:
+        return Result(f"No project called “{name}”", ["It has to have been opened in VS Code before"], ok=False)
+    if len({windows._plain(p.name) for p in matches}) > 1:
+        return Result("Which project?", buttons=[(p.name, lambda p=p: go(p)) for p in matches[:MAX_FILES]], seconds=20)
+    return go(matches[0])
+
 
 # ---------------------------------------------------------------- clipboard
 
@@ -678,7 +996,7 @@ def events_result(created, failed=()):
     if link:
         buttons.append(("Open", lambda: webbrowser.open(link) and None))
     return Result(f"Added {n} event{'s' if n > 1 else ''} · {reminder}", list(failed), ok=not failed,
-                  entries=entries, buttons=buttons, row=True, events=created, changed=changed, seconds=ASK_S if asks else 10)
+                  entries=entries, buttons=buttons, undo=undo, row=True, events=created, changed=changed, seconds=ASK_S if asks else 10)
 
 # ---------------------------------------------------------------- reminders
 
@@ -718,7 +1036,27 @@ def remind(text, in_minutes, date, time, said=""):
         reminders.cancel(reminder["id"])
         return Result("Reminder cancelled", [text], undid=changed)
     return Result(f"Reminder at {reminders.time_text(due)}", [text], buttons=[("Undo", undo)], changed=changed,
-                  seconds=6)
+                  seconds=6, undo=undo)
+
+
+def start_timer(minutes, label=""):
+    """A countdown in the corner, then a popup."""
+    try:
+        minutes = float(minutes)
+        if not 0 < minutes <= 24 * 60:
+            raise ValueError
+    except (ValueError, TypeError):
+        return Result("Couldn't tell how long", ["Say “timer for 10 minutes”"], ok=False)
+    seconds = round(minutes * 60)
+    length = f"{seconds} second" if seconds < 60 else f"{seconds / 60:g} minute"
+    text = f"{label.strip()} ({length})" if label and label.strip() else f"{length} timer"
+    timer = reminders.add(text, dt.datetime.now() + dt.timedelta(seconds=seconds), timer=True)
+
+    def undo():
+        reminders.cancel(timer["id"])
+        return Result("Timer cancelled", [text], undid=changed)
+    changed = f"A timer “{text}” was started"
+    return Result(f"Started a {length} timer", seconds=3, changed=changed, undo=undo)
 
 
 def list_reminders(cancelled=None):

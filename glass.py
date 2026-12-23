@@ -1642,6 +1642,12 @@ class Card:
             start_timer()
         return self.lw.rect if collapse else None
 
+    def update(self, build):
+        """Change what is on a card that is up, where it is."""
+        self._items, self._has_list = [], False
+        build()
+        self._redraw()
+
     def dock(self):
         """Move a card that took the bar's place to the corner. Its close timer carries on."""
         self.spot = None

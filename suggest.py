@@ -122,7 +122,7 @@ def typed_rows(text):
     hint = [Row(shortcut.icon, shortcut.label, "Space", shortcut=shortcut)] if shortcut else []
     # Enter must run what was meant or commanded, not an app or search row
     if corrections.replay(text) or actions.system_phrase(text) or actions.clipboard_phrase(text) \
-            or actions.snip_phrase(text):
+            or actions.snip_phrase(text) or router.phrase_call(text):
         return [Row(ASK, text, "Ask", ask=text)] + hint + [web]
     site = shortcuts.site_search(text)
     if site:    # an app can still be meant: "youtube music"

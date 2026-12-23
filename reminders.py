@@ -1,6 +1,6 @@
 """Popup reminders for later today, saved in reminders.json so they survive a restart. bar.py shows them.
 
-A reminder is {id, text, due}. It stays until dismissed or cancelled; snoozing moves due.
+A reminder is {id, text, due}, and timer: true for a timer, which counts down on screen. It stays until dismissed or cancelled; snoozing moves due.
 """
 import datetime as dt
 import json
@@ -45,8 +45,10 @@ def due(now=None):
     return [r for r in pending() if r["due"] <= now]
 
 
-def add(text, when):
+def add(text, when, timer=False):
     reminder = {"id": uuid.uuid4().hex[:8], "text": text, "due": when.isoformat(timespec="seconds")}
+    if timer:
+        reminder["timer"] = True
     with _lock:
         _write(_read() + [reminder])
     return reminder

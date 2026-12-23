@@ -151,3 +151,140 @@ def bring_up(hwnd):
             win32api.keybd_event(0xE8, 0, 0, 0)
             win32api.keybd_event(0xE8, 0, win32con.KEYEVENTF_KEYUP, 0)
     return False
+
+
+# ---------------------------------------------------------------- whichever window
+
+front = None    # the window you were in when the bar opened; bar.py sets it
+MODIFIERS = (win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_MENU, win32con.VK_LWIN, win32con.VK_RWIN)
+
+
+def real_windows():
+    """Every app window, front to back."""
+    pythoncom.CoInitialize()
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append(h) if _is_real(h) else None, None)
+    return found
+
+
+def current(hwnd):
+    """The window "this" means: the one given if it is an app window, else the frontmost one."""
+    if hwnd and win32gui.IsWindow(hwnd) and _is_real(hwnd):
+        return hwnd
+    return next(iter(real_windows()), None)
+
+
+def mentioning(name):
+    """Windows whose title mentions the name, front to back."""
+    return _matching(real_windows(), name)
+
+
+def title(hwnd, limit=60):
+    text = win32gui.GetWindowText(hwnd)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def program(hwnd):
+    """"chrome.exe"."""
+    return os.path.basename(_process_info(hwnd)[0]).lower()
+
+
+def on_other_desktop(hwnd):
+    try:
+        import pyvda
+        return pyvda.AppView(hwnd=hwnd).desktop.number != pyvda.VirtualDesktop.current().number
+    except Exception:       # a new Windows build can break pyvda
+        return False
+
+
+def send_keys(hwnd, *chords):
+    """Switch to the window and press these key combinations. False, with nothing pressed, if it won't come forward."""
+    if not bring_up(hwnd):
+        return False
+    end = time.time() + 1.5
+    while win32gui.GetForegroundWindow() != hwnd or any(win32api.GetAsyncKeyState(k) & 0x8000 for k in MODIFIERS):
+        if time.time() > end:
+            return False
+        time.sleep(0.03)
+    for chord in chords:
+        if win32gui.GetForegroundWindow() != hwnd:      # never type into something else
+            return False
+        for key in chord:
+            win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), 0, 0)
+        for key in reversed(chord):
+            win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), win32con.KEYEVENTF_KEYUP, 0)
+        time.sleep(0.05)
+    return True
+
+
+# ---------------------------------------------------------------- moving
+
+# place: where in the screen's work area, as fractions (left, top, width, height)
+PLACES = {"left": (0, 0, .5, 1), "right": (.5, 0, .5, 1), "top": (0, 0, 1, .5), "bottom": (0, .5, 1, .5),
+          "top_left": (0, 0, .5, .5), "top_right": (.5, 0, .5, .5), "bottom_left": (0, .5, .5, .5),
+          "bottom_right": (.5, .5, .5, .5), "center": (.15, .1, .7, .8)}
+MOVES = [*PLACES, "maximize", "minimize", "restore", "other_screen"]
+
+
+def screen_of(hwnd):
+    return win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
+
+
+def snapshot(hwnd):
+    """Where a window is now, for put_back."""
+    return win32gui.GetWindowPlacement(hwnd), win32gui.GetWindowRect(hwnd)
+
+
+def put_back(hwnd, snap):
+    placement, (left, top, right, bottom) = snap
+    win32gui.SetWindowPlacement(hwnd, placement)
+    if placement[1] == win32con.SW_SHOWNORMAL:     # a snapped window isn't where its placement says
+        win32gui.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top,
+                              win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+
+
+def _set_frame(hwnd, x, y, w, h):
+    """Put what you see of the window at this rectangle. Windows adds invisible resize borders around it."""
+    import ctypes
+    from ctypes import wintypes
+    for _ in range(2):      # moving to a screen with another scaling resizes it, so set it again
+        outer, seen = win32gui.GetWindowRect(hwnd), wintypes.RECT()
+        left = top = right = bottom = 0
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(seen), 16) == 0:
+            left, top = max(0, seen.left - outer[0]), max(0, seen.top - outer[1])
+            right, bottom = max(0, outer[2] - seen.right), max(0, outer[3] - seen.bottom)
+        win32gui.SetWindowPos(hwnd, 0, x - left, y - top, w + left + right, h + top + bottom,
+                              win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+
+
+def move(hwnd, place, screen=None):
+    """Move, size, minimize or maximize a window. screen is the monitor to use, by default the window's own.
+    Raises win32gui.error if Windows refuses, as it does for apps run as administrator."""
+    if place == "minimize":
+        win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+        return
+    if on_other_desktop(hwnd):     # bring it here rather than switching desktops
+        try:
+            import pyvda
+            pyvda.AppView(hwnd=hwnd).move(pyvda.VirtualDesktop.current())
+        except Exception:
+            pass
+    if place == "restore":
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        return
+    own = screen_of(hwnd)
+    maximized = win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED
+    target = screen or own
+    if place == "other_screen":
+        screens = [m[0] for m in win32api.EnumDisplayMonitors()]
+        if len(screens) < 2:
+            raise ValueError("There is only one screen")
+        target = screens[(screens.index(int(own)) + 1) % len(screens)] if int(own) in map(int, screens) else screens[0]
+    if win32gui.IsIconic(hwnd) or maximized:
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+    left, top, right, bottom = win32api.GetMonitorInfo(target)["Work"]
+    width, height = right - left, bottom - top
+    fx, fy, fw, fh = PLACES["center" if place in ("maximize", "other_screen") else place]
+    _set_frame(hwnd, left + round(fx * width), top + round(fy * height), round(fw * width), round(fh * height))
+    if place == "maximize" or (place == "other_screen" and maximized):
+        win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)

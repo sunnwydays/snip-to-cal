@@ -29,6 +29,7 @@ import reminders
 import router
 import shortcuts
 import suggest
+import windows
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
@@ -50,6 +51,7 @@ QUICK_CARD_S = 0.5          # time on screen, starting with the first result fra
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
+TIMER_MS = 250          # how often the countdown looks at the clock
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
@@ -132,6 +134,9 @@ class Bar:
         self.popup = None       # the card for reminders that are due
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
+        self.countdown = None   # the card for running timers
+        self.counting = []      # [(id, text, time left)] on it
+        self.hidden = set()     # timers you hid; they still go off
         self.x, self.y = 0, 0
         self._scroll_x = 0
         self._caret_on = True
@@ -724,7 +729,7 @@ class Bar:
                 self.dictate()      # the second tap stops Wispr Flow, which then puts the text in
             return
         if not ours:
-            self.prev = front
+            self.prev = windows.front = front
         if not self.pill_lw.shown or fixing or correcting:
             self.reset(fixing, correcting)
         if not self.pill_lw.shown:
@@ -1107,6 +1112,7 @@ class Bar:
             return
         row, text = self.rows[self.pick], self.request_text()
         if row.path:
+            router.log_click("open file", path=row.path, typed=text)
             self.open_path(row.path)
             self.close(give_back=False)
             return
@@ -1116,6 +1122,8 @@ class Bar:
         elif row.app and self.pick > 0 and not self.shortcut:     # with one on, the text is only part of it
             actions.learn(actions.app_phrase(text), row.app, replace=True)
             corrections.forget(text)
+        if row.call and text and text != (row.ask or row.title):    # a row picked instead of the typed words
+            router.log_click("row", typed=text, picked=row.title)
         self.send(row.ask or row.title, row.call)
 
     def send(self, text, call=None):
@@ -1244,16 +1252,21 @@ class Bar:
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
             from_size = previous._card_size
         self.card = card = Card(self.root, spot)
-        if self.popup:      # sit above the reminder, which stays in the corner
-            card.lift = self.popup._card_size[1] + self.px(10)
+        card.lift = self._stacked()     # sit above what stays in the corner
 
-        def press(fn):
+        def clicked(label, **more):
+            router.log_click(label, result.request, on=result.title, **more)
+
+        def press(fn, label):
             card.close()
 
             def work():
-                res = router._safely({}, fn)
+                row = {}
+                res = router._safely(row, fn)
+                clicked(label, ok=res is None or res.ok, **row)
                 if res is None:     # nothing to report, e.g. "Open"
                     return
+                router.pressed(res)
                 res.request = result.request
                 if res.changed and res.request is not None:
                     res.request.setdefault("left", []).append(res.changed)
@@ -1264,6 +1277,7 @@ class Bar:
 
         def undo_save():
             card.close()
+            clicked("Undo save")
             said = result.saved
 
             def forget():
@@ -1278,6 +1292,7 @@ class Bar:
 
         def copy():
             ok = actions.set_clipboard(result.copy)
+            clicked("Copy", ok=ok)
             tone(ok)
             if ok:
                 card.close()
@@ -1297,7 +1312,7 @@ class Bar:
                     if warning:
                         card.label("Which one?" if buttons else "Please check · " + warning, fg=DIM, size=CAPTION_SIZE)
                     if buttons:
-                        card.buttons([(text, lambda fn=fn: press(fn)) for text, fn in buttons])
+                        card.buttons([(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in buttons])
                 for line in result.lines:
                     card.label(line, fg=DIM)
             elif result.items:
@@ -1320,8 +1335,9 @@ class Bar:
                 for line in result.lines:
                     card.label(line, fg=DIM)
             for path in result.files:
-                card.file_button(path, lambda p=path: (card.close(), self.open_path(p)))
-            specs = [(text, lambda fn=fn: press(fn)) for text, fn in result.buttons]
+                card.file_button(path, lambda p=path: (card.close(), clicked("open file", path=p),
+                                                       self.open_path(p)))
+            specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons]
             for group in ([specs] if result.row else [[spec] for spec in specs]):
                 if group:
                     card.buttons(group)
@@ -1336,9 +1352,10 @@ class Bar:
                 card.buttons(feedback)
             fixes = []
             if result.guess:
-                fixes.append(("Wrong app", lambda: (card.close(), self.wrong_app(result.guess))))
+                fixes.append(("Wrong app", lambda: (card.close(), clicked("Wrong app"),
+                                                    self.wrong_app(result.guess))))
             if by_haiku:
-                fixes.append(("Wrong", lambda: (card.close(), self.correct(result.request))))
+                fixes.append(("Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request))))
             if fixes:
                 card.buttons(fixes, correction=True)
         seconds = result.seconds
@@ -1397,6 +1414,54 @@ class Bar:
 
     # ---- reminders
 
+    def _stacked(self):
+        """How high the popup and the countdown reach, in the corner."""
+        return sum(c._card_size[1] + self.px(10) for c in (self.popup, self.countdown) if c and c.shown)
+
+    def check_timers(self):
+        """Keep the countdown up to date. It never takes focus."""
+        self.root.after(TIMER_MS, self.check_timers)
+        try:
+            now = dt.datetime.now()
+            running = [r for r in reminders.pending() if r.get("timer") and r["id"] not in self.hidden
+                       and dt.datetime.fromisoformat(r["due"]) > now]
+        except RuntimeError:
+            return
+        rows = []
+        for r in running[:MAX_POPUP]:
+            left = math.ceil((dt.datetime.fromisoformat(r["due"]) - now).total_seconds())
+            hours, minutes, seconds = left // 3600, left // 60 % 60, left % 60
+            rows.append((r["id"], r["text"], f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"))
+        if rows == self.counting:
+            return
+        same = [r[0] for r in rows] == [r[0] for r in self.counting]
+        self.counting = rows
+        if not rows:
+            if self.countdown:
+                self.countdown.close()
+                self.countdown = None
+            return
+
+        def cancel(rid):
+            router.log_click("cancel timer")
+            reminders.cancel(rid)
+
+        def build():
+            for rid, text, left in rows:
+                card.label(left, bold=True, size=22)
+                card.label(text, fg=DIM, size=CAPTION_SIZE)
+                card.buttons([("Cancel", lambda i=rid: cancel(i)), ("Hide", lambda i=rid: self.hidden.add(i))])
+
+        if same and self.countdown and self.countdown.shown:
+            card = self.countdown
+            card.update(build)
+            return
+        if self.countdown:
+            self.countdown.close(fade=False)
+        self.countdown = card = Card(self.root)
+        card.lift = self.popup._card_size[1] + self.px(10) if self.popup else 0
+        card.show(build, icon="schedule")
+
     def check_reminders(self):
         """Show what is due. Runs every second, so it also catches up after the PC has slept."""
         self.root.after(REMINDER_CHECK_MS, self.check_reminders)
@@ -1421,8 +1486,12 @@ class Bar:
             return
         now = dt.datetime.now()
         self.popup = card = Card(self.root)
+        if self.countdown:      # the countdown moves up to make room, on its next tick
+            self.countdown.close(fade=False)
+            self.countdown, self.counting = None, []
 
         def press(fn, rid):
+            router.log_click(fn.__name__ + " reminder")
             fn(rid)
             self.popup_rows = []        # redraw from the file, without sounding again for the rest
             left = reminders.due()
@@ -1435,7 +1504,8 @@ class Bar:
                                             .total_seconds() > reminders.LATE_S)
                 at = reminders.time_text(r["due"])
                 card.label(r["text"], bold=True)
-                card.label(f"Late: it was due at {at}" if late else f"Reminder · {at}", fg=WARN if late else DIM)
+                what = "Time's up" if r.get("timer") else "Reminder"
+                card.label(f"Late: it was due at {at}" if late else f"{what} · {at}", fg=WARN if late else DIM)
                 card.buttons([(f"Snooze {reminders.SNOOZE_MIN} min", lambda i=r["id"]: press(reminders.snooze, i)),
                               ("Dismiss", lambda i=r["id"]: press(reminders.cancel, i))])
             if len(due) > MAX_POPUP:
@@ -1464,6 +1534,7 @@ class Bar:
 
     def run(self):
         self.root.after(1000, self.check_reminders)
+        self.root.after(1000, self.check_timers)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
         threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
         self.root.mainloop()

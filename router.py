@@ -1,7 +1,9 @@
-"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames, system controls, web
-addresses, searches of the web or one site, "google this" and "copy text" go directly, everything else through Haiku."""
+"""Decides what a request means. Questions for agents, saved corrections, set phrases for windows, tabs, volume,
+timers and undo, app names, nicknames, system controls, web addresses, searches of the web or one site, "google this"
+and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
+import re
 import time
 import traceback
 from pathlib import Path
@@ -11,6 +13,7 @@ import actions
 import agents
 import corrections
 import shortcuts
+import windows
 from actions import Result
 from calendar_events import MODEL, TZ
 
@@ -30,8 +33,9 @@ def _load_history():
 history = _load_history()   # recent requests, newest last
 
 
-def _tool(name, description, /, **props):
-    return {"name": name, "description": description, "strict": True,
+def _tool(name, description, /, strict=True, **props):
+    """The API takes about 20 strict tools, so the ones whose function copes with a missing input aren't."""
+    return {"name": name, "description": description, "strict": strict,
             "input_schema": {"type": "object", "properties": props, "required": list(props),
                              "additionalProperties": False}}
 
@@ -47,7 +51,8 @@ TOOLS = [
           window={**OPT, "description": "Only if they name one window of the app, e.g. its project or document: "
                                         "just that name. Else null"}),
     _tool("close_app", "Close an app's window, or all its windows. Never open_app for this.",
-          name={**STR, "description": "Exactly as written in the app list"},
+          name={**OPT, "description": "Exactly as written in the app list, else the words they used for the window. "
+                                      "null for 'this window'"},
           all_windows={"type": "boolean", "description": "true only if they say all, every or both, or 'windows'"},
           window={**OPT, "description": "Only if they name one window of the app: just that name. Else null"}),
     _tool("find_files", "Find files or folders on this PC by name. Not by their contents.",
@@ -111,9 +116,40 @@ TOOLS = [
           query={**STR, "description": "A good search query"}),
     _tool("tell_joke", "Tell the user a joke.",
           joke={**STR, "description": "A short, clean joke, about their topic if they name one"}),
+    _tool("move_windows", "Put windows on a side or corner of the screen, or minimize, maximize or restore them.",
+          strict=False,
+          moves={"type": "array", "items": {"type": "object", "required": ["name", "window", "place"], "properties": {
+              "name": {**OPT, "description": "The app as written in the app list, else the words they used for the "
+                                             "window. null for 'this' or 'it'"},
+              "window": {**OPT, "description": "Only if they name one window of an app, else null"},
+              "place": {"type": "string", "enum": windows.MOVES}}}}),
+    _tool("go_back", "Switch to the window they were in before this one.", strict=False),
+    _tool("list_windows", "Show which windows are open.", strict=False,
+          app={**OPT, "description": "The app as written in the app list, or null for every window"}),
+    _tool("close_tabs", "Close browser or editor tabs. Never close_app for tabs.", strict=False,
+          which={"type": "string", "enum": ["current", "matching", "all"],
+                 "description": "'current' for this tab, 'matching' for tabs named by site or subject, 'all' for "
+                                "every tab of this window"},
+          match={**OPT, "description": "For matching: the site or a word from the title, e.g. 'youtube'"},
+          every={"type": "boolean", "description": "true if they say all, every or 'tabs'"}),
+    _tool("open_project", "Open one of their code projects (a folder) in VS Code.", strict=False,
+          name={**STR, "description": "The project, spelled as in the project list if it is there"}),
+    _tool("set_volume", "Set the volume to a level.", strict=False,
+          level={"type": "integer", "description": "0 to 100"}),
+    _tool("answer", "Answer on a card: arithmetic, unit conversions, and short facts that don't change over time. "
+                    "Anything current or local is search_web.", strict=False,
+          expression={**STR, "description": "For sums and conversions, a Python expression to work out, e.g. "
+                                            "'0.18*64' or '5*1.609344'. Else ''"},
+          unit={**STR, "description": "The result's unit, e.g. 'km'. Else ''"},
+          answer={**STR, "description": "For facts: the answer in a sentence or less. Else ''"}),
+    _tool("start_timer", "Start a countdown timer.", strict=False,
+          minutes={"type": "number", "description": "e.g. 10, or 0.5 for 30 seconds"},
+          label={**STR, "description": "What it is for, if said. Else ''"}),
+    _tool("undo", "Take back the last thing done, e.g. 'reverse that' or 'reopen it'.", strict=False),
+    _tool("again", "Do the last request once more.", strict=False),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
-                     "searching email, controlling things inside apps, "
-                     "shutting down or restarting, setting the volume to a level, brightness.",
+                     "searching email, controlling other things inside apps, "
+                     "shutting down or restarting, brightness.",
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
@@ -138,7 +174,17 @@ Examples:
 - "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
 - "close notepad window" or "quit notepad" -> close_app name "Notepad", all_windows false
 - "close all my notepad windows" -> close_app name "Notepad", all_windows true
-- "close this window" or "close everything" -> cant_do other (close_app needs one named app)
+- "close this window" -> close_app name null
+- "close everything" -> cant_do other
+- "put this on the left" -> move_windows moves [name null, place "left"]
+- "put paper on my left and VS Code on my right" -> move_windows with two moves, "paper" left and "Visual Studio Code" right
+- "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
+- "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
+- "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
+- "open the snip to cal project" -> open_project name "snip-to-cal"
+- "what's 18% of 64" -> answer expression "0.18*64"
+- "capital of Australia" -> answer answer "Canberra"
+- "how much is a GO train to Kitchener" or "who won last night" -> search_web
 - "add this to Buy" -> add_note text "{clipboard}", category "Buy"
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
@@ -153,7 +199,7 @@ Examples:
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
-- "set volume to 30" -> cant_do other
+- "set volume to 30" -> set_volume level 30
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
 - "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"
@@ -165,6 +211,27 @@ Examples:
 - "cancel my stretch reminder" -> list_reminders
 - "move my dentist appointment to Friday" -> cant_do calendar
 - "tell me a joke" or "another one about cats" -> tell_joke"""
+
+
+def log_click(label, request=None, **more):
+    """Record a button, file or row you clicked, which shows whether a result was right. request is the log row of
+    the result it was on."""
+    row = {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "click": label, **more}
+    if request:
+        row["of"] = request.get("ts")
+    try:
+        log(row)
+    except OSError:
+        pass
+
+
+def pressed(result):
+    """A card button did something: it can be undone, or it just was."""
+    global _undo
+    if result.undid:
+        _undo = None
+    elif result.undo:
+        _undo = result.undo
 
 
 def log(row):
@@ -188,6 +255,7 @@ def ask_haiku(text, fix=None, examples=True):
     cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
     system = (f"{SYSTEM}\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
+              f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
               f"Now: {now:%A %Y-%m-%d %H:%M}\nComing days: "
               + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
               + corrections.prompt(examples))
@@ -204,8 +272,28 @@ def ask_haiku(text, fix=None, examples=True):
     return calls
 
 
-def run_tool(name, args, words="", shot=None):
-    """words is what was said, shot the screen as it was then."""
+_undo = None    # takes back the last request, if it can be
+
+
+def _last_done():
+    """The calls of the latest request that did something that can be done again."""
+    for row in reversed(history):
+        calls = row.get("calls")
+        if calls and not any(n in ("undo", "again", "cant_do") for n, _ in calls):
+            return row.get("text", ""), calls
+    return "", []
+
+
+def undo_last():
+    global _undo
+    if not _undo:
+        return Result("Nothing to undo", ["I can only take back the last thing, and not every kind"], ok=False)
+    fn, _undo = _undo, None
+    return fn() or Result("Undone")
+
+
+def run_tool(name, args, words="", shot=None, front=None):
+    """words is what was said, shot the screen as it was then, front the window you were in."""
     args, problem = actions.fill_screen(name, args, words, shot)
     if problem:
         return problem
@@ -226,6 +314,17 @@ def run_tool(name, args, words="", shot=None):
         return actions.add_event(**args, said=words, shot=shot)
     if name == "remind":
         return actions.remind(**args, said=words)
+    if name == "answer":
+        return actions.answer(**args, said=words)
+    if name in ("close_app", "move_windows", "go_back", "close_tabs"):
+        return getattr(actions, name)(**args, front=front)
+    if name == "undo":
+        return undo_last()
+    if name == "again":
+        said, calls = _last_done()
+        if not calls:
+            return Result("Nothing to do again", ok=False)
+        return merge([run_tool(n, dict(a), said, shot, front) for n, a in calls])
     return getattr(actions, name)(**args)
 
 
@@ -252,6 +351,10 @@ def merge(results):
     merged = Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
                     [f for r in results for f in r.files], [b for r in results for b in r.buttons],
                     max(r.seconds for r in results), any(r.took_focus for r in results))
+    undos = [r.undo for r in results if r.undo]
+    if undos:
+        merged.undo = lambda: [fn() for fn in reversed(undos)] and None
+    merged.shows_itself = all(r.shows_itself for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
         merged.body, merged.lines, merged.seconds = "\n".join(lines), [], actions.ANSWER_S
         merged.copy = "\n\n".join(r.copy for r in results if r.copy)
@@ -288,6 +391,46 @@ def known_control(text):
     return None
 
 
+UNITS = {"second": 1 / 60, "minute": 1, "hour": 60}
+THIS = r"(?:this|it|this window|the window)"
+
+
+def phrase_call(text):
+    """(tool, input) for set phrases about windows, tabs, volume, timers, undo and again, else None."""
+    words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
+    words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
+    match = lambda pattern: re.fullmatch(pattern, words)
+    if match(r"undo(?: that| it)?|reopen (?:that|it)"):
+        return "undo", {}
+    if match(r"(?:do (?:that|it) )?again|repeat that"):
+        return "again", {}
+    if match(r"close (?:this|the) window|close window"):
+        return "close_app", {"name": None, "all_windows": False, "window": None}
+    if match(r"close (?:this |the |that )?tab"):
+        return "close_tabs", {"which": "current", "match": None, "every": False}
+    m = match(r"close all(?: of)?(?: the| my)?(?: open)?(?: (.+?))? tabs")
+    if m:
+        return "close_tabs", {"which": "matching" if m[1] else "all", "match": m[1], "every": True}
+    m = match(rf"(minimi[sz]e|maximi[sz]e) {THIS}") or match(r"(minimi[sz]e|maximi[sz]e)")
+    if m:
+        return "move_windows", {"moves": [{"place": "minimize" if m[1].startswith("min") else "maximize"}]}
+    m = match(rf"(?:put|move|snap) {THIS} (?:on|to)(?: the| my)? (left|right|top|bottom)(?: half| side)?")
+    if m:
+        return "move_windows", {"moves": [{"place": m[1]}]}
+    if match(rf"(?:put|move) {THIS} (?:on|to) the other (?:screen|monitor)"):
+        return "move_windows", {"moves": [{"place": "other_screen"}]}
+    if match(r"(?:go|switch) back(?: to (?:my |the )?(?:last|previous) window)?"):
+        return "go_back", {}
+    m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")
+    if m:
+        return "set_volume", {"level": int(m[1])}
+    m = match(r"(?:(?:set|start) )?(?:a |an )?(\d+(?:\.\d+)?)[ -](second|minute|hour)s? timer") or \
+        match(r"(?:(?:set|start) )?(?:a )?timer for (\d+(?:\.\d+)?) (second|minute|hour)s?")
+    if m:
+        return "start_timer", {"minutes": float(m[1]) * UNITS[m[2]], "label": ""}
+    return None
+
+
 def _direct(text):
     """(calls, guessed phrase) when Haiku isn't needed, else (None, None)."""
     asked = agents.parse(text)
@@ -299,6 +442,9 @@ def _direct(text):
     copied = actions.clipboard_phrase(text)
     if copied:
         return [copied], None
+    said = phrase_call(text)
+    if said:
+        return [said], None
     phrase = actions.app_phrase(text)
     learned = actions.nickname(phrase)
     if learned:
@@ -332,7 +478,7 @@ def shows_itself(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
-        calls[0][0] in ("search_web", "open_url")
+        calls[0][0] in ("search_web", "open_url", "set_volume", "go_back", "move_windows")
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 
@@ -394,6 +540,7 @@ def handle(text, call=None, shot=None, wrong=None):
     shot is the screen as an image; it is saved only if the request uses it.
     wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request."""
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
+    front = windows.front      # as it was when this was asked, whatever you do while it runs
     if not wrong and not call and corrections.is_correction(text):
         wrong = _last_request()
 
@@ -424,7 +571,7 @@ def handle(text, call=None, shot=None, wrong=None):
             corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
         said = f"{fix['said']} {words}" if fix else words
-        results = [_safely(row, lambda: run_tool(n, a, said, shot)) for n, a in calls]
+        results = [_safely(row, lambda: run_tool(n, a, said, shot, front)) for n, a in calls]
         result = merge(results)
         # events added by several calls are on one card with one Undo, so they are one thing left behind
         left = [r.changed for r in ([result] if result.events else results) if r.changed]
@@ -447,7 +594,10 @@ def handle(text, call=None, shot=None, wrong=None):
         if result.ok and guess and by_haiku:
             result.guess, result.seconds = guess, 6
         return result
+    global _undo
     result = _safely(row, go)
+    if not result.quiet:
+        _undo = result.undo     # only the latest request can be taken back
     row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
     result.request = row
     log(row)

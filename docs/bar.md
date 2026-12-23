@@ -12,6 +12,15 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "open notepad in a new window" | Opens another window | Yes |
 | "close notepad" | Closes the Notepad window you used last. Notepad may ask to save | Yes |
 | "close all my notepad windows" | Closes every Notepad window | Yes |
+| "close this window" | Closes the window you were in when you opened the bar | No |
+| "put this on the left" (or right, top, bottom, the other screen), "minimize this", "maximize" | Moves that window | No |
+| "put paper on my left and VS Code on my right", "minimize Discord" | Moves [windows you name](#windows) | Yes |
+| "what VS Code windows do I have open" | A card with a button per window, which switches to it | Yes |
+| "go back" | Switches to the window you used before this one | No |
+| "open the snip to cal project" | Opens that folder in VS Code, or switches to its window | Yes |
+| "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
+| "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
+| "close the YouTube tab" | Closes it, asking which if there are several | Yes |
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
@@ -21,6 +30,10 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
+| "volume 25", "set the volume to 30" | Sets that level | No for these forms |
+| "what's 18% of 64", "5 miles in km", "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
+| "set a 10 minute timer" | A countdown in the corner, then a popup | No for this form |
+| "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
 | "dentist Tuesday at 3" | Adds it to Google Calendar, with Undo and Open | Yes |
@@ -42,7 +55,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 
 Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**, **What can I say?** and **Start with Windows**.
 
-**Not possible yet:** sending or searching email, controlling things inside apps, moving or deleting calendar events, shutting down, and setting an exact volume or brightness. The bar says so and logs the request.
+**Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, shutting down, and brightness. The bar says so and logs the request.
 
 ## Using it
 
@@ -76,6 +89,32 @@ For recognised media controls, the bar stays in place while the key is sent. For
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
 **Several windows of one app:** it goes to the one you used last. If you're already in that app, it goes to the one before.
+
+## Windows
+
+A name is matched to an app first (using your nicknames), then to window titles, so "paper" finds a document with that in its title. With several matching titles, the card asks which. An app with several windows means the one you used last.
+
+"This" is the window you were in when you pressed the hotkey. Named windows move to that window's screen, and ones on another virtual desktop are brought to the current one. Windows run as administrator can't be moved.
+
+"Close" presses the window's X, so an app such as Wispr Flow goes to the tray and keeps running.
+
+## Tabs
+
+Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only by title: the address of a background tab can't be seen. Each tab's own close button is pressed, so your window doesn't change. Pinned tabs have no button, so the card says they were left open.
+
+"Close this tab" presses Ctrl+W, also in VS Code, Notepad, Explorer and Terminal. "Close all tabs" closes the browser window, or every editor in VS Code. **Reopen** and "undo" press Ctrl+Shift+T.
+
+## Answers
+
+Sums and conversions are worked out by Python from a formula Haiku writes, so the arithmetic is right. Facts come from Haiku and can be wrong: press **Search** to check. Anything current or local (weather, prices, news) opens a browser search.
+
+## Timers
+
+The countdown sits in the bottom-right corner with **Cancel** and **Hide**. A hidden timer still goes off. Timers survive a restart, like reminders.
+
+## Undo and again
+
+"Undo" covers only the latest request: window moves, volume and media keys, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -194,11 +233,12 @@ For the first minute or so after starting, requests can be slow while the app li
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `reminders.py` | Saved popup reminders |
 | `corrections.py` | Saved corrections and the word list |
-| `windows.py` | Finds and switches to an app's open window |
+| `windows.py` | Finds, switches to and moves windows |
+| `tabs.py` | Reads and closes browser tabs |
 | `glass.py` | The frosted glass look and the result card |
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
 
-`bar.jsonl` logs every request: what you said, what ran and how long it took. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
+`bar.jsonl` logs every request: what you said, what ran and how long it took. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 
