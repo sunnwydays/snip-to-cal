@@ -161,11 +161,11 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <nav><a href="demo.html">What you can say</a><a href="#routing">Routing</a><a href="#fix">Corrections</a><a href="#leaves">What leaves the PC</a><a href="#add">Adding a tool</a></nav>
 <div class="top">
 <h1>How the bar works inside</h1>
-<p>Your words become one action. Simple requests run right away, and Claude Haiku picks the action for the rest.</p>
+<p>Your words become one action. Simple requests run right away, and the AI picks the action for the rest.</p>
 </div>
 
 <section>
-<header><h2>The whole trip</h2><p>Most requests go through the same seven steps. Only the router and the action ever need Haiku.</p></header>
+<header><h2>The whole trip</h2><p>Most requests go through the same seven steps. Only the router and the action ever need the AI.</p></header>
 <ol class="trip">
 <li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#key"/></svg></i><b>Hotkey</b><span>Alt+Space, in any window.</span></li>
 <li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#camera"/></svg></i><b>Screenshot</b><span>Your screen as it was, kept in memory.</span></li>
@@ -178,7 +178,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 </section>
 
 <section id="routing">
-<header><h2>Routing: how it decides</h2><p>The router tries nine simple checks in order, and the first match wins. None of them use Haiku to pick, so they’re fast and always do the same thing. Only what’s left goes to Haiku.</p></header>
+<header><h2>Routing: how it decides</h2><p>The router tries nine simple checks in order, and the first match wins. None of them use the AI to pick, so they’re fast and always do the same thing. Only what’s left goes to the AI.</p></header>
 <h3 style="margin-bottom:16px">First, which row did you press Enter on?</h3>
 <div class="fork"><div class="box dark from"><b>Enter runs the highlighted row</b><p>Spoken text is sent the same way.</p></div>
 <div class="box "><b>A file</b><p>Opens it straight away.</p></div>
@@ -201,26 +201,26 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li><i>9</i><b>A web search</b><q>google best ramen</q></li>
 </ol>
 <div class="down">Nothing matched</div>
-<div class="box ai haiku"><b>Haiku picks a tool and fills in its details</b><p>It gets your words, the list of tools, your app names, your Dash categories, the date, your word list and your last 30 corrections. It has to pick a tool; it can’t reply in text. If nothing fits, it picks “can’t do”.</p></div>
+<div class="box ai haiku"><b>The AI picks a tool and fills in its details</b><p>It gets your words, the list of tools, your app names, your Dash categories, the date, your word list and your last 30 corrections. It has to pick a tool; it can’t reply in text. If nothing fits, it picks “can’t do”.</p></div>
 <div class="run"><b>The action runs</b><span>A function in <code>actions.py</code> does the work. For agents, it’s in <code>agents.py</code>.</span></div>
 </div>
 <p class="lead" style="margin-top:22px"><b>Why the order matters:</b> your corrections come before everything except agents, so what you taught it beats what it would have done.</p>
 </section>
 
 <section>
-<header><h2>Follow a few requests</h2><p>Green means it ran without Haiku picking. Amber is a call to Haiku.</p></header>
+<header><h2>Follow a few requests</h2><p>Green means it ran without the AI picking. Amber is a call to the AI.</p></header>
 <div class="traces"><div class="trace"><h3>“mute” <span class="how now">Right away</span><span class="tag"></span></h3>
 <ol class="chain">
 <li class="you"><b>“mute”</b><span>Your words</span></li>
 <li class="now"><b>Check 7</b><span>A PC control</span></li>
-<li class="run"><b>Presses the mute key</b><span>Nothing goes to Haiku</span></li>
+<li class="run"><b>Presses the mute key</b><span>Nothing goes to the AI</span></li>
 </ol>
 </div>
-<div class="trace"><h3>“vscode” <span class="how ai">Haiku</span><span class="tag">the first time</span></h3>
+<div class="trace"><h3>“vscode” <span class="how ai">AI</span><span class="tag">the first time</span></h3>
 <ol class="chain">
 <li class="you"><b>“vscode”</b><span>Your words</span></li>
 <li class=""><b>No check matches</b><span>No app has that exact name</span></li>
-<li class="ai"><b>Haiku</b><span>Picks open_app, Visual Studio Code</span></li>
+<li class="ai"><b>The AI</b><span>Picks open_app, Visual Studio Code</span></li>
 <li class="run"><b>Opens it</b><span>The card offers Wrong app</span></li>
 <li class="save"><b>Saved</b><span>In nicknames.json</span></li>
 </ol>
@@ -232,26 +232,26 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li class="run"><b>Opens it</b><span>No waiting</span></li>
 </ol>
 </div>
-<div class="trace"><h3>“dentist Tuesday at 3” <span class="how ai">Haiku</span><span class="tag"></span></h3>
+<div class="trace"><h3>“dentist Tuesday at 3” <span class="how ai">AI</span><span class="tag"></span></h3>
 <ol class="chain">
 <li class="you"><b>“dentist Tuesday at 3”</b><span>Your words</span></li>
-<li class="ai"><b>Haiku</b><span>Picks add_event: title, date and time</span></li>
+<li class="ai"><b>The AI</b><span>Picks add_event: title, date and time</span></li>
 <li class=""><b>The code checks the date</b><span>A Tuesday already past moves to next week</span></li>
 <li class="run"><b>Adds it to Google Calendar</b><span>The card offers Undo</span></li>
 </ol>
 </div>
-<div class="trace"><h3>“explain this” <span class="how ai">Haiku</span><span class="tag">two calls</span></h3>
+<div class="trace"><h3>“explain this” <span class="how ai">AI</span><span class="tag">two calls</span></h3>
 <ol class="chain">
 <li class="you"><b>“explain this”</b><span>Your words</span></li>
-<li class="ai"><b>Haiku picks</b><span>ask_screen, from your words alone</span></li>
-<li class="ai"><b>Haiku answers</b><span>Now it gets the screenshot too</span></li>
+<li class="ai"><b>The AI picks</b><span>ask_screen, from your words alone</span></li>
+<li class="ai"><b>The AI answers</b><span>Now it gets the screenshot too</span></li>
 <li class="run"><b>Shows the answer</b><span>The card stays until you close it</span></li>
 </ol>
 </div>
-<div class="trace"><h3>“no, I meant my to-dos” <span class="how ai">Haiku</span><span class="tag">after “what’s cooking” searched the web</span></h3>
+<div class="trace"><h3>“no, I meant my to-dos” <span class="how ai">AI</span><span class="tag">after “what’s cooking” searched the web</span></h3>
 <ol class="chain">
 <li class="you"><b>“no, I meant…”</b><span>Corrects your last request</span></li>
-<li class="ai"><b>Haiku</b><span>Sees both, and picks read_notes for Todo</span></li>
+<li class="ai"><b>The AI</b><span>Sees both, and picks read_notes for Todo</span></li>
 <li class="run"><b>Shows your to-dos</b><span>The card offers Undo save</span></li>
 <li class="save"><b>Saved</b><span>In corrections.json</span></li>
 </ol>
@@ -263,15 +263,15 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="fixflow">
 <div class="col"><div class="box"><b>What you said first</b><p>“what’s cooking”</p></div><div class="box"><b>What it did</b><p>Searched the web</p></div><div class="box dark"><b>What you say now</b><p>“no, I meant my to-dos”</p></div></div>
 <div class="arrow"></div>
-<div class="box ai"><b>Haiku</b><p>Is this a fix, or something new?</p></div>
+<div class="box ai"><b>The AI</b><p>Is this a fix, or something new?</p></div>
 <div class="arrow"></div>
 <div class="col"><div class="box now"><b>A fix</b><p>The right action runs. If it works, the pair is saved.</p></div><div class="box"><b>A new request</b><p>It runs as usual. Nothing is saved.</p></div></div>
 </div>
 <h3 style="margin-top:56px">When you say the same words again</h3>
 <div class="dec">
-<div class="q">Is there a saved correction for these words?</div><div class="side"><span>No</span></div><div class="box "><b>Routes as usual</b><p>The other checks, then Haiku. It sees your latest corrections, which helps with similar words.</p></div><div class="down">Yes</div>
-<div class="q">Would it mean the same thing on any day?</div><div class="side"><span>No</span></div><div class="box ai"><b>Goes to Haiku, as an example</b><p>It has a set date or free text: “dentist tomorrow”, a search, a new note. Replaying it would add last week’s dentist again.</p></div><div class="down">Yes</div>
-<div class="end"><div class="box now"><b>Runs again without Haiku</b><p>Opening or closing an app, showing a Dash list, a PC control, or “today” and “tomorrow” on your schedule.</p></div></div>
+<div class="q">Is there a saved correction for these words?</div><div class="side"><span>No</span></div><div class="box "><b>Routes as usual</b><p>The other checks, then the AI. It sees your latest corrections, which helps with similar words.</p></div><div class="down">Yes</div>
+<div class="q">Would it mean the same thing on any day?</div><div class="side"><span>No</span></div><div class="box ai"><b>Goes to the AI, as an example</b><p>It has a set date or free text: “dentist tomorrow”, a search, a new note. Replaying it would add last week’s dentist again.</p></div><div class="down">Yes</div>
+<div class="end"><div class="box now"><b>Runs again without the AI</b><p>Opening or closing an app, showing a Dash list, a PC control, or “today” and “tomorrow” on your schedule.</p></div></div>
 </div>
 </section>
 
@@ -279,14 +279,14 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <header><h2>What leaves the PC, and when</h2><p>Each line is something that can leave, and what has to happen first. Dashed lines stay here.</p></header>
 <div class="leave">
 <div class="names"><span>On your PC</span><span></span><span>Where it goes</span></div>
-<div class="hop"><div class="box "><b>Your words</b><p>With your app names, Dash categories, word list and corrections</p></div><div class="via">When no check matches, or you’re correcting something</div><div class="box ai"><b>Claude Haiku</b></div></div>
-<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it. Tray snips send one too</div><div class="box ai"><b>Claude Haiku</b></div></div>
-<div class="hop"><div class="box "><b>Copied text</b><p>Read only when you point at it</p></div><div class="via">Only for calendar events from what you copied</div><div class="box ai"><b>Claude Haiku</b></div></div>
-<div class="hop"><div class="box "><b>Copied text</b><p>For a search, a link or a note</p></div><div class="via">Goes just where you asked, and Haiku never sees it</div><div class="box "><b>The browser or Dash</b></div></div>
+<div class="hop"><div class="box "><b>Your words</b><p>With your app names, Dash categories, word list and corrections</p></div><div class="via">When no check matches, or you’re correcting something</div><div class="box ai"><b>The AI</b></div></div>
+<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it. Tray snips send one too</div><div class="box ai"><b>The AI</b></div></div>
+<div class="hop"><div class="box "><b>Copied text</b><p>Read only when you point at it</p></div><div class="via">Only for calendar events from what you copied</div><div class="box ai"><b>The AI</b></div></div>
+<div class="hop"><div class="box "><b>Copied text</b><p>For a search, a link or a note</p></div><div class="via">Goes just where you asked, and the AI never sees it</div><div class="box "><b>The browser or Dash</b></div></div>
 <div class="hop"><div class="box "><b>Events and notes</b><p></p></div><div class="via">When you add, show, tick off or undo something</div><div class="box "><b>Google Calendar or Dash</b></div></div>
 <div class="hop"><div class="box "><b>A question for an agent</b><p>With the screenshot’s file path</p></div><div class="via">Only once you press Enter in the agent’s box</div><div class="box "><b>Claude, Codex or Antigravity</b></div></div>
 <div class="hop stay"><div class="box "><b>“Copy text”</b><p></p></div><div class="via">Windows reads the text itself</div><div class="box now"><b>Stays on this PC</b></div></div>
-<div class="hop stay"><div class="box "><b>Saved files and the log</b><p></p></div><div class="via">Out of git too. Your words and corrections still go to Haiku as above</div><div class="box now"><b>Stay on this PC</b></div></div>
+<div class="hop stay"><div class="box "><b>Saved files and the log</b><p></p></div><div class="via">Out of git too. Your words and corrections still go to the AI as above</div><div class="box now"><b>Stay on this PC</b></div></div>
 </div>
 <p class="lead" style="margin-top:22px">Your voice is handled by Wispr Flow, which is a separate app. Screenshots for agents and tray snips are saved in <code>captures/</code>.</p>
 </section>
@@ -314,11 +314,11 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <header><h2>Adding a tool</h2><p>Three small pieces. Say you want “heads or tails” to flip a coin:</p></header>
 <div class="add-chain"><ol class="chain">
 <li class="you"><b>“heads or tails”</b><span>Your words</span></li>
-<li class="ai"><b>Haiku</b><span>Knows the tool from pieces 1 and 3</span></li>
+<li class="ai"><b>The AI</b><span>Knows the tool from pieces 1 and 3</span></li>
 <li class="run"><b>flip_coin()</b><span>Piece 2</span></li>
 <li class=""><b>Card</b><span>“Heads”</span></li>
 </ol></div><ol class="add" style="margin-top:30px">
-<li><b>Describe it for Haiku</b>, in <code>TOOLS</code> in <code>router.py</code>.
+<li><b>Describe it for the AI</b>, in <code>TOOLS</code> in <code>router.py</code>.
 <pre>_tool("flip_coin", "Flip a coin to decide something."),</pre></li>
 <li><b>Write the function</b>, with the same name, in <code>actions.py</code>. What it returns becomes the card.
 <pre>def flip_coin():
