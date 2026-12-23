@@ -54,7 +54,30 @@ def _is_real(hwnd):
         return False
     cloaked = ctypes.c_int(0)  # suspended Store apps keep an invisible window
     ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
-    return not cloaked.value and win32process.GetWindowThreadProcessId(hwnd)[1] != win32api.GetCurrentProcessId()
+    if cloaked.value == 2 and not _elsewhere(hwnd):
+        return False
+    return cloaked.value in (0, 2) and win32process.GetWindowThreadProcessId(hwnd)[1] != win32api.GetCurrentProcessId()
+
+
+def _elsewhere(hwnd):
+    """True if a hidden window is just on another virtual desktop, not one Windows keeps for itself."""
+    try:
+        import pyvda
+        return pyvda.AppView(hwnd=hwnd).is_shown_in_switchers()
+    except Exception:
+        return False
+
+
+def _same_program(path, program):
+    """Whether a window's program is the one in the Start menu. Some apps (Wispr Flow, Slack) start through a
+    launcher of the same name, one folder above an "app-1.2.3" folder that holds the real one."""
+    path, program = os.path.normcase(path), os.path.normcase(program)
+    if not program.endswith(".exe"):
+        return False
+    folder = os.path.dirname(path)
+    return path == program or (os.path.basename(path) == os.path.basename(program)
+                               and os.path.basename(folder).startswith("app-")
+                               and os.path.dirname(folder) == os.path.dirname(program))
 
 
 def _program(app_id):
@@ -81,12 +104,12 @@ def _matching(found, name):
 def app_windows(app_id, title=None):
     """(the app's windows, whether you are in the first), last used first. With title, only those that mention it."""
     pythoncom.CoInitialize()
-    program, windows, found = os.path.normcase(_program(app_id)), [], []
+    program, windows, found = _program(app_id), [], []
     win32gui.EnumWindows(lambda h, _: windows.append(h) if _is_real(h) else None, None)  # front to back
     for hwnd in windows:
         own_id = _window_app_id(hwnd)
         path, store_id = _process_info(hwnd)
-        same_program = program.endswith(".exe") and os.path.normcase(path) == program and "_crx_" not in own_id  # web app
+        same_program = _same_program(path, program) and "_crx_" not in own_id  # web app
         if same_program or app_id.lower() in (own_id.lower(), store_id.lower()):
             found.append(hwnd)
     if title:
