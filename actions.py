@@ -144,6 +144,21 @@ def open_app(name, new_window=False, window=None):
     os.startfile("shell:AppsFolder\\" + app)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
+
+def close_app(name, window=None):
+    """Close one window of the app, the one used last unless window names another. The app may ask to save first."""
+    import windows
+    app = _app_id(name)
+    if not app:
+        return Result(f"{name} isn't installed", ok=False)
+    hwnd = windows.find_window(app, window, skip_current=False)
+    if not hwnd:
+        return Result(f"No {name} window called “{window}”" if window else f"{name} isn't open", ok=False)
+    if windows.close(hwnd):
+        return Result(f"Closed {name}", seconds=2)
+    windows.bring_up(hwnd)
+    return Result(f"{name} is still open", ["It may be asking you to save"], ok=False)
+
 # ---------------------------------------------------------------- system
 
 # action: (media key, presses, card title). Each volume press is 2%.

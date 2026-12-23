@@ -1,6 +1,7 @@
 """Finds an app's open window, so "Notepad" switches to it instead of opening another."""
 import os
 import re
+import time
 
 import pythoncom
 import win32api
@@ -77,9 +78,9 @@ def _matching(found, name):
             or [h for h in found if name and any(name in p for p in parts[h])])
 
 
-def find_window(app_id, title=None):
+def find_window(app_id, title=None, skip_current=True):
     """The app's most recently used window, or None. If you are already in one and it has others, the next one.
-    With title, only windows whose title mentions it."""
+    With title, only windows whose title mentions it. Without skip_current, the one you are in counts too."""
     pythoncom.CoInitialize()
     program, windows, found = os.path.normcase(_program(app_id)), [], []
     win32gui.EnumWindows(lambda h, _: windows.append(h) if _is_real(h) else None, None)  # front to back
@@ -91,9 +92,20 @@ def find_window(app_id, title=None):
             found.append(hwnd)
     if title:
         found = _matching(found, title)
-    if len(found) > 1 and found[0] == windows[0]:
+    if skip_current and len(found) > 1 and found[0] == windows[0]:
         return found[1]
     return found[0] if found else None
+
+
+def close(hwnd, wait=2):
+    """Ask a window to close, as its X button does. False if it is still open after wait seconds."""
+    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+    end = time.time() + wait
+    while time.time() < end:
+        if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def bring_up(hwnd):

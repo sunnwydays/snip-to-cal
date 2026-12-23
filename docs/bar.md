@@ -10,6 +10,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | --- | --- | --- |
 | "notepad" | Switches to Notepad if it's open, otherwise opens it | No |
 | "open notepad in a new window" | Opens another window | Yes |
+| "close notepad" | Closes the Notepad window you used last. Notepad may ask to save | Yes |
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |

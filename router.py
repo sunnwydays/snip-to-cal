@@ -44,6 +44,9 @@ TOOLS = [
           new_window={"type": "boolean", "description": "true only if they ask for a new or another window"},
           window={**OPT, "description": "Only if they name one window of the app, e.g. its project or document: "
                                         "just that name. Else null"}),
+    _tool("close_app", "Close one window of an app. Never open_app for this.",
+          name={**STR, "description": "Exactly as written in the app list"},
+          window={**OPT, "description": "Only if they name one window of the app: just that name. Else null"}),
     _tool("find_files", "Find files or folders on this PC by name. Not by their contents.",
           any_of={**WORDS, "description": "The one distinctive term, plus other spellings of it. The file's name or a "
                                           "folder it is in must contain one of these. e.g. ['ece345', 'ece 345']"},
@@ -117,6 +120,8 @@ Examples:
 - "I need to email Sam tomorrow" or "I need to return the form" -> add_note (still to do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
+- "close notepad window" or "quit notepad" -> close_app name "Notepad"
+- "close this window" or "close everything" -> cant_do other (close_app needs one named app)
 - "add this to Buy" -> add_note text "{clipboard}", category "Buy"
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
