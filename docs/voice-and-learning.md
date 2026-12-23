@@ -25,6 +25,8 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 
 It does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`.
 
+For volume up and down, the router checks the last 500 requests for the same wording, ignoring case. If the latest match ran just that one volume action successfully, the repeat can skip Haiku. A correction takes priority. A failed attempt, a correction to that wording or a request with several actions stops this shortcut. It doesn't create a new entry in `corrections.json` or teach the app other controls such as lock or sleep.
+
 It does the same for any request. If it gets one wrong, you say it again your way.
 
 1. You say "what's on my plate" and it searches the web.

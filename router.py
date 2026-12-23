@@ -245,6 +245,28 @@ def _safely(row, fn):
         return Result("That didn't work", [str(e)[:300]], ok=False, seconds=12)
 
 
+def known_control(text):
+    """Recognise built-in controls and exact repeats of successful volume requests."""
+    action = actions.system_phrase(text)
+    if action:
+        return action
+    # Reuse the existing local history, including after restart. Never generalise a guess
+    # to similar wording or learn other actions (especially lock and sleep) this way.
+    words = text.casefold()
+    for row in reversed(history[-500:]):
+        if row.get("fix", {}).get("said", "").casefold() == words:
+            return None
+        if row.get("text", "").casefold() != words:
+            continue
+        calls = row.get("calls", [])
+        if row.get("ok") and not row.get("fix") and len(calls) == 1 and calls[0][0] == "control_pc":
+            action = calls[0][1].get("action")
+            if action in ("volume_up", "volume_down"):
+                return action
+        break
+    return None
+
+
 def _direct(text):
     """(calls, guessed phrase) when Haiku isn't needed, else (None, None)."""
     asked = agents.parse(text)
@@ -265,7 +287,7 @@ def _direct(text):
         return [("open_app", {"name": app})], None
     if actions.snip_phrase(text):
         return [("copy_text", {})], None
-    action = actions.system_phrase(text)
+    action = known_control(text)
     if action:
         return [("control_pc", {"action": action})], None
     url = actions.url_phrase(text)
