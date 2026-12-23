@@ -40,6 +40,7 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 
 - Only an explicit correction changes behaviour. Closing a card or rephrasing without flagging it is only logged.
 - A correction is saved only after the corrected action works.
+- If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
 - **Wrong** and **Fix** (beside recent requests in the bar) stay available after a card disappears.
