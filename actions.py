@@ -2,6 +2,7 @@
 
 Each action returns a Result, which bar.py shows as a card (or as a pick list for files).
 """
+import ctypes
 import datetime as dt
 import glob
 import json
@@ -16,6 +17,9 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
+
+import win32api
+import win32con
 
 HOME = Path.home()
 NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
@@ -128,6 +132,53 @@ def open_app(name, new_window=False, window=None):
             return Result(f"No {name} window called “{window}”", ok=False)
     os.startfile("shell:AppsFolder\\" + app)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
+
+# ---------------------------------------------------------------- system
+
+# action: (media key, presses, card title). Each volume press is 2%.
+KEYS = {"volume_up": (0xAF, 5, "Volume up"), "volume_down": (0xAE, 5, "Volume down"),
+        "mute": (0xAD, 1, "Mute toggled"), "play_pause": (0xB3, 1, "Play / pause"),
+        "next": (0xB0, 1, "Next track"), "previous": (0xB1, 1, "Previous track")}
+SYSTEM_ACTIONS = [*KEYS, "lock", "sleep"]
+# Said exactly like this, no Haiku is needed
+SYSTEM_PHRASES = {phrase: action for action, phrases in {
+    "volume_up": "volume up|turn up the volume|turn the volume up|louder",
+    "volume_down": "volume down|turn down the volume|turn the volume down|quieter",
+    "mute": "mute|unmute", "play_pause": "play|pause|play pause|resume",
+    "next": "next|next song|next track|skip|skip song",
+    "previous": "previous|previous song|previous track|last song",
+    "lock": "lock|lock my pc|lock the pc|lock my computer|lock the computer|lock the screen",
+    "sleep": "sleep|go to sleep|sleep my pc|put my pc to sleep|put the computer to sleep",
+}.items() for phrase in phrases.split("|")}
+SLEEP_DELAY_S = 1.5         # so letting go of Enter doesn't wake it again
+
+
+def system_phrase(text):
+    """The system action if the request is just its name, e.g. "Mute." """
+    return SYSTEM_PHRASES.get(" ".join(re.findall(r"[a-z]+", text.lower())))
+
+
+def _sleep():
+    powrprof = ctypes.windll.powrprof
+    if powrprof.IsPwrSuspendAllowed():
+        powrprof.SetSuspendState(False, False, False)
+    else:   # "Modern Standby" PCs have no sleep call: they sleep when the screen is turned off
+        win32api.PostMessage(win32con.HWND_BROADCAST, win32con.WM_SYSCOMMAND, win32con.SC_MONITORPOWER, 2)
+
+
+def control_pc(action):
+    if action == "lock":
+        if not ctypes.windll.user32.LockWorkStation():
+            return Result("Windows didn't lock", ok=False)
+        return Result("Locked", seconds=2)
+    if action == "sleep":
+        threading.Timer(SLEEP_DELAY_S, _sleep).start()
+        return Result("Going to sleep", seconds=2)
+    key, presses, title = KEYS[action]
+    for _ in range(presses):
+        for flag in (win32con.KEYEVENTF_EXTENDEDKEY, win32con.KEYEVENTF_EXTENDEDKEY | win32con.KEYEVENTF_KEYUP):
+            win32api.keybd_event(key, 0, flag, 0)
+    return Result(title, seconds=2, changed=f"“{title}” was already done")
 
 # ---------------------------------------------------------------- web
 

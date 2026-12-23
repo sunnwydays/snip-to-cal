@@ -1,5 +1,5 @@
-"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames, web addresses and web
-searches go directly, everything else through Haiku."""
+"""Decides what a request means. Questions for agents, saved corrections, app names, nicknames, system controls, web
+addresses and web searches go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import time
@@ -64,9 +64,13 @@ TOOLS = [
           days={"type": "integer", "description": "1 to 7"}),
     _tool("open_url", "Open a website in the browser. Only when no installed app is what they named.",
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
+    _tool("control_pc", "Volume, media playback, locking or sleeping this PC. Not shutting down or restarting, and "
+                        "not an exact volume level or brightness.",
+          action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
-    _tool("cant_do", "Anything the other tools don't do: calendar events, email, controlling apps.",
+    _tool("cant_do", "Anything the other tools don't do: calendar events, email, controlling things inside apps, "
+                     "shutting down or restarting, setting the volume to a level, brightness.",
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
@@ -88,6 +92,9 @@ Examples:
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
 - "I called the dentist" -> complete_note search "dentist"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
+- "shut up the music" -> control_pc "play_pause"
+- "shut down my laptop" -> cant_do other
+- "set volume to 30" -> cant_do other
 - "put dentist on my calendar Tuesday at 3" -> cant_do calendar"""
 
 
@@ -175,6 +182,9 @@ def _direct(text):
     app = actions.exact_app(text)
     if app:
         return [("open_app", {"name": app})], None
+    action = actions.system_phrase(text)
+    if action:
+        return [("control_pc", {"action": action})], None
     url = actions.url_phrase(text)
     if url:
         return [("open_url", {"url": url})], None
