@@ -1509,7 +1509,7 @@ class Card:
                     lines += [indent + x for x in wrap_text_gdi(raw, fnt, max_body - px(12) - fnt.measure(indent))]
                 step = fnt.height + px(3)
                 room = int(self.root.winfo_screenheight() * BODY_SHARE)
-                shown = max(3, min(len(lines), room // step))
+                shown = min(len(lines), max(3, room // step))
                 self._page, self._scroll_max = shown - 1, len(lines) - shown
                 self._scroll = min(self._scroll, self._scroll_max)
                 content_w = max_body
