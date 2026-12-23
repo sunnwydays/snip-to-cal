@@ -35,6 +35,7 @@ PANEL_RADIUS, BADGE_SIZE, CONTROL_GAP = 22, 28, 8
 TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
+HOVER_MS, BACKDROP_MS = 75, 135
 
 _FONT_FILES = {
     "regular": FONTS / "Inter-Regular.ttf",
@@ -990,7 +991,7 @@ class LayeredWindow:
 
         tick()
 
-    def blend_to(self, target, ms=135):
+    def blend_to(self, target, ms=BACKDROP_MS):
         """Blend two finished renders, including their tints. Input supersedes the blend."""
         if not self.shown:
             return
@@ -999,11 +1000,10 @@ class LayeredWindow:
             self.present(target, x, y, show=False)
             return
         start = self.last_img
-        self.last_img = target
 
         def draw(t):
-            frame = target if t == 1 else Image.blend(start, target, t)
-            _update_layered(self.hwnd, frame, x, y)
+            self.last_img = target if t == 1 else Image.blend(start, target, t)
+            _update_layered(self.hwnd, self.last_img, x, y)
 
         self._animate(ms, draw)
         self._blending = True
@@ -1203,16 +1203,18 @@ class Card:
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self._close_hit = None    # (x0, y0, x1, y1)
         self._hover_key = None    # ("close",) or ("btn", idx) or None
+        self._pressed = None
         self._icon = None
         self._has_list = False
-        self._live = LiveBackdrop(self.root, self._area, lambda: self._redraw(blend=True), self.lw.animating)
+        self._live = LiveBackdrop(self.root, self._area, lambda: self._redraw(BACKDROP_MS), self.lw.animating)
         self._card_size = (0, 0)
         self._pos = (0, 0)
         self._place = (0, 0, 0, 0)  # (card_w, card_h, screen_x, screen_y)
 
-        self.root.bind("<Enter>", lambda e: setattr(self, "hover", True))
+        self.root.bind("<Enter>", self._on_motion)
         self.root.bind("<Leave>", self._on_leave)
         self.root.bind("<Motion>", self._on_motion)
+        self.root.bind("<Button-1>", self._on_press)
         self.root.bind("<ButtonRelease-1>", self._on_click)
         self.root.bind("<MouseWheel>", lambda e: self.scroll(-3 if e.delta > 0 else 3))
 
@@ -1442,8 +1444,9 @@ class Card:
                 cx0 = body_right - csz
                 cy0 = pad + oy + (lh - csz) // 2
                 hov = self._hover_key == ("close",)
+                down = hov and self._pressed == self._hover_key
                 draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
-                                fill=(255, 255, 255, 48 if hov else 22),
+                                fill=(255, 255, 255, 82 if down else 48 if hov else 22),
                                 border=(255, 255, 255, 76 if hov else 40))
                 draw_icon(canvas, "clear", cx0 + csz // 2, cy0 + csz // 2, px(10),
                           color=(255, 255, 255, 245 if hov else 185))
@@ -1504,12 +1507,13 @@ class Card:
                     by0 = pad + oy
                     is_primary = (label in ("Open", "Add anyway", "Copy"))
                     hov = self._hover_key == ("btn", btn_global_idx)
+                    down = hov and self._pressed == self._hover_key
                     if is_primary:
-                        fill = (255, 255, 255, 245 if hov else 230)
+                        fill = (255, 255, 255, 190 if down else 250 if hov else 230)
                         bdr = (255, 255, 255, 255)
                         tcol = (14, 16, 24, 255)
                     else:
-                        fill = (255, 255, 255, 50 if hov else 28)
+                        fill = (255, 255, 255, 82 if down else 50 if hov else 28)
                         bdr = (255, 255, 255, 88 if hov else 52)
                         tcol = (255, 255, 255, 248)
                     draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
@@ -1533,33 +1537,43 @@ class Card:
                 return ("btn", i)
         return None
 
-    def _redraw(self, blend=False):
+    def _redraw(self, blend_ms=0):
         if self.shown and self._items:
             img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
-            if blend:
-                self.lw.blend_to(img)
+            if blend_ms:
+                self.lw.blend_to(img, blend_ms)
             else:
                 self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
     def _on_motion(self, event):
+        w, h = self._card_size
+        self.hover = 0 <= event.x - self.pad < w and 0 <= event.y - self.pad < h
         key = self._hit_at(event.x, event.y)
-        self.root.configure(cursor="hand2" if key else "")
         if key != self._hover_key:
+            self.root.configure(cursor="hand2" if key else "")
             self._hover_key = key
-            if self.shown and self._items:
-                img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
-                self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+            self._redraw(HOVER_MS)
 
     def _on_leave(self, _event):
         self.hover = False
         if self._hover_key is not None:
             self._hover_key = None
-            if self.shown and self._items:
-                img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
-                self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
+            self.root.configure(cursor="")
+            self._redraw(HOVER_MS)
+
+    def _on_press(self, event):
+        self._pressed = self._hit_at(event.x, event.y)
+        if self._pressed:
+            self._hover_key = self._pressed
+            self._redraw()
 
     def _on_click(self, event):
         key = self._hit_at(event.x, event.y)
+        pressed, self._pressed = self._pressed, None
+        if pressed:
+            self._redraw(HOVER_MS)
+        if key != pressed or not self.shown:
+            return
         if self._track:     # a click on the scrollbar, above or below its thumb
             x0, y0, x1, y1, middle = self._track
             if x0 <= event.x <= x1 and y0 <= event.y <= y1:
@@ -1593,7 +1607,7 @@ class Card:
         self._track = None
         self._has_list = False
         self._icon = icon
-        self._hover_key = None
+        self._hover_key = self._pressed = None
         build()
 
         # First pass to get dimensions

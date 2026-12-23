@@ -29,7 +29,7 @@ import corrections
 import reminders
 import router
 import suggest
-from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
+from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of)
@@ -111,6 +111,7 @@ class Bar:
         self.left_at = 0        # when you last clicked away from one that was still going
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.hover_idx = -1
+        self._sheet_pressed = self._pill_pressed = None
         self.hits = []          # (x0, y0, x1, y1, row_index) in sheet layered-window coords
         self.typed = 0          # goes up per edit, so late file results for older text are dropped
         self.stale = False      # the text changed but the rows haven't yet
@@ -175,7 +176,8 @@ class Bar:
 
         self.win.bind("<Motion>", self._pill_motion)
         self.win.bind("<Leave>", self._pill_leave)
-        self.win.bind("<Button-1>", self._pill_click)
+        self.win.bind("<Button-1>", self._pill_press)
+        self.win.bind("<ButtonRelease-1>", self._pill_click)
 
         # Keyboard bindings on the hidden Entry
         self.entry.bind("<Return>", self.submit)
@@ -195,7 +197,8 @@ class Bar:
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
         self.sheet = self.sheet_lw.win
-        self.sheet.bind("<Button-1>", self.click)
+        self.sheet.bind("<Button-1>", self._sheet_press)
+        self.sheet.bind("<ButtonRelease-1>", self.click)
         self.sheet.bind("<Motion>", self.motion)
         self.sheet.bind("<Leave>", self.leave)
 
@@ -311,8 +314,9 @@ class Bar:
             csz = self.px(24)
             cx = pad + w - self.px(18) - csz
             cy = pad + (h - csz) // 2
+            down = self._clear_hover and self._pill_pressed == "clear"
             draw_glass_pill(canvas, cx, cy, csz, csz, csz // 2,
-                            fill=(255, 255, 255, 58 if self._clear_hover else 34),
+                            fill=(255, 255, 255, 90 if down else 58 if self._clear_hover else 34),
                             border=(255, 255, 255, 88 if self._clear_hover else 50),
                             top_sheen=(255, 255, 255, 90))
             draw_icon(canvas, "clear", cx + csz // 2, cy + csz // 2, self.px(11),
@@ -384,8 +388,9 @@ class Bar:
         draw_glass_pill(canvas, x, y, tw, th, px(7), fill=(255, 255, 255, 0), border=(255, 255, 255, 110))
         sz = px(18)
         bx, by = right - sz + px(6), y - px(6)
+        red = (155, 38, 38, 255) if self._pill_pressed == "shot" else (200, 60, 60, 255)
         draw_glass_pill(canvas, bx, by, sz, sz, sz // 2, border=(255, 255, 255, 130),
-                        fill=(200, 60, 60, 255) if self._shot_hover else (44, 48, 58, 245))
+                        fill=red if self._shot_hover else (44, 48, 58, 245))
         draw_icon(canvas, "clear", bx + sz // 2, by + sz // 2, px(9), color=PRIMARY)
         self._shot_hit = (bx - px(3), by - px(3), bx + sz + px(3), by + sz + px(3))
         return tw + px(22)
@@ -463,7 +468,9 @@ class Bar:
                 cy0 = pad + oy
                 is_sel = i == self.pick
                 is_hov = not is_sel and i == self.hover_idx
-                if is_sel:
+                if self._sheet_pressed == ("row", i) and i == self.hover_idx:
+                    fill, bdr, ts = (255, 255, 255, 78), (255, 255, 255, 110), (255, 255, 255, 60)
+                elif is_sel:
                     fill, bdr, ts = (255, 255, 255, 62), (255, 255, 255, 108), (255, 255, 255, 130)
                 elif is_hov:
                     fill, bdr, ts = (255, 255, 255, 42), (255, 255, 255, 76), (255, 255, 255, 105)
@@ -484,7 +491,10 @@ class Bar:
                 is_hov = not is_sel and i == self.hover_idx
                 two_lines = row.path or row.sub
                 rrad = px(15) if two_lines else rh // 2
-                if is_sel:
+                if self._sheet_pressed == ("row", i) and i == self.hover_idx:
+                    draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
+                                    fill=(255, 255, 255, 70), border=(255, 255, 255, 92))
+                elif is_sel:
                     draw_glass_pill(canvas, rx0, ry0, inner_w, rh, rrad,
                                     fill=(255, 255, 255, 50), border=(255, 255, 255, 78),
                                     top_sheen=(255, 255, 255, 96))
@@ -530,8 +540,9 @@ class Bar:
                         fw, fh = self.f_badge.measure("Fix") + px(20), px(22)
                         fx = right_edge - enter_space - fw
                         fy = bcy - fh // 2
+                        down = self._sheet_pressed == ("fix", i) and i == self.hover_idx
                         draw_glass_pill(canvas, fx, fy, fw, fh, fh // 2,
-                                        fill=(255, 255, 255, 40), border=(255, 255, 255, 76))
+                                        fill=(255, 255, 255, 86 if down else 40), border=(255, 255, 255, 76))
                         text_ops.append((fx + px(10), fy + (fh - self.f_badge.height) // 2,
                                          "Fix", self.f_badge, (255, 255, 255, 235)))
                         self.fix_hits.append((fx, fy, fx + fw, fy + fh, i))
@@ -577,23 +588,28 @@ class Bar:
         bg = self._live.blurred
         self.pill_lw.blend_to(self.render_pill_image(bg))
         if self.sheet_lw.shown:
-            self.sheet_lw.blend_to(self.render_sheet_image(bg, (0, self.pill_h + self.px(GAP))))
+            self.sheet_lw.blend_to(self._sheet_image())
 
     def render_pill(self, show=True):
         img = self.render_pill_image(backdrop=self._live.blurred)
         self.pill_lw.present(img, self.x - self.pad, self.y - self.pad, show=show)
 
+    def _sheet_image(self):
+        return self.render_sheet_image(self._live.blurred, (0, self.pill_h + self.px(GAP)))
+
     def render_sheet(self, show=True):
         if not self.rows or self.waiting:
-            self.hits = []
+            self.hits, self.fix_hits = [], []
             self.sheet_lw.hide()
             return
         sy = self.y + self.pill_h + self.px(GAP)
-        img = self.render_sheet_image(backdrop=self._live.blurred, bg_offset=(0, sy - self.y))
+        img = self._sheet_image()
         if img is not None:
+            opening = show and not self.sheet_lw.shown
             self.sheet_lw.present(img, self.x - SHADOW_PAD, sy - SHADOW_PAD, show=show)
-            self.sheet_lw.lift()
-            self.pill_lw.lift()
+            if opening:
+                self.sheet_lw.lift()
+                self.pill_lw.lift()
         else:
             self.sheet_lw.hide()
 
@@ -613,22 +629,34 @@ class Bar:
         if (hov, shot_hov) != (self._clear_hover, self._shot_hover):
             self._clear_hover, self._shot_hover = hov, shot_hov
             if self.pill_lw.shown:
-                self.render_pill(show=False)
+                self.pill_lw.blend_to(self.render_pill_image(self._live.blurred), HOVER_MS)
 
     def _pill_leave(self, _event):
         if self._clear_hover or self._shot_hover:
             self._clear_hover = self._shot_hover = False
             if self.pill_lw.shown:
-                self.render_pill(show=False)
+                self.pill_lw.blend_to(self.render_pill_image(self._live.blurred), HOVER_MS)
 
     def _pill_click(self, event):
-        if self._over(self._clear_hit, event):
+        pressed, self._pill_pressed = self._pill_pressed, None
+        if not pressed or not self.pill_lw.shown:
+            return
+        if pressed == "clear" and self._over(self._clear_hit, event):
             self.clear_input()
             return
-        if self._over(self._shot_hit, event):
+        if pressed == "shot" and self._over(self._shot_hit, event):
             self.shot, self._shot_hover = None, False
             self.entry.focus_force()
             self._reset_caret()
+        else:
+            self.render_pill(show=False)
+
+    def _pill_press(self, event):
+        self._clear_hover = self._over(self._clear_hit, event)
+        self._shot_hover = self._over(self._shot_hit, event)
+        if self._clear_hover or self._shot_hover:
+            self._pill_pressed = "clear" if self._clear_hover else "shot"
+            self.render_pill(show=False)
             return
         self.entry.focus_force()
         text = self.text.get()
@@ -763,6 +791,7 @@ class Bar:
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
+        self._sheet_pressed = self._pill_pressed = None
         self._clear_hover = False
         self.quick.stop()
         if self._caret_timer:
@@ -881,6 +910,7 @@ class Bar:
         self.show_rows(self.rows[:last] + found + self.rows[last:], self.pick + len(found) * (self.pick == last))
 
     def show_rows(self, rows, pick):
+        self._sheet_pressed = None  # a delayed file match may replace the row under the mouse
         self.rows, self.pick = rows, pick if rows else -1
         if self.hover_idx >= len(self.rows):
             self.hover_idx = -1
@@ -910,14 +940,16 @@ class Bar:
         self.sheet.configure(cursor="hand2" if idx >= 0 else "")
         if idx != self.hover_idx:
             self.hover_idx = idx
-            if self.sheet_lw.shown:
-                self.render_sheet(show=False)
+            self._ease_sheet()
 
     def leave(self, _event):
         if self.hover_idx != -1:
             self.hover_idx = -1
-            if self.sheet_lw.shown:
-                self.render_sheet(show=False)
+            self._ease_sheet()
+
+    def _ease_sheet(self):
+        if self.sheet_lw.shown:
+            self.sheet_lw.blend_to(self._sheet_image(), HOVER_MS)
 
     def move(self, step):
         self.refresh()
@@ -927,13 +959,30 @@ class Bar:
             self.draw_rows()
         return "break"
 
-    def click(self, event):
+    def _sheet_target(self, event):
         fix = self._fix_at(event.x, event.y)
         if fix >= 0:
-            self.correct(self.rows[fix].past)
-            return
+            return "fix", fix
         idx = self._hit_at(event.x, event.y)
-        if idx >= 0:
+        return ("row", idx) if idx >= 0 else None
+
+    def _sheet_press(self, event):
+        self._sheet_pressed = self._sheet_target(event)
+        if self._sheet_pressed:
+            self.hover_idx = self._sheet_pressed[1]
+            self.render_sheet(show=False)
+
+    def click(self, event):
+        pressed, self._sheet_pressed = self._sheet_pressed, None
+        if not pressed:
+            return
+        if pressed != self._sheet_target(event):
+            self._ease_sheet()
+            return
+        kind, idx = pressed
+        if kind == "fix":
+            self.correct(self.rows[idx].past)
+        else:
             self.pick = idx
             self.submit()
 
