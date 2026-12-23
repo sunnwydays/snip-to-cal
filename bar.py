@@ -311,7 +311,8 @@ class Bar:
                       color=(255, 255, 255, 245))
             self._clear_hit = (cx, cy, cx + csz, cy + csz)
             right_reserve = csz + self.px(14)
-            if self.asked and self.shot:
+            self._shot_hit = None
+            if self.asked and self.shot and agents.wants_screen(self.asked["question"]):
                 right_reserve += self._draw_thumb(canvas, cx - self.px(16), pad + h // 2)
 
         # Clipped input text area (drawn with smooth 2x-supersampled Inter)

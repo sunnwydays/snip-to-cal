@@ -83,6 +83,10 @@ For requests with "open", "find", "show" or similar words, the bar stays open un
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
 
+## Asking an agent
+
+"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into that agent's chat in VS Code and never sends it. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
+
 ## Copying and asking about the screen
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.

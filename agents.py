@@ -31,6 +31,9 @@ NAMES = {"claude": CLAUDE, "claud": CLAUDE, "cloud": CLAUDE, "codex": CODEX, "co
          "gemini": ANTIGRAVITY, "antigravity": ANTIGRAVITY}
 ASK = re.compile(r"\s*(?:hey\s+|please\s+)?ask\s+(claude?|cloud|codex|codecs|gemini|anti[- ]?gravity)\b(?!['’-])"
                  r"(?-i:\s+Code\b)?[\s,:;.]*(.*)", re.I | re.S)
+# Words that point at the screen. Without one, no screenshot goes with the question
+ON_SCREEN = re.compile(r"\b(this|that|these|those|here|errors?|looks?|see|screen|screenshot)\b", re.I)
+WRAPPED = re.compile(r'["“]([^"“”]*)["”][.?!]?')     # dictation sometimes quotes the whole question
 
 
 class Problem(Exception):
@@ -55,7 +58,14 @@ def parse(text):
                 rest = question[where.end():][end:]
                 question = re.sub(r"^\s*(?:(?:project|window|folder)\b)?[\s,:;]*", "", rest, flags=re.I)
                 break
+    quoted = WRAPPED.fullmatch(question)
+    if quoted:
+        question = quoted[1].strip()
     return {"agent": NAMES[re.sub(r"[- ]", "", m[1].lower())], "question": question, "project": project}
+
+
+def wants_screen(question):
+    return bool(ON_SCREEN.search(question))
 
 
 def _project_of(hwnd):

@@ -417,7 +417,7 @@ def handle(text, call=None, shot=None, wrong=None):
             row["haiku_s"] = round(time.time() - t0, 1)
         # the same event or reminder twice is Haiku repeating itself
         calls = [c for i, c in enumerate(calls) if c[0] not in ("add_event", "remind") or c not in calls[:i]]
-        if shot and calls[0][0] == "ask_agent":
+        if shot and calls[0][0] == "ask_agent" and agents.wants_screen(calls[0][1]["question"]):
             calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
         if fix:     # the saved pair, if any, has just been called wrong
