@@ -163,6 +163,13 @@ class Bar:
             self._caret_timer = None
         if self.pill_lw.shown:
             self.render_pill(show=False)
+        # Wait for Windows to finish moving focus before asking where it went
+        self.root.after(50, self._close_if_left)
+
+    def _close_if_left(self):
+        """Clicking or switching anywhere outside the bar hides it."""
+        if self.pill_lw.shown and win32gui.GetForegroundWindow() not in (self.pill_lw.hwnd, self.sheet_lw.hwnd):
+            self.close(give_back=False)
 
     def _cursor_moved(self):
         self._reset_caret()
