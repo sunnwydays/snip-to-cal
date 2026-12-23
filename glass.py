@@ -940,6 +940,38 @@ def _update_layered(hwnd, img_rgba, x, y, opacity=255):
     return bool(ok)
 
 
+@lru_cache(maxsize=2)
+def _edge_fade(inset):
+    # Blend the moving edge into the glass so it doesn't leave a seam over colourful backgrounds.
+    ramp = bytes(round(255 * i / (inset - 1)) for i in range(inset))
+    return Image.frombytes("L", (1, inset + SHADOW_PAD), ramp + b"\xff" * SHADOW_PAD)
+
+
+def _paste_edge(img, strip, pos, fade):
+    mask = fade.resize(strip.size, Image.NEAREST)
+    # Keep the rounded corners and their shadows fully intact.
+    mask.paste(255, (0, 0, *strip.size), strip.getchannel("A").point(lambda a: 255 if a < 255 else 0))
+    img.paste(strip, pos, mask)
+
+
+def _reveal_card(img, cut_x, cut_y):
+    """Reveal content at its real size, keeping the rounded edges and shadow as the card grows."""
+    w, h = img.size
+    if cut_y:
+        seam = h - SHADOW_PAD - 16
+        bottom = img.crop((0, seam, w, h))
+        h -= cut_y
+        img = img.crop((0, 0, w, h))
+        _paste_edge(img, bottom, (0, seam - cut_y), _edge_fade(16))
+    if cut_x:
+        seam = w - SHADOW_PAD - 18
+        right = img.crop((seam, 0, w, h))
+        img = img.crop((0, 0, w - cut_x, h))
+        fade = _edge_fade(18).transpose(Image.Transpose.TRANSPOSE)
+        _paste_edge(img, right, (seam - cut_x, 0), fade)
+    return img
+
+
 class LayeredWindow:
     """Borderless, topmost, per-pixel alpha Win32 window backed by a tk.Toplevel."""
 
@@ -1019,12 +1051,12 @@ class LayeredWindow:
         flag = win32con.WS_EX_TRANSPARENT
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
 
-    def present(self, img_rgba, x, y, show=True, rise=0, from_height=None, anchor_bottom=False):
+    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False):
         opening = show and not self.shown
         if self._leaving:
             self._cancel_frame()
             self._click_through(False)
-        animate = opening or rise or from_height is not None
+        animate = opening or rise or from_size is not None
         if self._blending or animate or self.rect != (x, y, *img_rgba.size):
             self._cancel_frame()
             self._opacity = 255
@@ -1038,22 +1070,21 @@ class LayeredWindow:
                 self.win.deiconify()
                 self.shown = True
             self.win.update_idletasks()
-        if animate and (from_height is None or from_height < h):
+        if from_size:
+            grow_x = max(0, w - 2 * SHADOW_PAD - from_size[0])
+            grow_y = max(0, h - 2 * SHADOW_PAD - from_size[1])
+            animate = grow_x or grow_y
+        if animate:
             def enter(t):
                 # Use the latest text, even if the user typed during the fade.
                 img = self.last_img
-                self._opacity = round(110 + 145 * t) if from_height is None else 255
-                dy = round(rise * (1 - t))
-                if from_height is not None:
-                    # Reveal the answer from the top, keeping its bottom edge and shadow intact.
-                    cut = round((h - from_height) * (1 - t))
-                    if cut:
-                        seam = h - SHADOW_PAD - 14
-                        img = img.crop((0, 0, w, h - cut))
-                        img.paste(self.last_img.crop((0, seam, w, h)), (0, seam - cut))
-                        if anchor_bottom:
-                            dy += cut
-                _update_layered(self.hwnd, img, x, y + dy, self._opacity)
+                self._opacity = round(110 + 145 * t) if from_size is None else 255
+                dx, dy = 0, round(rise * (1 - t))
+                if from_size:
+                    cut_x, cut_y = round(grow_x * (1 - t)), round(grow_y * (1 - t))
+                    img = _reveal_card(img, cut_x, cut_y)
+                    dx, dy = (cut_x, cut_y) if anchor_bottom else (cut_x // 2, 0)
+                _update_layered(self.hwnd, img, x + dx, y + dy, self._opacity)
 
             self._animate(110, enter)
         else:
@@ -1597,11 +1628,11 @@ class Card:
         self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
         self._busy_timer = self.root.after(50, self._spin_busy)
 
-    def show(self, build, close_after=None, icon=None, from_height=None):
+    def show(self, build, close_after=None, icon=None, from_size=None):
         """icon: "good", "bad", "busy", "list", "schedule", or None."""
         asked = time.time()     # drawing the card counts towards close_after
         if self.shown and self._icon == "busy":
-            from_height = self._card_size[1]
+            from_size = self._card_size
         self._live.stop()
         if self._busy_timer:
             self.root.after_cancel(self._busy_timer)
@@ -1625,7 +1656,7 @@ class Card:
         self._live.grab()
         img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
 
-        self._present(img, from_height)
+        self._present(img, from_size)
 
         if icon == "busy":
             self._busy_timer = self.root.after(50, self._spin_busy)
@@ -1649,13 +1680,11 @@ class Card:
         self._live.grab()
         self._present(self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle), docking=True)
 
-    def _present(self, img, from_height=None, docking=False):
+    def _present(self, img, from_size=None, docking=False):
         self._pos = x, y = self._place[2:]
-        rise = self.px(12) if not self.spot and (docking or not self.shown) and from_height is None else 0
+        rise = self.px(12) if not self.spot and (docking or not self.shown) and from_size is None else 0
         self.shown = True
-        if from_height is not None:
-            from_height += self.pad * 2
-        self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_height=from_height,
+        self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
                         anchor_bottom=not self.spot)
         self._live.start()
 

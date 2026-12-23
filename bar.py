@@ -1104,10 +1104,10 @@ class Bar:
 
     def show_card(self, result, pending=False, spot=None, start=None):
         """start: when the request was sent, which a plain success counts its time from."""
-        from_height = None
+        from_size = None
         if self.card:
             if self.card.shown and self.card._icon == "busy" and self.card.spot == spot and not pending:
-                from_height = self.card._card_size[1]
+                from_size = self.card._card_size
             self.card.close(fade=False)
         self.card = card = Card(self.root, spot)
         if self.popup:      # sit above the reminder, which stays in the corner
@@ -1210,7 +1210,7 @@ class Bar:
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.show(build, close_after=seconds, icon=icon, from_height=from_height)
+        card.show(build, close_after=seconds, icon=icon, from_size=from_size)
         if not pending and not seconds:     # it doesn't time out, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:
