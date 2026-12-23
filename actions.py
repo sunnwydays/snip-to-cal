@@ -37,6 +37,10 @@ class Result:
     seconds: int = 5                              # how long the card stays
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
+    items: list = field(default_factory=list)     # bulleted items: str or (text, tag)
+    footer: str = ""                              # subtle footer text (e.g. "+ 3 more")
+    icon: str = None                              # optional card icon override ("list", "schedule", etc.)
+    subtitle: str = ""                            # optional right-aligned header subtitle (e.g. "7 items")
 
 # ---------------------------------------------------------------- apps
 
@@ -297,11 +301,16 @@ def read_notes(category, search, open_only):
     if open_only and (category or "").lower() == "todo":
         params["openOnly"] = "true"
     out = _dash("GET", "/api/notes", params=params)
-    lines = [_text(n) + (f" · {n['scheduled']}" if n.get("scheduled") else "") for n in out["notes"]]
-    if out["total"] > len(lines):
-        lines.append(f"+ {out['total'] - len(lines)} more")
+    items = [(_text(n), n["scheduled"]) if n.get("scheduled") else _text(n) for n in out["notes"]]
+    lines = [f"{it[0]} · {it[1]}" if isinstance(it, tuple) else it for it in items]
+    footer = f"+ {out['total'] - len(items)} more" if out["total"] > len(items) else ""
+    if footer:
+        lines.append(footer)
     title = category or "Notes"
-    return Result(title if lines else f"{title}: nothing found", lines, seconds=12)
+    total = out["total"]
+    subtitle = f"{total} item{'s' if total != 1 else ''}" if items else ""
+    return Result(title if items else f"{title}: nothing found", lines, seconds=15,
+                  items=items, footer=footer, icon="list", subtitle=subtitle)
 
 
 def complete_note(search, category):
@@ -329,16 +338,25 @@ def read_schedule(date, days):
     out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
     now = dt.datetime.now()
     lines = []
+    items = []
     for day in out["days"]:
         today = day["date"] == f"{now:%Y-%m-%d}"
         if len(out["days"]) > 1:
             lines.append(day["heading"])
+            items.append((day["heading"], ""))
         # today: only what's left
         blocks = [b for b in day["blocks"] if not today or b["end"] > now.hour * 60 + now.minute]
-        lines += [f"{b['startTime']}–{b['endTime']}  {b['title']}" for b in blocks]
+        for b in blocks:
+            span = f"{b['startTime']}–{b['endTime']}"
+            lines.append(f"{span}  {b['title']}")
+            items.append((b["title"], span))
         if day["shelf"]:
-            lines.append("Any time: " + ", ".join(day["shelf"]))
+            shelf_text = ", ".join(day["shelf"])
+            lines.append("Any time: " + shelf_text)
+            items.append((shelf_text, "Any time"))
         if not blocks and not day["shelf"]:
-            lines.append("Nothing left today" if today else "Nothing planned")
+            empty = "Nothing left today" if today else "Nothing planned"
+            lines.append(empty)
+            items.append(empty)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
-    return Result(title, lines, seconds=12)
+    return Result(title, lines, seconds=15, items=items, icon="schedule")

@@ -125,7 +125,16 @@ def merge(results):
         return results[0]
     lines = []
     for r in results:
-        lines += [r.title] + [f"  {x}" for x in r.lines]
+        lines.append(r.title)
+        if r.items:
+            for it in r.items:
+                if isinstance(it, tuple):
+                    text, tag = it
+                    lines.append(f"  • {text} ({tag})" if tag else f"  • {text}")
+                else:
+                    lines.append(f"  • {it}")
+        else:
+            lines += [f"  {x}" for x in r.lines]
     return Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
                   [f for r in results for f in r.files], [b for r in results for b in r.buttons],
                   max(r.seconds for r in results), any(r.took_focus for r in results))
