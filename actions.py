@@ -350,6 +350,10 @@ def ask_screen(said, shot):
     return Result("Answer", body=text, copy=text, seconds=ANSWER_S)
 
 
+def tell_joke(joke):
+    return Result("Joke", body=joke, copy=joke, seconds=ANSWER_S)
+
+
 def fill_screen(tool, args, said, shot):
     """(args with what is on screen filled in, None), or (None, a Result saying why not). Only for new notes."""
     text = str(args.get("text", ""))

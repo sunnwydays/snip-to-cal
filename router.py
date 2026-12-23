@@ -96,6 +96,8 @@ TOOLS = [
     _tool("list_reminders", "Show the reminders still to pop up, to check or cancel them."),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
+    _tool("tell_joke", "Tell the user a joke.",
+          joke={**STR, "description": "A short, clean joke, about their topic if they name one"}),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
                      "searching email, controlling things inside apps, "
                      "shutting down or restarting, setting the volume to a level, brightness.",
@@ -146,7 +148,8 @@ Examples:
 - "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"
 - "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
 - "cancel my stretch reminder" -> list_reminders
-- "move my dentist appointment to Friday" -> cant_do calendar"""
+- "move my dentist appointment to Friday" -> cant_do calendar
+- "tell me a joke" or "another one about cats" -> tell_joke"""
 
 
 def log(row):
@@ -173,6 +176,9 @@ def ask_haiku(text, fix=None, examples=True):
               f"Now: {now:%A %Y-%m-%d %H:%M}\nComing days: "
               + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
               + corrections.prompt(examples))
+    told = [a["joke"] for row in history for n, a in row.get("calls", []) if n == "tell_joke"]
+    if told:    # or it tells the same one every time
+        system += "\nJokes already told, so tell a different one: " + " / ".join(told[-10:])
     msg = client().messages.create(
         model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},

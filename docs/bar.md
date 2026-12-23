@@ -34,6 +34,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's my schedule tomorrow" | Shows it from Dash | Yes |
 | "copy text" | Opens a snip and copies the text in it, read on this PC | No for "copy text" or "copy the text" |
 | "explain this", "summarize this", "translate this", "draft a reply" | Answers from what's on screen, with a Copy button | Yes, with the screenshot |
+| "tell me a joke" | Shows one, with a Copy button. Skips the last ten it told | Yes |
 | "add the item on screen to Buy" | Reads the item from the screen and adds it to Dash | Yes, with the screenshot |
 
 The tray icon still does calendar snips: click it to turn what's on screen into Google Calendar events, with Undo. Its right-click menu also has **Copy text**, **What can I say?** and **Start with Windows**.
