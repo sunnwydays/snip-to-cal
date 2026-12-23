@@ -55,6 +55,8 @@ class Result:
     request: dict = None        # the log row, so the card can offer "Wrong"
     entries: list = field(default_factory=list)   # dated things: (title, detail, warning or None, buttons)
     row: bool = False           # buttons side by side
+    body: str = ""              # long text, scrolled if it doesn't fit
+    copy: str = ""              # what the card's Copy button copies
     quiet: bool = False         # nothing to show, e.g. a cancelled snip
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
@@ -194,7 +196,7 @@ def control_pc(action):
 # Haiku writes this where the copied text belongs, and it is filled in here, so the clipboard isn't sent to it
 CLIPBOARD = "{clipboard}"
 # Words that point at the clipboard. Without one, it isn't read.
-ON_SCREEN = re.compile(r"\bon (?:the |my )?screen\b", re.I)
+ON_SCREEN = re.compile(r"\bon (?:the |my |this )?screen\b|\bscreenshot\b", re.I)
 POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
 # What may be taken from the clipboard into each input, in characters
 CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000}
@@ -243,8 +245,6 @@ def fill_clipboard(args, said):
     def uses(v):
         return any(map(uses, v)) if isinstance(v, list) else isinstance(v, str) and CLIPBOARD in v
 
-    if any("{screen}" in str(v) for v in args.values()):    # Haiku making up a placeholder
-        return None, Result("Can't read that from the screen yet", ["Copy it and say “this”"], ok=False)
     wanting = [k for k, v in args.items() if uses(v)]
     if not wanting:
         return args, None
@@ -287,6 +287,8 @@ def set_clipboard(text):
 
 # ---------------------------------------------------------------- screen
 
+# Haiku writes this where something on screen belongs, and it is read from the screenshot here
+SCREEN = "{screen}"
 SNIP_PHRASES = {"copy text", "copy the text"}       # said exactly like this, no Haiku is needed
 PREVIEW = 240               # characters of copied text shown on the card
 before_snip = lambda: None  # bar.py takes its windows off the screen with this
@@ -315,6 +317,33 @@ def copy_text():
     start = text if len(text) <= PREVIEW else text[:PREVIEW].rstrip() + "…"
     return Result("Copied text", start.splitlines(), changed="The copied text is on your clipboard", seconds=8)
 
+
+def ask_screen(said, shot):
+    """Answer a question about what was on screen. The card stays until dismissed."""
+    if shot is None:
+        return Result("Couldn't capture the screen", ok=False)
+    text = screen.answer(shot, said)
+    return Result("Answer", body=text, copy=text, seconds=0)
+
+
+def fill_screen(tool, args, said, shot):
+    """(args with what is on screen filled in, None), or (None, a Result saying why not). Only for new notes."""
+    text = str(args.get("text", ""))
+    on_screen = bool(ON_SCREEN.search(said))
+    wants = any(SCREEN in str(v) for v in args.values()) or (tool == "add_note" and on_screen and CLIPBOARD in text)
+    if not wants:
+        return args, None
+    if tool != "add_note":
+        return None, Result("Can't read that from the screen yet", ["Copy it and say “this”"], ok=False)
+    if not on_screen:
+        return None, Result("Say “on screen” to take it from the screen", ok=False)
+    if shot is None:
+        return None, Result("Couldn't capture the screen", ok=False)
+    found = "\n".join(screen.items(shot, said))
+    if not found:
+        return None, Result("Couldn't find that on screen", ok=False)
+    place = SCREEN if SCREEN in text else CLIPBOARD
+    return {**args, "text": text.replace(place, found)}, None
 
 # ---------------------------------------------------------------- web
 

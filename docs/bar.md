@@ -30,10 +30,13 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "add toothpaste to Buy" | Adds it to Dash | Yes |
 | "I bought the toothpaste" | Ticks it off in Dash, asking which one if several match | Yes |
 | "what's my schedule tomorrow" | Shows it from Dash | Yes |
+| "copy text" | Opens a snip and copies the text in it, read on this PC | No for "copy text" or "copy the text" |
+| "explain this", "summarize this", "translate this", "draft a reply" | Answers from what's on screen, with a Copy button | Yes, with the screenshot |
+| "add the item on screen to Buy" | Reads the item from the screen and adds it to Dash | Yes, with the screenshot |
 
 The tray icon still does calendar snips: click it to turn what's on screen into Google Calendar events, with Undo.
 
-**Not possible yet:** email, controlling things inside apps, moving or deleting calendar events, shutting down, setting an exact volume or brightness, and saving something from the screen to Dash. The bar says so and logs the request.
+**Not possible yet:** sending or searching email, controlling things inside apps, moving or deleting calendar events, shutting down, and setting an exact volume or brightness. The bar says so and logs the request.
 
 ## Using it
 
@@ -54,9 +57,15 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 
 ## What "this" means
 
-"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and the clipboard for everything else. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
+"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
+
+## Copying and asking about the screen
+
+"Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
+
+An answer card stays until you close it or run another request, never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Reminders
 
@@ -103,6 +112,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long before results move to the corner | `INSTANT_S` in `bar.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
+| Model that answers about the screen | `ASK_MODEL` in `screen.py` |
 | Snooze length | `SNOOZE_MIN` in `reminders.py` |
 | Search engine | `SEARCH_URL` in `actions.py` |
 | How dark / blurred the glass is | `capture_blur` / `glass_surface` in `glass.py` |
@@ -117,6 +127,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `suggest.py` | The rows under the bar |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
+| `screen.py` | Reads text from the screen and answers questions about it |
 | `reminders.py` | Saved popup reminders |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds and switches to an app's open window |

@@ -69,6 +69,9 @@ TOOLS = [
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
     _tool("copy_text", "Read the text in a part of the screen, which the user then drags around, and copy it. For "
                        "'copy the text from that picture' or 'grab these words'. Not for text already copied."),
+    _tool("ask_screen", "Answer about what is on screen: explain an error, diagram or anything shown, summarize, "
+                        "translate, proofread, check an answer, or draft a reply to a message shown (drafted only, "
+                        "never sent). A bare 'this' means the screen here. Not for copied text."),
     _tool("add_event", "Put an event on the user's calendar.",
           source={"type": "string", "enum": ["words", "screen", "clipboard"],
                   "description": "'words' if the request itself says what and when. 'screen' to take it from what "
@@ -89,8 +92,8 @@ TOOLS = [
     _tool("list_reminders", "Show the reminders still to pop up, to check or cancel them."),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "A good search query"}),
-    _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, email, "
-                     "controlling things inside apps, "
+    _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
+                     "searching email, controlling things inside apps, "
                      "shutting down or restarting, setting the volume to a level, brightness.",
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
@@ -105,8 +108,9 @@ Use one tool per task. Only call several when the user clearly asks for several 
 Never use a near miss: if no tool really does it, use cant_do.
 
 "this" or "that" with nothing else to refer to, "what I copied" and "clipboard" mean the copied text. You can't see it:
-write {clipboard} wherever it belongs and it is filled in afterwards. "on screen" means the screen instead, which only
-the tools that say so can read. For add_event, a bare "this" means the screen.
+write {clipboard} wherever it belongs and it is filled in afterwards. "on screen" means the screen instead: use
+ask_screen or add_event, or for add_note write {screen} and it is read from the screen afterwards. For add_event and
+ask_screen, a bare "this" means the screen.
 
 Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
@@ -116,7 +120,9 @@ Examples:
 - "add this to Buy" -> add_note text "{clipboard}", category "Buy"
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
-- "add the item on screen to Buy" -> cant_do other (nothing can read it from the screen for this)
+- "add the item on screen to Buy" -> add_note text "{screen}", category "Buy"
+- "explain this", "what does this error mean", "summarize this", "translate this", "is my answer right" -> ask_screen
+- "draft a reply" or "reply to this saying I can't make it" -> ask_screen
 - "copy the text from that image" -> copy_text
 - "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
 - "open my resume" -> find_files (a file, not an app)
@@ -172,6 +178,9 @@ def ask_haiku(text, fix=None, examples=True):
 
 def run_tool(name, args, words="", shot=None):
     """words is what was said, shot the screen as it was then."""
+    args, problem = actions.fill_screen(name, args, words, shot)
+    if problem:
+        return problem
     args, problem = actions.fill_clipboard(args, words)
     if problem:
         return problem
@@ -179,6 +188,8 @@ def run_tool(name, args, words="", shot=None):
         return Result("Can't do that yet", [f"Needs: {args['needs']}. Logged."], ok=False)
     if name == "ask_agent":
         return agents.ask_agent(**args)
+    if name == "ask_screen":
+        return actions.ask_screen(words, shot)
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
     if name == "remind":
@@ -195,6 +206,7 @@ def merge(results):
     lines = []
     for r in results:
         lines.append(r.title)
+        lines += r.body.splitlines()
         lines += [f"  • {title} ({detail})" for title, detail, _, _ in r.entries]
         if r.items:
             for it in r.items:
@@ -205,9 +217,13 @@ def merge(results):
                     lines.append(f"  • {it}")
         else:
             lines += [f"  {x}" for x in r.lines]
-    return Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
-                  [f for r in results for f in r.files], [b for r in results for b in r.buttons],
-                  max(r.seconds for r in results), any(r.took_focus for r in results))
+    merged = Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
+                    [f for r in results for f in r.files], [b for r in results for b in r.buttons],
+                    max(r.seconds for r in results), any(r.took_focus for r in results))
+    if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
+        merged.body, merged.lines, merged.seconds = "\n".join(lines), [], 0
+        merged.copy = "\n\n".join(r.copy for r in results if r.copy)
+    return merged
 
 
 def _safely(row, fn):

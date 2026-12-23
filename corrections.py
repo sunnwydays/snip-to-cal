@@ -79,7 +79,7 @@ def forget(said):
 def _fixed(tool, key, value, said):
     """True if this input means the same every time these words are said."""
     if value is None or value == "" or value == [] or isinstance(value, (bool, int, float)) \
-            or value == actions.CLIPBOARD:      # whatever is copied at the time
+            or value in (actions.CLIPBOARD, actions.SCREEN):    # whatever is copied or on screen at the time
         return True
     if (tool, key) == ("read_schedule", "date"):
         return value in ("today", "tomorrow") and not DATED.search(said)

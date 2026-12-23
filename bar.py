@@ -955,6 +955,14 @@ class Bar:
             res = router._safely({}, forget)
             self.show_card(res, spot=spot)
 
+        copied = []
+
+        def copy():
+            ok = actions.set_clipboard(result.copy)
+            tone(ok)
+            copied[:] = ["Copied" if ok else "Clipboard busy"]
+            card.show(build, close_after=seconds, icon=icon)    # the card stays, with its place in the text
+
         def build():
             if pending:
                 card.label(result.title, fg=DIM)
@@ -980,6 +988,11 @@ class Bar:
                         card.bullet(it)
                 if result.footer:
                     card.footer(result.footer)
+            elif result.body:
+                card.header(result.title)
+                card.body(result.body)
+                for line in result.lines:
+                    card.label(line, fg=DIM)
             else:
                 card.label(result.title, fg=FG if result.ok else WARN, bold=True, size=11)
                 for line in result.lines:
@@ -993,6 +1006,8 @@ class Bar:
             for note in result.notes:
                 card.label(note, fg=DIM)
             feedback = []
+            if result.copy:
+                feedback.append((copied[0] if copied else "Copy", copy))
             if result.saved:
                 feedback.append(("Undo save", undo_save))
             if result.guess:
@@ -1002,7 +1017,7 @@ class Bar:
             if feedback:
                 card.buttons(feedback)
         seconds = result.seconds
-        if not pending and result.request is not None:
+        if not pending and result.request is not None and seconds:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.show(build, close_after=seconds, icon=icon)
