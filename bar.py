@@ -29,7 +29,7 @@ import corrections
 import reminders
 import router
 import suggest
-from glass import (DIM, FG, WARN, Card, LayeredWindow, SHADOW_PAD, capture_blur, capture_monitor,
+from glass import (DIM, FG, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, draw_spinner_arc, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of)
 
@@ -125,7 +125,6 @@ class Bar:
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
         self.x, self.y = 0, 0
-        self._backdrop = None
         self._bg_origin = (0, 0)
         self._scroll_x = 0
         self._caret_on = True
@@ -146,6 +145,8 @@ class Bar:
         load_fonts()
         self.root = tk.Tk()
         self.root.withdraw()
+        self._live = LiveBackdrop(self.root, self._area, self._backdrop_changed)
+        capture_behind(0, 0, 1, 1)      # the first grab is slow, so do it before the bar is needed
         self.scale = scale_of(self.root)
         self.width = self.px(WIDTH)
         self.pill_h = self.px(PILL_H)
@@ -336,7 +337,7 @@ class Bar:
         if not text:
             hint = f"Which app is “{self.fixing}”?" if self.fixing else \
                 "What did you mean?" if self.correcting else "What do you need?"
-            text_ops.append((tx0 + self.px(3), ty, hint, self.f_input, (255, 255, 255, 138), clip_rect))
+            text_ops.append((tx0 + self.px(3), ty, hint, self.f_input, (255, 255, 255, 185), clip_rect))
             self._scroll_x = 0
             if not self.waiting and self._caret_on and self._has_focus:
                 caret_d.rectangle((tx0, cy0, tx0 + cw - 1, cy1), fill=(255, 255, 255, 232))
@@ -453,7 +454,7 @@ class Bar:
             if kind == "section":
                 _, label, oy = op
                 text_ops.append((pad + pad_x + px(12), pad + oy + (px(SECTION_H) - self.f_section.height) // 2,
-                                 label, self.f_section, (255, 255, 255, 138)))
+                                 label, self.f_section, (255, 255, 255, 185)))
             elif kind == "chip":
                 _, i, row, cx_rel, oy, cw, ch = op
                 cx0 = pad + pad_x + cx_rel
@@ -514,7 +515,7 @@ class Bar:
                     top_y = bcy - block_h // 2
                     text_ops.append((tx, top_y, title, name_font, (255, 255, 255, 250)))
                     text_ops.append((tx, top_y + nlh + px(2), sub, self.f_path,
-                                     (255, 255, 255, 180 if is_sel else 148)))
+                                     (255, 255, 255, 205 if is_sel else 185)))
                 else:
                     if row.app and row.detail:
                         right_label, nick = "App", row.detail
@@ -550,7 +551,7 @@ class Bar:
                     if right_label:
                         rw = self.f_path.measure(right_label)
                         text_ops.append((right_edge - enter_space - rw, bcy - self.f_path.height // 2,
-                                         right_label, self.f_path, (255, 255, 255, 182 if is_sel else 148)))
+                                         right_label, self.f_path, (255, 255, 255, 205 if is_sel else 185)))
 
                 if is_sel:
                     ex = right_edge - enter_w
@@ -567,9 +568,17 @@ class Bar:
 
         return render_gdi_texts(canvas, text_ops)
 
+    def _area(self):
+        return *self._bg_origin, self.width + 2 * self.pad, self.px(680)
+
+    def _backdrop_changed(self):
+        self.render_pill(show=False)
+        if self.sheet_lw.shown:
+            self.render_sheet(show=False)
+
     def render_pill(self, show=True):
         ox, oy = self._bg_origin
-        img = self.render_pill_image(backdrop=self._backdrop, bg_offset=(self.x - ox, self.y - oy))
+        img = self.render_pill_image(backdrop=self._live.blurred, bg_offset=(self.x - ox, self.y - oy))
         self.pill_lw.present(img, self.x - self.pad, self.y - self.pad, show=show)
 
     def render_sheet(self, show=True):
@@ -579,7 +588,7 @@ class Bar:
             return
         sy = self.y + self.pill_h + self.px(GAP)
         ox, oy = self._bg_origin
-        img = self.render_sheet_image(backdrop=self._backdrop, bg_offset=(self.x - ox, sy - oy))
+        img = self.render_sheet_image(backdrop=self._live.blurred, bg_offset=(self.x - ox, sy - oy))
         if img is not None:
             self.sheet_lw.present(img, self.x - self.pad, sy - self.pad, show=show)
             self.sheet_lw.lift()
@@ -660,10 +669,10 @@ class Bar:
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
-        # Capture one blurred strip behind the pill + sheet before showing either window
-        bx, by = self.x - self.pad, self.y - self.pad
-        self._backdrop = capture_blur(bx, by, self.width + 2 * self.pad, self.px(680))
-        self._bg_origin = (bx, by)
+        # One blurred strip behind both the pill and the sheet
+        self._bg_origin = (self.x - self.pad, self.y - self.pad)
+        self._live.grab()
+        self._live.start()
         self._has_focus = True
         self._caret_on = True
         self.render_pill(show=True)
@@ -764,6 +773,7 @@ class Bar:
         had_focus = win32gui.GetForegroundWindow() in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
         if give_back and had_focus and self.prev:
             set_focus(self.prev)
+        self._live.stop()
         self.sheet_lw.hide()
         self.pill_lw.hide()
         self.shot = None
@@ -882,7 +892,7 @@ class Bar:
             self.render_sheet(show=True)
         else:
             # Keep hitboxes updated even when withdrawn (for headless checks)
-            self.render_sheet_image(backdrop=self._backdrop)
+            self.render_sheet_image(backdrop=self._live.blurred)
 
     def _hit_at(self, x, y):
         for x0, y0, x1, y1, idx in self.hits:

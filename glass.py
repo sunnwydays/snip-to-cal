@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFil
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
-FG, DIM, WARN, ACC, GOOD = "#ffffff", "#9c9ea8", "#ffb340", "#0a84ff", "#30d158"
+FG, DIM, WARN, ACC, GOOD = "#ffffff", "#cdd0d9", "#ffb340", "#0a84ff", "#30d158"
 FILL, FILL_HOVER = "#2c2f3c", "#414558"
 CHIP, CHIP_EDGE = "#222531", "#464b5e"
 SEL_FILL, SEL_EDGE = "#34394c", "#6a7290"
@@ -377,6 +377,139 @@ def capture_screen(x, y, w, h):
     return img
 
 
+_OURS = set()       # hwnds of our glass windows, which grabs of what's behind them leave out
+
+
+class _MagHeader(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_uint), ("height", ctypes.c_uint), ("format", ctypes.c_byte * 16),
+                ("stride", ctypes.c_uint), ("offset", ctypes.c_uint), ("size", ctypes.c_size_t)]
+
+
+class _Behind:
+    """Grabs the screen without our own windows, through Windows' Magnifier, which can skip chosen windows.
+    Other programs' screenshots still show them. Main thread only. Resizing a magnifier crashes, so when a
+    grab doesn't fit, a bigger one replaces it."""
+
+    def __init__(self):
+        self.mag = self.host = None
+        self.size = (0, 0)
+        self.img = None
+        self.broken = False
+
+    def _start(self):
+        from ctypes import wintypes as wt
+        self.user, self.dll = ctypes.WinDLL("user32"), ctypes.WinDLL("magnification")
+        callback = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, ctypes.c_void_p, _MagHeader, ctypes.c_void_p, _MagHeader,
+                                      wt.RECT, wt.RECT, wt.HANDLE)
+        self.user.CreateWindowExW.restype = wt.HWND
+        self.user.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD] + [ctypes.c_int] * 4 \
+            + [wt.HWND, wt.HANDLE, wt.HANDLE, ctypes.c_void_p]
+        self.user.DestroyWindow.argtypes = [wt.HWND]
+        self.user.SetLayeredWindowAttributes.argtypes = [wt.HWND, wt.DWORD, ctypes.c_ubyte, wt.DWORD]
+        self.dll.MagSetWindowSource.argtypes = [wt.HWND, wt.RECT]
+        self.dll.MagSetImageScalingCallback.argtypes = [wt.HWND, callback]
+        self.dll.MagSetWindowFilterList.argtypes = [wt.HWND, wt.DWORD, ctypes.c_int, ctypes.POINTER(wt.HWND)]
+        self.wt, self.callback = wt, callback(self._got)     # kept, or Python would free it while in use
+        if not self.dll.MagInitialize():
+            raise OSError("no magnifier")
+        # layered, no-activate, tool window; never shown
+        self.host = self.user.CreateWindowExW(0x08080080, "Static", "", 0x80000000, 0, 0, 10, 10,
+                                              None, None, None, None)
+        self.user.SetLayeredWindowAttributes(self.host, 0, 255, 2)
+
+    def _got(self, _hwnd, src, head, *_):
+        data = ctypes.string_at(src + head.offset, head.stride * head.height)
+        self.img = Image.frombuffer("RGB", (head.width, head.height), data, "raw", "BGRX", head.stride, 1)
+        return 1
+
+    def _fit(self, w, h):
+        if self.mag and w <= self.size[0] and h <= self.size[1]:
+            return
+        w, h = max(w, self.size[0], 800), max(h, self.size[1], 760)
+        if self.mag:
+            self.user.DestroyWindow(self.mag)
+        self.mag = self.user.CreateWindowExW(0, "Magnifier", "", 0x50000000, 0, 0, w, h, self.host, None, None, None)
+        if not self.mag or not self.dll.MagSetImageScalingCallback(self.mag, self.callback):
+            raise OSError("no magnifier")
+        self.size = (w, h)
+
+    def grab(self, x, y, w, h):
+        """The area as an image, or None if this PC can't do it."""
+        if self.broken:
+            return None
+        try:
+            if not self.host:
+                self._start()
+            self._fit(w, h)
+            hwnds = (self.wt.HWND * len(_OURS))(*_OURS)
+            if _OURS and not self.dll.MagSetWindowFilterList(self.mag, 0, len(hwnds), hwnds):    # 0: leave out
+                return None
+            self.img = None
+            self.dll.MagSetWindowSource(self.mag, self.wt.RECT(x, y, x + self.size[0], y + self.size[1]))
+            img, self.img = self.img, None
+            return img.crop((0, 0, w, h)) if img and img.size == self.size else None
+        except (OSError, AttributeError):
+            self.broken = True
+            return None
+
+
+_behind = _Behind()
+
+
+def capture_behind(x, y, w, h):
+    """What's on the screen under our own windows, or None."""
+    return _behind.grab(int(x), int(y), max(1, int(w)), max(1, int(h)))
+
+
+class LiveBackdrop:
+    """The blurred screen behind a window, kept up to date while the window is open."""
+
+    EVERY_MS = 120
+
+    def __init__(self, root, area, changed):
+        """area() gives (x, y, w, h), or None to skip a turn. changed() redraws the window."""
+        self.root, self.area, self.changed = root, area, changed
+        self.raw = self.blurred = self.timer = None
+        self.box = None
+
+    def grab(self):
+        """Look again. True if it's different."""
+        box = self.area()
+        if not box:
+            return False
+        raw = capture_behind(*box)
+        if raw is None:
+            if box == self.box:     # a plain grab would show our own window, so keep the last one
+                return False
+            self.raw, self.blurred = None, capture_blur(*box)
+        elif box == self.box and self.raw and ImageChops.difference(raw, self.raw).getbbox() is None:
+            return False
+        else:
+            self.raw, self.blurred = raw, frost(raw)
+        self.box = box
+        return True
+
+    def start(self):
+        self.stop()
+        self.timer = self.root.after(self.EVERY_MS, self._look)
+
+    def stop(self):
+        if self.timer:
+            try:
+                self.root.after_cancel(self.timer)
+            except tk.TclError:
+                pass
+            self.timer = None
+
+    def _look(self):
+        self.timer = None
+        began = time.perf_counter()
+        if self.grab():
+            self.changed()
+        took = int((time.perf_counter() - began) * 1000)
+        self.timer = self.root.after(max(self.EVERY_MS, took * 3), self._look)   # never most of the main thread
+
+
 def capture_monitor(hwnd):
     """The whole monitor a window is on. Uses real pixels: with a differently scaled second monitor, this
     process's own coordinates are scaled and would cover only part of it."""
@@ -389,18 +522,44 @@ def capture_monitor(hwnd):
         u32.SetThreadDpiAwarenessContext(before)
 
 
-def capture_blur(x, y, w, h, blur_r=9, sat=1.85):
-    """Desktop capture + crisp frosted Gaussian blur + saturation boost."""
+def frost(img, blur_r=9, sat=1.85):
+    """Frosted blur + saturation boost. Blurred at a third of the size, which looks the same and is much faster."""
+    w, h = img.size
+    small = img.resize((max(1, w // 3), max(1, h // 3)), Image.BOX).filter(ImageFilter.GaussianBlur(blur_r / 3))
+    return ImageEnhance.Color(small.resize((w, h), Image.BICUBIC)).enhance(sat)
+
+
+def capture_blur(x, y, w, h):
+    """The frosted screen, including any window of ours that's there."""
     w, h = max(1, int(w)), max(1, int(h))
     try:
-        img = capture_screen(x, y, w, h)
+        return frost(capture_screen(x, y, w, h))
     except Exception:
         return _fallback_backdrop(w, h)
 
-    blurred = img.filter(ImageFilter.GaussianBlur(max(1, int(blur_r))))
-    if sat != 1.0:
-        blurred = ImageEnhance.Color(blurred).enhance(sat)
-    return blurred
+
+_LINEAR = [(v / 255 / 12.92) if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in range(256)]
+_TINT_RGB = (16, 18, 28)
+_MAX_LIGHT = 0.055      # how bright (0 to 1) the glass may get behind text; lower is darker and easier to read
+
+
+def readable_tint(bg_rgb):
+    """The lightest tint that keeps text readable over the brighter parts of this background."""
+    raw = bg_rgb.resize((16, 8), Image.BOX).tobytes()
+    pixels = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+
+    def light(alpha):
+        t = alpha / 255
+        r, g, b = ([_LINEAR[int(v * (1 - t) + c * t)] for v in range(256)] for c in _TINT_RGB)
+        return sorted(0.2126 * r[p[0]] + 0.7152 * g[p[1]] + 0.0722 * b[p[2]] for p in pixels)[-6]
+
+    lo, hi = 48, 225
+    if light(lo) <= _MAX_LIGHT:
+        return (*_TINT_RGB, lo)
+    while hi - lo > 2:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if light(mid) <= _MAX_LIGHT else (mid, hi)
+    return (*_TINT_RGB, hi)
 
 
 def _vertical_sheen(w, h):
@@ -517,18 +676,10 @@ def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0),
         bg_rgb = _fallback_backdrop(w, h)
 
     if tint is None:
-        luma = sum(bg_rgb.convert("L").resize((8, 8)).getdata()) / 64.0
-        if luma <= 65:
-            # Dark backdrop (terminal / VS Code): lift blurred light slightly & use very airy tint
-            bg_rgb = ImageEnhance.Brightness(bg_rgb).enhance(1.18)
-            alpha = 48
-        elif luma <= 170:
-            t = (luma - 65.0) / 105.0
-            alpha = int(48 + (112 - 48) * t)
-        else:
-            t = min(1.0, (luma - 170.0) / 85.0)
-            alpha = int(112 + (160 - 112) * t)
-        tint = (16, 18, 28, alpha)
+        luma = sum(bg_rgb.convert("L").resize((8, 8)).tobytes()) / 64.0
+        if luma < 65:   # dark background (terminal / VS Code): lift it a little so it still shows
+            bg_rgb = ImageEnhance.Brightness(bg_rgb).enhance(1 + 0.18 * min(1.0, (65 - luma) / 20))
+        tint = readable_tint(bg_rgb)
 
     bg = bg_rgb.convert("RGBA")
     tint_layer = Image.new("RGBA", (w, h), tint)
@@ -776,6 +927,7 @@ class LayeredWindow:
         if no_focus_flag:
             ex |= win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, ex)
+        _OURS.add(self.hwnd)
         self.shown = False
         self.last_img = None
         self.rect = (0, 0, 0, 0)
@@ -807,6 +959,7 @@ class LayeredWindow:
             self.win.lift()
 
     def destroy(self):
+        _OURS.discard(self.hwnd)
         if self.win.winfo_exists():
             self.win.destroy()
         self.shown = False
@@ -926,7 +1079,7 @@ class Card:
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._icon = None
         self._has_list = False
-        self._backdrop = None
+        self._live = LiveBackdrop(self.root, self._area, self._redraw)
         self._card_size = (0, 0)
         self._pos = (0, 0)
         self._place = (0, 0, 0, 0)  # (card_w, card_h, screen_x, screen_y)
@@ -940,7 +1093,12 @@ class Card:
     def px(self, n):
         return int(round(n * self.scale))
 
+    def _area(self):
+        w, h, x, y = self._place
+        return x, y, w, h
+
     def close(self):
+        self._live.stop()
         if self.timer:
             try:
                 self.root.after_cancel(self.timer)
@@ -1149,11 +1307,11 @@ class Card:
                 if subtitle:
                     sw = f_sub.measure(subtitle)
                     text_ops.append((cx0 - px(10) - sw, pad + oy + (lh - f_sub.height) // 2,
-                                     subtitle, f_sub, (255, 255, 255, 165)))
+                                     subtitle, f_sub, (255, 255, 255, 200)))
             elif kind == "divider":
                 _, oy = op
                 ly = pad + oy + px(2)
-                draw.line((bx_start, ly, body_right, ly), fill=(255, 255, 255, 34), width=1)
+                canvas.alpha_composite(Image.new("RGBA", (body_right - bx_start, 1), (255, 255, 255, 34)), (bx_start, ly))
             elif kind == "bullet":
                 _, oy, lines, lh, step, indent, tag, tag_mode = op
                 dot_r = max(2, px(3))
@@ -1188,10 +1346,10 @@ class Card:
                     self._track = (body_right - px(12), top, body_right + px(6), top + tall, ty + thumb // 2)
             elif kind == "footer":
                 _, oy, text, _ = op
-                text_ops.append((bx_start, pad + oy, text, f_footer, (255, 255, 255, 155)))
+                text_ops.append((bx_start, pad + oy, text, f_footer, (255, 255, 255, 195)))
             elif kind == "label":
                 _, oy, lines, fnt, fg, step = op
-                col = _hex_rgba(fg, 248 if fg == FG else 208)
+                col = _hex_rgba(fg, 250 if fg == FG else 240)
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "buttons":
@@ -1232,7 +1390,7 @@ class Card:
 
     def _redraw(self):
         if self.shown and self._items:
-            img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+            img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
             self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
     def _on_motion(self, event):
@@ -1241,7 +1399,7 @@ class Card:
         if key != self._hover_key:
             self._hover_key = key
             if self.shown and self._items:
-                img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+                img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
                 self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
     def _on_leave(self, _event):
@@ -1249,7 +1407,7 @@ class Card:
         if self._hover_key is not None:
             self._hover_key = None
             if self.shown and self._items:
-                img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+                img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
                 self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
     def _on_click(self, event):
@@ -1270,7 +1428,7 @@ class Card:
             self._busy_timer = None
             return
         self._busy_angle = (self._busy_angle + 24) % 360
-        img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+        img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
         self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
         self._busy_timer = self.root.after(50, self._spin_busy)
 
@@ -1295,14 +1453,14 @@ class Card:
         if self.spot:
             x, y = self.spot[0] - w // 2, self.spot[1]
 
-        if not self.shown or self._backdrop is None:
-            self._backdrop = capture_blur(x, y, w, h)
         self._pos = (x, y)
         self._place = (w, h, x, y)
-        img = self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle)
+        self._live.grab()
+        img = self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle)
 
         if self.shown:
             self.lw.present(img, x - self.pad, y - self.pad, show=True)
+            self._live.start()
         else:
             self.shown = True
             self._rise(img)
@@ -1324,19 +1482,22 @@ class Card:
         w, h = self._card_size
         x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
         y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
-        self._backdrop = capture_blur(x, y, w, h)
         self._place = (w, h, x, y)
-        self._rise(self._measure_and_render(backdrop=self._backdrop, busy_angle=self._busy_angle))
+        self._live.grab()
+        self._rise(self._measure_and_render(backdrop=self._live.blurred, busy_angle=self._busy_angle))
 
     def _rise(self, img, step=0, steps=9):
         if not self.root.winfo_exists():
             return
+        self._live.stop()       # until it has stopped moving
         w, h, x, y = self._place
         left = 0 if self.spot else (1 - step / steps) ** 3
         self._pos = (x, y + self.px(22 * left))
         self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=True)
         if step < steps:
             self.root.after(14, self._rise, img, step + 1, steps)
+        else:
+            self._live.start()
 
     def _tick(self):
         self.timer = None

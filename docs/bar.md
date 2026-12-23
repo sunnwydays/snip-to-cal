@@ -122,7 +122,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
 | Snooze length | `SNOOZE_MIN` in `reminders.py` |
 | Search engine | `SEARCH_URL` in `actions.py` |
-| How dark / blurred the glass is | `capture_blur` / `glass_surface` in `glass.py` |
+| How dark / blurred the glass is | `_MAX_LIGHT` / `frost` in `glass.py` |
+| How often the glass looks behind itself | `LiveBackdrop.EVERY_MS` in `glass.py` |
 | Examples that teach Haiku what to pick | `SYSTEM` in `router.py` |
 
 ## The code
