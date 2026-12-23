@@ -6,7 +6,7 @@ Written December 22, 2026. Where the app is heading and how it improves. Parts m
 
 The goal is to say what you want from any window and go back to work, without learning commands or clicking through menus. It started as a tool that turned screenshots into calendar events, and is moving toward the [voice assistant proposal](../plans/done/voice-assistant.md).
 
-**Today:** tap Alt+Space, speak when Windows voice typing is listening, then tap again when your words appear. Or type and press Enter. It opens apps and websites, finds files, searches the web, controls volume and media, uses the clipboard, copies text from the screen and answers questions about it, adds calendar events and reminders, and uses Dash. See [bar.md](bar.md).
+**Today:** tap Alt+Space, speak (it starts Wispr Flow), tap again, and it's sent. Or type and press Enter. It opens apps and websites, finds files, searches the web, controls volume and media, uses the clipboard, copies text from the screen and answers questions about it, adds calendar events and reminders, and uses Dash. See [bar.md](bar.md).
 
 **Planned:**
 

@@ -46,7 +46,7 @@ Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**
 
 ## Using it
 
-**To speak,** open the bar and wait for Windows voice typing (Win+H) to say **Listening**. Once your words appear, tap the hotkey again or press Enter to run the highlighted row. Windows uses online speech recognition. Choose the microphone in the voice typing settings.
+**To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. If you type and press Enter instead, Wispr Flow is cancelled. Clicking another window leaves it running, so its text goes there. When Wispr Flow isn't running, the bar just opens.
 
 **Before you type**, the bar offers today's schedule, the Buy list and your last three requests, with your [shortcuts](#shortcuts) on a line at the bottom.
 
@@ -62,7 +62,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | --- | --- |
 | Enter | Runs the highlighted row |
 | Up, Down | Moves the highlight |
-| Alt+Space again | Runs the highlighted row once text is visible. Closes an empty bar or a pending request's bar |
+| Alt+Space again | Stops or restarts Wispr Flow. Closes the bar if Wispr Flow isn't running or an answer is on its way |
 | A shortcut's letters or word, then Space or Tab | Turns the [shortcut](#shortcuts) on. Backspace at the start turns it off |
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
@@ -104,7 +104,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 - Clicking a shortcut before you type turns it on too, and you can then speak the rest.
 - **Backspace** with the cursor at the very start turns it back into plain text: "yt ". It stays plain until you retype it.
 - After a whole word, the list also offers your full words, in case you meant something else. "google chrome" still opens Chrome, "buy list" shows the list and "search this" searches for what you copied.
-- Windows voice typing puts words in one at a time, so saying "search" or "todo" first turns the shortcut on.
+- Windows voice typing puts words in one at a time, so saying "search" or "todo" first turns the shortcut on. Wispr Flow's text arrives all at once and is sent as it is.
 - Notes are saved word for word, so "Friday" stays text. For anything with a time, use the bar normally.
 
 To change them, right-click the tray icon and choose **Edit shortcuts** (`shortcuts.json`). Changes work as soon as you save. Each one has a `name` and one of these:
@@ -161,7 +161,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Setting | Where |
 | --- | --- |
 | Hotkeys | `HOTKEYS` in `bar.py` |
-| Windows voice typing shortcut, or `None` to open the bar without it | `DICTATE` in `bar.py` |
+| Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
@@ -218,4 +218,4 @@ Small scripts ran the real bar and checked it after every change:
 
 These scripts were temporary and aren't in the repo.
 
-**Not tested:** a full spoken request through Windows voice typing, adding or ticking off notes in the real Dash (reading works), and clicking the tray menu.
+**Not tested:** a full spoken request through Wispr Flow (starting and cancelling it work), adding or ticking off notes in the real Dash (reading works), and clicking the tray menu.
