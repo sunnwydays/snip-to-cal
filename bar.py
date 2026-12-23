@@ -46,6 +46,7 @@ CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
 QUICK_CARD_S = 0.5          # a plain success is gone this long after you send it
+DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 MIN_CARD_S = 0.3            # but it always shows this long, if the action itself took a while
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
@@ -1161,6 +1162,8 @@ class Bar:
         card.show(build, close_after=seconds, icon=icon)
         if not pending and not seconds:     # it doesn't time out, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
+            if spot:
+                self.root.after(DOCK_MS, self._dock_unless_hovered, card)
         if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
 
@@ -1188,6 +1191,14 @@ class Bar:
             card.close()
             return
         self.root.after(30, self._watch_escape, card, down)
+
+    def _dock_unless_hovered(self, card):
+        if self.card is not card or not card.lw.shown:
+            return
+        if card.hover:
+            self.root.after(DOCK_MS, self._dock_unless_hovered, card)
+        else:
+            card.dock()
 
     # ---- reminders
 
