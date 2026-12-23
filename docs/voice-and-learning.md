@@ -6,7 +6,7 @@ Written December 22, 2026. Where the app is heading and how it improves. Parts m
 
 The goal is to say what you want from any window and go back to work, without learning commands or clicking through menus. It started as a tool that turned screenshots into calendar events, and is moving toward the [voice assistant proposal](../plans/done/voice-assistant.md).
 
-**Today:** press Alt+Space, dictate with Wispr Flow or type, press Enter. It opens apps and websites, finds files, searches the web, controls volume and media, uses the clipboard, copies text from the screen and answers questions about it, adds calendar events and reminders, and uses Dash. See [bar.md](bar.md).
+**Today:** tap Alt+Space, speak (it starts Wispr Flow), tap again, and it's sent. Or type and press Enter. It opens apps and websites, finds files, searches the web, controls volume and media, uses the clipboard, copies text from the screen and answers questions about it, adds calendar events and reminders, and uses Dash. See [bar.md](bar.md).
 
 **Planned:**
 
@@ -41,7 +41,7 @@ It does the same for any request. If it gets one wrong, you say it again your wa
 - If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
-- **Wrong** and **Fix** (beside recent requests in the bar) stay available after a card disappears.
+- **Wrong** shows on a card only when Haiku picked the action. **Fix**, beside recent requests in the bar, covers the rest and stays available after a card disappears.
 
 ### Around it
 

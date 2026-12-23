@@ -1,6 +1,6 @@
 # The bar
 
-Press **Alt+Space** (or F15) in any window, say or type what you want, and press Enter. For a visual tour, open [demo.html](demo.html).
+Press **Alt+Space** (or F15) in any window and say what you want, or type it and press Enter. For a visual tour, open [demo.html](demo.html).
 
 Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -40,6 +40,8 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 
 ## Using it
 
+**To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. If you type and press Enter instead, Wispr Flow is cancelled. Clicking another window leaves it running, so its text goes there. When Wispr Flow isn't running, the bar just opens.
+
 **Before you type**, the bar offers today's schedule, the Buy list and your last two requests.
 
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
@@ -48,7 +50,8 @@ The tray icon still does calendar snips: click it to turn what's on screen into 
 | --- | --- |
 | Enter | Runs the highlighted row |
 | Up, Down | Moves the highlight |
-| Esc, Alt+Space again, or clicking another window | Closes the bar |
+| Alt+Space again | Stops or restarts Wispr Flow. Closes the bar if Wispr Flow isn't running or an answer is on its way |
+| Esc, or clicking another window | Closes the bar |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
 **Where the answer shows:** where the bar was if it takes up to 2.5 seconds, otherwise in the bottom-right corner. Cards never take keyboard focus. For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
@@ -85,7 +88,7 @@ To see or change everything it learned, right-click the tray icon and choose **E
 
 ## When it gets one wrong
 
-Say "no, I meant my to-dos", press **Wrong** on the card, or click **Fix** beside a recent request and say what you meant. Haiku picks again. Something unrelated just runs, and Esc drops it.
+Say "no, I meant my to-dos", press **Wrong** on the card, or click **Fix** beside a recent request and say what you meant. **Wrong** and **Wrong app** only show when Haiku picked the action; for anything that ran without it, use **Fix**. Haiku picks again. Something unrelated just runs, and Esc drops it.
 
 - When the new action works, the card says it saved what you meant, with **Undo save**.
 - The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.
@@ -109,6 +112,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Setting | Where |
 | --- | --- |
 | Hotkeys | `HOTKEYS` in `bar.py` |
+| Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
 | How long before results move to the corner | `INSTANT_S` in `bar.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
@@ -158,4 +162,4 @@ Small scripts ran the real bar and checked it after every change:
 
 These scripts were temporary and aren't in the repo.
 
-**Not tested:** dictating with Wispr Flow, adding or ticking off notes in the real Dash (reading works), and clicking the tray menu.
+**Not tested:** a full spoken request through Wispr Flow (starting and cancelling it work), adding or ticking off notes in the real Dash (reading works), and clicking the tray menu.
