@@ -78,9 +78,8 @@ def _matching(found, name):
             or [h for h in found if name and any(name in p for p in parts[h])])
 
 
-def find_window(app_id, title=None, skip_current=True):
-    """The app's most recently used window, or None. If you are already in one and it has others, the next one.
-    With title, only windows whose title mentions it. Without skip_current, the one you are in counts too."""
+def app_windows(app_id, title=None):
+    """(the app's windows, whether you are in the first), last used first. With title, only those that mention it."""
     pythoncom.CoInitialize()
     program, windows, found = os.path.normcase(_program(app_id)), [], []
     win32gui.EnumWindows(lambda h, _: windows.append(h) if _is_real(h) else None, None)  # front to back
@@ -92,20 +91,28 @@ def find_window(app_id, title=None, skip_current=True):
             found.append(hwnd)
     if title:
         found = _matching(found, title)
-    if skip_current and len(found) > 1 and found[0] == windows[0]:
+    return found, bool(found) and found[0] == windows[0]
+
+
+def find_window(app_id, title=None):
+    """The app's most recently used window, or None. If you are already in one and it has others, the next one."""
+    found, current = app_windows(app_id, title)
+    if len(found) > 1 and current:
         return found[1]
     return found[0] if found else None
 
 
-def close(hwnd, wait=2):
-    """Ask a window to close, as its X button does. False if it is still open after wait seconds."""
-    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+def close(hwnds, wait=2):
+    """Ask windows to close, as their X button does. Returns those still open after wait seconds."""
+    for hwnd in hwnds:
+        if win32gui.IsWindow(hwnd):     # closing one can take another with it
+            win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
     end = time.time() + wait
-    while time.time() < end:
-        if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
-            return True
+    while True:
+        left = [h for h in hwnds if win32gui.IsWindow(h) and win32gui.IsWindowVisible(h)]
+        if not left or time.time() > end:
+            return left
         time.sleep(0.05)
-    return False
 
 
 def bring_up(hwnd):

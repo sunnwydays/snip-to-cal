@@ -145,19 +145,23 @@ def open_app(name, new_window=False, window=None):
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
 
-def close_app(name, window=None):
-    """Close one window of the app, the one used last unless window names another. The app may ask to save first."""
+def close_app(name, all_windows=False, window=None):
+    """Close the app's last used window, or all of them. window picks by title. The app may ask to save first."""
     import windows
     app = _app_id(name)
     if not app:
         return Result(f"{name} isn't installed", ok=False)
-    hwnd = windows.find_window(app, window, skip_current=False)
-    if not hwnd:
+    found, _ = windows.app_windows(app, window)
+    if not found:
         return Result(f"No {name} window called “{window}”" if window else f"{name} isn't open", ok=False)
-    if windows.close(hwnd):
-        return Result(f"Closed {name}", seconds=2)
-    windows.bring_up(hwnd)
-    return Result(f"{name} is still open", ["It may be asking you to save"], ok=False)
+    if not all_windows:
+        found = found[:1]
+    left = windows.close(found)
+    if not left:
+        return Result(f"Closed {len(found)} {name} windows" if len(found) > 1 else f"Closed {name}", seconds=2)
+    windows.bring_up(left[0])
+    title = f"{len(left)} of {len(found)} {name} windows are still open" if len(found) > 1 else f"{name} is still open"
+    return Result(title, ["It may be asking you to save"], ok=False)
 
 # ---------------------------------------------------------------- system
 
