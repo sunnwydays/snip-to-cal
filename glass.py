@@ -1276,6 +1276,7 @@ class Card:
 
     def show(self, build, close_after=None, icon=None):
         """icon: "good", "bad", "busy", "list", "schedule", or None."""
+        asked = time.time()     # drawing the card counts towards close_after
         if self._busy_timer:
             self.root.after_cancel(self._busy_timer)
             self._busy_timer = None
@@ -1313,8 +1314,9 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         if close_after:
-            self.deadline = time.time() + close_after
-            self.timer = self.root.after(min(500, int(close_after * 1000)), self._tick)
+            self.deadline = asked + close_after
+            left = int((self.deadline - time.time()) * 1000)
+            self.timer = self.root.after(max(1, min(500, left)), self._tick)
 
     def _rise(self, img, step=0, steps=9):
         if not self.root.winfo_exists():

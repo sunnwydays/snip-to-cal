@@ -45,7 +45,8 @@ ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # answers this quick show where the bar was, slower ones in the corner
-QUICK_CARD_S = 0.5          # how long a plain success stays where the bar was
+QUICK_CARD_S = 0.5          # a plain success is gone this long after you send it
+MIN_CARD_S = 0.3            # but it always shows this long, if the action itself took a while
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
@@ -960,7 +961,7 @@ class Bar:
 
         def work():
             result = self.handle(text, call, shot, wrong=wrong) if wrong else self.handle(text, call, shot)
-            self.root.after(0, lambda: self.done(result, request, stay, time.time() - start))
+            self.root.after(0, lambda: self.done(result, request, stay, start))
         threading.Thread(target=work, daemon=True).start()
 
     def clear_screen(self):
@@ -982,7 +983,8 @@ class Bar:
         """Where the bar is, for a card that takes its place."""
         return self.x + self.width // 2, self.y
 
-    def done(self, result, request, stay, took):
+    def done(self, result, request, stay, start):
+        took = time.time() - start
         in_bar = stay and request == self.request
         if result.quiet:
             if in_bar:
@@ -1001,7 +1003,7 @@ class Bar:
         elif stay and result.files:
             return
         tone(result.ok)
-        self.show_card(result, spot=self.spot() if took <= INSTANT_S else None)
+        self.show_card(result, spot=self.spot() if took <= INSTANT_S else None, start=start)
 
     def open_path(self, path):
         try:
@@ -1018,7 +1020,8 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None):
+    def show_card(self, result, pending=False, spot=None, start=None):
+        """start: when the request was sent, which a plain success counts its time from."""
         if self.card:
             self.card.close()
         self.card = card = Card(self.root, spot)
@@ -1115,7 +1118,7 @@ class Bar:
                 card.buttons(feedback)
         seconds = result.seconds
         if spot and not pending and not by_haiku and only_confirms(result):
-            seconds = QUICK_CARD_S
+            seconds = max(MIN_CARD_S, QUICK_CARD_S - (time.time() - start if start else 0))
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
