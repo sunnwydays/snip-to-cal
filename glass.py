@@ -765,6 +765,10 @@ def _render_icon(name, size, color):
         line(3, 10, 14, 10)
         d.arc((p(8), p(10), p(21), p(22)), 270, 360, fill=color, width=sw)
         line(21, 16, 21, 19)
+    elif name == "chevron_down":
+        poly([(5, 9), (12, 16), (19, 9)], w=sw_bold)
+    elif name == "chevron_up":
+        poly([(5, 15), (12, 8), (19, 15)], w=sw_bold)
     elif name == "clear":
         line(6.8, 6.8, 17.2, 17.2, w=sw_bold)
         line(17.2, 6.8, 6.8, 17.2, w=sw_bold)

@@ -501,14 +501,14 @@ class Bar:
                                  label, self.f_section, SECONDARY))
             elif kind == "toggle":
                 _, i, row, oy = op
-                tw, th = self.f_badge.measure(row.title) + px(20), px(SECTION_H)
+                tw, th = self.f_badge.measure(row.title) + px(32), px(SECTION_H)
                 tx, ty = pad + w - pad_x - px(6) - tw, pad + oy
                 lit = i in (self.pick, self.hover_idx)
-                alpha = 72 if self._sheet_pressed == ("row", i) else 48 if lit else 20
-                draw_glass_pill(canvas, tx, ty, tw, th, th // 2, fill=(255, 255, 255, alpha),
-                                border=(255, 255, 255, 60))
-                text_ops.append((tx + px(10), ty + (th - self.f_badge.height) // 2,
-                                 row.title, self.f_badge, PRIMARY))
+                color = SECONDARY if lit else (255, 255, 255, 160)
+                text_ops.append((tx + px(8), ty + (th - self.f_badge.height) // 2,
+                                 row.title, self.f_badge, color))
+                caret = "chevron_up" if self.recent_expanded else "chevron_down"
+                draw_icon(canvas, caret, tx + tw - px(12), ty + th // 2, px(13), color=color)
                 self.hits.append((tx, ty, tx + tw, ty + th - 1, i))
             elif kind == "chip":
                 _, i, row, cx_rel, oy, cw, ch = op
