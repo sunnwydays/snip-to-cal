@@ -8,7 +8,8 @@ import win32com.client as com
 OKAY = ("okay", "ok", "kay", "k", "oh kay", "o k", "oh k", "okay okay")
 CLOSE = ("close", "close it", "close that", "dismiss", "dismiss it", "got it", "thanks")
 PIN = ("pin that", "pin it")        # never just "pin", which is too easy to hear by mistake
-UNPIN = ("unpin that", "unpin it")
+# "unpin" on its own too, with what it gets mistaken for
+UNPIN = tuple(f"{word}{end}" for word in ("unpin", "un pin", "on pin", "one pin") for end in ("", " that", " it"))
 PHRASES = OKAY + CLOSE + PIN + UNPIN
 
 
