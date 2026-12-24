@@ -8,10 +8,12 @@ from dataclasses import dataclass
 import actions
 import agents
 import corrections
+import reminders
 import router
 import shortcuts
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
+TIMER = "timer"
 MAX_APPS = 3
 MAX_TYPED_FILES = 3
 MAX_RECENT = 3
@@ -32,6 +34,7 @@ class Row:
     past: dict = None       # the log row of a recent request, for its "Fix"
     sub: str = None         # a second line
     note: bool = False      # only to read
+    timer: str = None       # a running timer's id
     shortcut: shortcuts.Shortcut = None     # to turn on
 
 
@@ -43,7 +46,12 @@ START = [
 
 
 def start_rows():
-    rows, seen = list(START), {r.title.lower() for r in START}
+    try:
+        timers = [Row(TIMER, r["text"], f"{left} left", timer=r["id"])
+                  for r, left in reminders.running()]
+    except RuntimeError:    # the file can't be read: asking about reminders says so
+        timers = []
+    rows, seen = list(START) + timers, {r.title.lower() for r in START}
     full = len(rows) + MAX_RECENT
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")

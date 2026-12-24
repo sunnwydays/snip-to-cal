@@ -33,7 +33,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
-| "set a 10 minute timer" | A countdown in the corner, then a popup | No for this form |
+| "set a 10 minute timer" | A [countdown](#timers) in the corner, then a popup | No for this form |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -115,7 +115,9 @@ Haiku chooses between answering and searching: a fact that doesn't change is ans
 
 ## Timers
 
-The countdown sits in the bottom-right corner with **Cancel** and **Hide**. A hidden timer still goes off. Timers survive a restart, like reminders.
+A new timer's card shows in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left (and "+1" for each further timer). Point at the pill to open the card again, with **Cancel** for each timer and one **Hide** (or **Hide all**).
+
+Hidden timers leave the screen but still go off. Hovering the tray icon lists every running timer, and the bar shows them above your recent requests, counting down, with **Cancel**; click one to put the timers back on screen. Timers survive a restart, like reminders.
 
 ## Undo and again
 
@@ -135,7 +137,7 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
-An answer card shown where the bar was moves to the corner after 5 seconds, unless the mouse is on it. It closes after a minute (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it. It closes after a minute (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Shortcuts
 

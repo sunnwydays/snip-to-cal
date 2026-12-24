@@ -500,7 +500,7 @@ def shows_itself(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
-        calls[0][0] in ("search_web", "open_url", "set_volume", "go_back", "move_windows")
+        calls[0][0] in ("search_web", "open_url", "set_volume", "go_back", "move_windows", "start_timer")
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 

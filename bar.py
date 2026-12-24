@@ -51,7 +51,9 @@ QUICK_CARD_S = 0.5          # time on screen, starting with the first result fra
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
-TIMER_MS = 250          # how often the countdown looks at the clock
+TIMER_MS = 150          # how often the countdown looks at the clock and the mouse
+TIMER_CARD_S = 5        # a new timer's card shows this long, then shrinks to a pill
+TIMER_LINGER_S = 0.8    # it stays open this long after the mouse leaves
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
@@ -134,9 +136,16 @@ class Bar:
         self.popup = None       # the card for reminders that are due
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
-        self.countdown = None   # the card for running timers
-        self.counting = []      # [(id, text, time left)] on it
-        self.hidden = set()     # timers you hid; they still go off
+        self.countdown = None   # the card for running timers, or their pill
+        self.counting = None    # what is on it, to know when to redraw
+        self.small = False      # it is the pill
+        self.hidden = set()     # timers you hid from the screen; they still go off
+        self.seen_timers = set()
+        self.open_until = 0     # the timers' card is full size until then
+        self.running = []       # [(id, time left)] of every running timer
+        self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
+        self.tooltip = ""
+        self.sent_at, self.sent_middle = 0, False
         self.x, self.y = 0, 0
         self._scroll_x = 0
         self._caret_on = True
@@ -415,9 +424,11 @@ class Bar:
         ops = []
         y = pad_y
         if idle:
+            timers = [(i, r) for i, r in enumerate(self.rows) if r.timer]
             rest = [(i, r) for i, r in enumerate(self.rows) if r.icon == suggest.RECENT]
             keys = [(i, r) for i, r in enumerate(self.rows) if r.shortcut]
-            chips = [(i, r) for i, r in enumerate(self.rows) if r.icon != suggest.RECENT and not r.shortcut]
+            chips = [(i, r) for i, r in enumerate(self.rows)
+                     if r.icon != suggest.RECENT and not (r.shortcut or r.timer)]
             if chips:
                 chip_h = px(CHIP_H)
                 cx = 0
@@ -429,7 +440,13 @@ class Bar:
                         y += chip_h + gap_y
                     ops.append(("chip", i, row, cx, y, cw, chip_h))
                     cx += cw + gap_x
-                y += chip_h + (px(10) if rest else 0)
+                y += chip_h + (px(10) if rest or timers else 0)
+            if timers:
+                ops.append(("section", "TIMERS", y))
+                y += px(SECTION_H)
+                for i, row in timers:
+                    ops.append(("row", i, row, y, px(ROW)))
+                    y += px(ROW) + px(2)
             if rest:
                 ops.append(("section", "RECENT", y))
                 y += px(SECTION_H)
@@ -567,17 +584,20 @@ class Bar:
                     side_w = (self.f_path.measure(right_label) + px(12)) if right_label else 0
                     nick_w = (self.f_nick.measure(nick) + px(14)) if nick else 0
                     nick_space = (nick_w + px(8)) if nick else 0
-                    if row.past:
-                        fw, fh = self.f_badge.measure("Fix") + px(20), px(22)
+                    pill_space = 0      # taken by "Fix" or "Cancel", left of which the detail goes
+                    if row.past or row.timer:
+                        word = "Cancel" if row.timer else "Fix"
+                        fw, fh = self.f_badge.measure(word) + px(20), px(22)
                         fx = right_edge - enter_space - fw
                         fy = bcy - fh // 2
                         down = self._sheet_pressed == ("fix", i) and i == self.hover_idx
                         draw_glass_pill(canvas, fx, fy, fw, fh, fh // 2,
                                         fill=(255, 255, 255, 86 if down else 40), border=(255, 255, 255, 76))
                         text_ops.append((fx + px(10), fy + (fh - self.f_badge.height) // 2,
-                                         "Fix", self.f_badge, (255, 255, 255, 235)))
+                                         word, self.f_badge, (255, 255, 255, 235)))
                         self.fix_hits.append((fx, fy, fx + fw, fy + fh, i))
-                        side_w += fw + px(8)
+                        pill_space = fw + px(8)
+                        side_w += pill_space
                     room = max(px(40), right_edge - tx - enter_space - side_w - nick_space)
                     title = fit_text_gdi(row.title, name_font, room)
                     text_ops.append((tx, bcy - name_font.height // 2, title, name_font,
@@ -594,7 +614,7 @@ class Bar:
                                          nick, self.f_nick, (255, 255, 255, 222)))
                     if right_label:
                         rw = self.f_path.measure(right_label)
-                        text_ops.append((right_edge - enter_space - rw, bcy - self.f_path.height // 2,
+                        text_ops.append((right_edge - enter_space - pill_space - rw, bcy - self.f_path.height // 2,
                                          right_label, self.f_path, SECONDARY))
 
                 if is_sel:
@@ -1092,7 +1112,9 @@ class Bar:
             self._ease_sheet()
             return
         kind, idx = pressed
-        if kind == "fix":
+        if kind == "fix" and self.rows[idx].timer:
+            self.cancel_timer(self.rows[idx].timer)
+        elif kind == "fix":
             self.correct(self.rows[idx].past)
         else:
             self.pick = idx
@@ -1111,6 +1133,10 @@ class Bar:
             self.cancel_dictation(self.submit)  # typed or clicked instead of speaking
             return
         row, text = self.rows[self.pick], self.request_text()
+        if row.timer:
+            self.show_timers()
+            self.close()
+            return
         if row.path:
             router.log_click("open file", path=row.path, typed=text)
             self.open_path(row.path)
@@ -1143,6 +1169,7 @@ class Bar:
         stay = stay or self._quick_control
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
         corner = bool(wrong) or router.needs_haiku(text, call)
+        self.sent_at, self.sent_middle = time.time(), not corner
         if stay:
             self.request += 1
             self.typed += 1
@@ -1365,10 +1392,17 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not pending and (not seconds or seconds > QUICK_CARD_S)
+        glide = None
+        if not spot:    # whatever was in the middle moves to the corner
+            if previous and previous.shown and previous.spot:
+                glide = previous
+            elif from_bar and self.pill_lw.shown:
+                glide = self.spot()
         replacing_bar = from_bar and self.pill_lw.shown and spot == self.spot()
         strip = self._live.blurred if replacing_bar else None
         pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
-        fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill)
+        fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill,
+                            glide_from=glide)
         if previous:
             previous.close(fade=False)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
@@ -1419,48 +1453,94 @@ class Bar:
         return sum(c._card_size[1] + self.px(10) for c in (self.popup, self.countdown) if c and c.shown)
 
     def check_timers(self):
-        """Keep the countdown up to date. It never takes focus."""
         self.root.after(TIMER_MS, self.check_timers)
+        self.update_timers()
+
+    def update_timers(self):
+        """Keep the countdown, the tray icon's hover text and the bar's rows up to date. It never takes focus.
+        A new timer gets a card, which shrinks to a pill; pointing at the pill opens it again."""
         try:
-            now = dt.datetime.now()
-            running = [r for r in reminders.pending() if r.get("timer") and r["id"] not in self.hidden
-                       and dt.datetime.fromisoformat(r["due"]) > now]
+            running = reminders.running()
         except RuntimeError:
             return
-        rows = []
-        for r in running[:MAX_POPUP]:
-            left = math.ceil((dt.datetime.fromisoformat(r["due"]) - now).total_seconds())
-            hours, minutes, seconds = left // 3600, left // 60 % 60, left % 60
-            rows.append((r["id"], r["text"], f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"))
-        if rows == self.counting:
+        tooltip = "\n".join(["Jarvis"] + [f"{left}  {r['text']}" for r, left in running])[:127]
+        if tooltip != self.tooltip and self.on_timers:
+            self.tooltip = tooltip
+            self.on_timers(tooltip)
+        now_running = [(r["id"], left) for r, left in running]
+        if now_running != self.running:
+            self.running = now_running
+            self._refresh_timer_rows()
+        new = {r["id"] for r, _ in running} - self.seen_timers
+        if new:
+            self.seen_timers |= new
+            self.open_until = time.time() + TIMER_CARD_S
+        shown = [(r["id"], r["text"], left) for r, left in running if r["id"] not in self.hidden][:MAX_POPUP]
+        card = self.countdown if self.countdown and self.countdown.shown else None
+        if not shown:
+            if card:
+                card.close()
+            self.countdown = self.counting = None
             return
-        same = [r[0] for r in rows] == [r[0] for r in self.counting]
-        self.counting = rows
-        if not rows:
-            if self.countdown:
-                self.countdown.close()
-                self.countdown = None
+        if card:
+            w, h, x, y = card._place
+            mx, my = win32api.GetCursorPos()
+            if x <= mx <= x + w and y <= my <= y + h:
+                self.open_until = max(self.open_until, time.time() + TIMER_LINGER_S)
+        small = time.time() >= self.open_until
+        state = (small, shown[0][2], len(shown)) if small else (small, shown)
+        if card and state == self.counting:
             return
-
-        def cancel(rid):
-            router.log_click("cancel timer")
-            reminders.cancel(rid)
+        reshape = small != self.small
+        self.counting, self.small = state, small
 
         def build():
-            for rid, text, left in rows:
+            if small:
+                card.pill(shown[0][2] + (f"  +{len(shown) - 1}" if len(shown) > 1 else ""))
+                return
+            for rid, text, left in shown:
                 card.label(left, bold=True, size=22)
                 card.label(text, fg=DIM, size=CAPTION_SIZE)
-                card.buttons([("Cancel", lambda i=rid: cancel(i)), ("Hide", lambda i=rid: self.hidden.add(i))])
+                buttons = [("Cancel", lambda i=rid: self.cancel_timer(i))]
+                if len(shown) == 1:
+                    buttons.append(("Hide", self.hide_timers))
+                card.buttons(buttons)
+            if len(shown) > 1:
+                card.buttons([("Hide all", self.hide_timers)])
 
-        if same and self.countdown and self.countdown.shown:
-            card = self.countdown
-            card.update(build)
+        if card:
+            card.update(build, glide=reshape)
             return
-        if self.countdown:
-            self.countdown.close(fade=False)
         self.countdown = card = Card(self.root)
         card.lift = self.popup._card_size[1] + self.px(10) if self.popup else 0
-        card.show(build, icon="schedule")
+        # one you just asked for comes over from where the bar was
+        from_bar = new and self.sent_middle and time.time() - self.sent_at < INSTANT_S
+        card.show(build, icon="timer", glide_from=self.spot() if from_bar else None)
+
+    def hide_timers(self):
+        """Take every running timer off the screen. They still go off."""
+        self.hidden.update(rid for rid, _ in self.running)
+
+    def show_timers(self):
+        """Put them back on screen, at full size."""
+        self.hidden.clear()
+        self.open_until = time.time() + TIMER_CARD_S
+
+    def cancel_timer(self, rid):
+        router.log_click("cancel timer")
+        reminders.cancel(rid)
+
+    def _refresh_timer_rows(self):
+        """Count down in the open bar too, while nothing is typed."""
+        if not self.pill_lw.shown or self.waiting or self.request_text() or self.fixing or self.correcting \
+                or self.shortcut:
+            return
+        rows = suggest.start_rows()
+        if [r.timer for r in rows] != [r.timer for r in self.rows]:
+            self.show_rows(rows, -1)
+        elif any(r.timer for r in rows):
+            self.rows = rows    # not show_rows, which would drop a click half made
+            self.render_sheet(show=True)
 
     def check_reminders(self):
         """Show what is due. Runs every second, so it also catches up after the PC has slept."""
@@ -1488,7 +1568,7 @@ class Bar:
         self.popup = card = Card(self.root)
         if self.countdown:      # the countdown moves up to make room, on its next tick
             self.countdown.close(fade=False)
-            self.countdown, self.counting = None, []
+            self.countdown = self.counting = None
 
         def press(fn, rid):
             router.log_click(fn.__name__ + " reminder")

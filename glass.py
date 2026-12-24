@@ -24,6 +24,7 @@ PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
 COLLAPSE_MS = 160
+GLIDE_MS = 220     # a card moving to the corner, or changing size there
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
@@ -752,7 +753,7 @@ def _render_icon(name, size, color):
         d.rounded_rectangle((p(4.0), p(4.0), p(20.0), p(20.0)), radius=p(3.2), outline=color, width=sw)
         poly([(8.2, 9.6), (9.9, 11.3), (13.2, 8.0)])
         line(8.2, 15.2, 15.8, 15.2)
-    elif name == "recent":
+    elif name in ("recent", "timer"):
         d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
         poly([(12.0, 7.6), (12.0, 12.2), (15.4, 14.0)])
     elif name == "app":
@@ -1043,12 +1044,14 @@ class LayeredWindow:
         flag = win32con.WS_EX_TRANSPARENT
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
 
-    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None):
+    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None,
+                morph=None):
+        """morph is (image, x, y): what to move and reshape from, e.g. a card in the middle going to the corner."""
         opening = show and not self.shown
         if self._leaving:
             self._cancel_frame()
             self._click_through(False)
-        animate = opening or rise or from_size is not None
+        animate = opening or rise or from_size is not None or morph is not None
         if self._blending or animate or self.rect != (x, y, *img_rgba.size):
             self._cancel_frame()
             self._opacity = 255
@@ -1077,6 +1080,20 @@ class LayeredWindow:
                     on_visible()
 
             self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True)
+        elif morph:
+            old, old_x, old_y = morph
+
+            def glide(t):
+                new = self.last_img
+                if t == 1:
+                    self._paint(new, x, y)
+                    return
+                size = round(old.width + (w - old.width) * t), round(old.height + (h - old.height) * t)
+                a, b = (i if i.size == size else i.resize(size, Image.BILINEAR) for i in (old, new))
+                self._paint(a if old is new else Image.blend(a, b, t), round(old_x + (x - old_x) * t),
+                            round(old_y + (y - old_y) * t), spin=False)
+
+            self._animate(GLIDE_MS, glide, ease_in_out=True)
         elif animate:
             def enter(t):
                 # Use the latest text, even if the user typed during the fade.
@@ -1174,6 +1191,7 @@ class Card:
         self._scroll_max = 0
         self._page = 1
         self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
+        self._quick = False       # up for half a second or less
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self.dismissible = False
         self._close_hit = None    # (x0, y0, x1, y1)
@@ -1242,6 +1260,10 @@ class Card:
     def footer(self, text):
         self._items.append(("footer", text))
 
+    def pill(self, text):
+        """The whole card is one small pill, such as a timer's time left."""
+        self._items.append(("pill", text))
+
     def label(self, text, fg=FG, bold=False, size=None):
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
@@ -1255,7 +1277,22 @@ class Card:
 
     # ---- layout & rendering
 
+    def _render_pill(self, text, backdrop, measure_only):
+        px = self.px
+        fnt = gdi_font("semibold", px(BODY_SIZE))
+        # measured with zeros, so it doesn't change width as it counts down
+        w, h = max(px(66), fnt.measure("".join("0" if c.isdigit() else c for c in text)) + px(28)), px(34)
+        self._card_size = (w, h)
+        if measure_only:
+            return None
+        canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=self.pad)
+        self._btn_hits, self._close_hit, self._track, self.lw.spinner = [], None, None, None
+        return render_gdi_texts(canvas, [(pad + (w - fnt.measure(text)) // 2, pad + (h - fnt.height) // 2,
+                                          text, fnt, PRIMARY)])
+
     def _measure_and_render(self, backdrop=None, measure_only=False):
+        if self._items and self._items[0][0] == "pill":
+            return self._render_pill(self._items[0][1], backdrop, measure_only)
         px = self.px
         pad_x = px(20)
         pad_y = px(18)
@@ -1412,7 +1449,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule"):
+            elif self._icon in ("list", "schedule", "timer"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))
@@ -1586,8 +1623,18 @@ class Card:
             fn = self._btn_hits[key[1]][4]
             fn()
 
-    def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None):
-        """Show the card. Return its window rectangle if the results sheet should fold into it."""
+    def _locate(self):
+        """Where the card goes at its current size: its spot, else the bottom-right corner."""
+        w, h = self._card_size
+        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
+        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
+        if self.spot:
+            x, y = self.spot[0] - w // 2, self.spot[1]
+        self._place = (w, h, x, y)
+
+    def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None, glide_from=None):
+        """Show the card. Return its window rectangle if the results sheet should fold into it.
+        glide_from is where it moves here from: a card that is up, or a (centre x, top) spot."""
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
@@ -1600,13 +1647,8 @@ class Card:
 
         # First pass to get dimensions
         self._measure_and_render(measure_only=True)
+        self._locate()
         w, h = self._card_size
-        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
-        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
-        if self.spot:
-            x, y = self.spot[0] - w // 2, self.spot[1]
-
-        self._place = (w, h, x, y)
         if strip is not None and w <= strip.width and h <= strip.height:
             # A card replacing the bar shares its top edge and horizontal centre.
             left = strip.width // 2 - w // 2
@@ -1637,33 +1679,48 @@ class Card:
                 box = (-margin, -margin, source.width + margin, source.height + margin)
                 collapse = source.crop(box), clear.crop(box), start_timer
 
-        self._present(img, from_size, collapse=collapse)
+        glide = None
+        if isinstance(glide_from, Card):
+            glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2])
+        elif glide_from:
+            glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad)
+        self._present(img, None if glide else from_size, collapse=collapse, glide=glide)
         if not (collapse and self._quick):
             start_timer()
         return self.lw.rect if collapse else None
 
-    def update(self, build):
-        """Change what is on a card that is up, where it is."""
-        self._items, self._has_list = [], False
+    def update(self, build, glide=False):
+        """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""
+        old, before = (self.lw.last_img, *self.lw.rect[:2]), self._place
+        self._items, self._has_list, self._hover_key, self._pressed = [], False, None, None
         build()
-        self._redraw()
+        self._measure_and_render(measure_only=True)
+        self._locate()
+        if self._place != before:
+            self._live.grab()
+        img = self._measure_and_render(backdrop=self._live.blurred)
+        self._pos = self._place[2:]
+        if glide:
+            self._present(img, None, glide=old)
+        elif self.lw.animating() and self._place == before:
+            self.lw.last_img = img      # the move under way ends on it
+        else:
+            self._redraw()
 
     def dock(self):
         """Move a card that took the bar's place to the corner. Its close timer carries on."""
+        old = (self.lw.last_img, *self.lw.rect[:2])
         self.spot = None
-        w, h = self._card_size
-        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
-        y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
-        self._place = (w, h, x, y)
+        self._locate()
         self._live.grab()
-        self._present(self._measure_and_render(backdrop=self._live.blurred), docking=True)
+        self._present(self._measure_and_render(backdrop=self._live.blurred), glide=old)
 
-    def _present(self, img, from_size=None, docking=False, collapse=None):
+    def _present(self, img, from_size=None, collapse=None, glide=None):
         self._pos = x, y = self._place[2:]
-        rise = self.px(12) if not self.spot and (docking or not self.shown) and from_size is None else 0
+        rise = self.px(12) if not (self.spot or self.shown or glide) and from_size is None else 0
         self.shown = True
         self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
-                        anchor_bottom=not self.spot, collapse=collapse)
+                        anchor_bottom=not self.spot, collapse=collapse, morph=glide)
         if not self._quick:  # a capture on the Tk thread can delay a half-second timeout
             self._live.start()
 

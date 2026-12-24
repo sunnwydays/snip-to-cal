@@ -1155,7 +1155,8 @@ def start_timer(minutes, label=""):
         reminders.cancel(timer["id"])
         return Result("Timer cancelled", [text], undid=changed)
     changed = f"A timer “{text}” was started"
-    return Result(f"Started a {length} timer", seconds=3, changed=changed, undo=undo)
+    # no card of its own: the countdown in the corner is the answer
+    return Result(f"Started a {length} timer", seconds=3, changed=changed, undo=undo, shows_itself=True)
 
 
 def list_reminders(cancelled=None):

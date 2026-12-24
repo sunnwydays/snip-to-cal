@@ -4,6 +4,7 @@ A reminder is {id, text, due}, and timer: true for a timer, which counts down on
 """
 import datetime as dt
 import json
+import math
 import os
 import threading
 import uuid
@@ -38,6 +39,18 @@ def pending():
     """Soonest first."""
     with _lock:
         return sorted(_read(), key=lambda r: r["due"])
+
+
+def running(now=None):
+    """[(timer, time left as "4:59")] for the timers still counting down, soonest first."""
+    now = now or dt.datetime.now()
+    found = []
+    for r in pending():
+        left = math.ceil((dt.datetime.fromisoformat(r["due"]) - now).total_seconds())
+        if r.get("timer") and left > 0:
+            hours, minutes, seconds = left // 3600, left // 60 % 60, left % 60
+            found.append((r, f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"))
+    return found
 
 
 def due(now=None):

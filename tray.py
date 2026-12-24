@@ -94,6 +94,7 @@ def main():
         pystray.MenuItem("Quit", quit_app),
     ))
     icon.run_detached()
+    bar.on_timers = lambda text: setattr(icon, "title", text)    # hovering the icon shows the timers
     bar.run()
     if again:       # a new process, so changes to the code are picked up
         subprocess.Popen([str(PYTHONW), str(ROOT / "tray.py"), "--after", str(os.getpid())], cwd=ROOT)
