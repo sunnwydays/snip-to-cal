@@ -203,7 +203,6 @@ class Bar:
         self.length = 0         # of the text before the latest edit
         self.sending = None     # the timer that sends dictated text
         self.listening = False  # our presses of the shortcut have left Wispr Flow recording
-        self.after_cancel = None    # what to do once Wispr Flow has seen our Esc
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
@@ -336,7 +335,6 @@ class Bar:
             if left:
                 self.left_at = time.time()
             self.close(give_back=False)
-            self.stop_dictation()
             if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
                 self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
             elif left and not self._quick_control:
@@ -901,7 +899,7 @@ class Bar:
         if not self.can_dictate():
             return
         if self.dictating is None:
-            self.dictating = win32clipboard.GetClipboardSequenceNumber()
+            self.dictating, self.listening = win32clipboard.GetClipboardSequenceNumber(), False
         self.root.after(15, self._press_dictate)
 
     def _press_dictate(self):
@@ -913,18 +911,21 @@ class Bar:
             press_keys(*DICTATE)
             self.listening = not self.listening
 
-    def stop_dictation(self):
-        """Make Wispr Flow drop what it heard once you've left the bar, without the window you went to getting the Esc."""
-        if not self.listening:
+    def drop_dictation(self):
+        """Make Wispr Flow drop what it's hearing or about to paste. Works wherever focus is, and no window gets the Esc."""
+        if self.dictating is None and not self.listening:
             return
+        recording, self.dictating, self.listening = self.listening, None, False
+        self._press_drop(recording)
+
+    def _press_drop(self, recording):
         if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL, win32con.VK_LWIN, win32con.VK_RWIN):
-            self.root.after(15, self.stop_dictation)    # still Alt+Tabbing, and Alt+Esc is another shortcut
+            self.root.after(15, self._press_drop, recording)    # still Alt+Tabbing, and Alt+Esc is another shortcut
             return
-        self.listening = False
         self.escaped_at = time.time()       # a card must leave this Esc alone
 
         def work():
-            if not press_unseen(win32con.VK_ESCAPE):    # another app has Esc: stop it with its shortcut, which pastes
+            if not press_unseen(win32con.VK_ESCAPE) and recording:  # another app has Esc: its shortcut stops it, but pastes
                 press_keys(*DICTATE)
         threading.Thread(target=work, daemon=True).start()
 
@@ -951,21 +952,10 @@ class Bar:
         else:
             self.submit()
 
-    def cancel_dictation(self, then):
-        """Esc makes Wispr Flow drop what it heard. Wait for it to reach us too, so no other window gets it."""
-        self.dictating, self.listening = None, False
-        self.after_cancel = then
-        press_keys(win32con.VK_ESCAPE)
-        self.root.after(300, self.escape, None)     # in case it never does
-
-    def escape(self, event):
+    def escape(self, _event):
         self.escaped_at = time.time()
-        then, self.after_cancel = self.after_cancel, None
-        if then:
-            then()
-        elif event:
-            self.listening = False  # your Esc stopped Wispr Flow too
-            self.close()
+        self.dictating, self.listening = None, False    # your Esc stopped Wispr Flow too
+        self.close()
 
     def take_shot(self, hwnd):
         """Keep the window's whole monitor in memory. It is saved only if a request uses it."""
@@ -1005,7 +995,7 @@ class Bar:
         self.pill_lw.hide(fade=fade and not fold_to)
         self.shot = None
         self.correcting = None
-        self.dictating = None
+        self.drop_dictation()
         if self.sending:
             self.root.after_cancel(self.sending)
             self.sending = None
@@ -1026,10 +1016,8 @@ class Bar:
         if not self.pill_lw.shown:
             self.request += 1
             self.toggle(speak=False)
-        elif self.dictating is not None and win32gui.GetForegroundWindow() == self.pill_lw.hwnd:
-            self.cancel_dictation(lambda: self.try_phrase(text))    # or what it hears is added and sent
-            return
         else:
+            self.drop_dictation()       # or what it hears is added and sent
             self.request += 1
             self.reset()
             set_focus(self.pill_lw.hwnd)
@@ -1368,7 +1356,7 @@ class Bar:
 
     def submit(self, _event=None):
         self.refresh()
-        if self.waiting or self.pick < 0 or self.after_cancel:
+        if self.waiting or self.pick < 0:
             return
         if self.rows[self.pick].icon == suggest.RECENT_TOGGLE:
             self.recent_expanded = not self.recent_expanded
@@ -1385,9 +1373,7 @@ class Bar:
         if self.rows[self.pick].shortcut:
             self.shortcut_on(self.rows[self.pick].shortcut)     # Wispr Flow carries on, so you can say the rest
             return
-        if self.dictating is not None and win32gui.GetForegroundWindow() == self.pill_lw.hwnd:
-            self.cancel_dictation(self.submit)  # typed or clicked instead of speaking
-            return
+        self.drop_dictation()       # typed or clicked instead of speaking
         row, text = self.rows[self.pick], self.request_text()
         if row.timer:
             self.show_timers()

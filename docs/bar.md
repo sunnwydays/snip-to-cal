@@ -87,7 +87,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 ## Using it
 
-**To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. If you type and press Enter instead, Wispr Flow is cancelled. Clicking or switching to another window cancels it too: what it heard is dropped, and that window doesn't get the Esc that does it. When Wispr Flow isn't running, the bar just opens.
+**To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. Wispr Flow is cancelled whenever the bar closes, and when you send something by typing or clicking instead: what it heard is dropped, and no other window gets the Esc that does it. Turning a shortcut on leaves it listening, so you can say the rest. When Wispr Flow isn't running, the bar just opens.
 
 **Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
