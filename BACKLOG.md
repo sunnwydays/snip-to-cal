@@ -21,6 +21,29 @@ The [Muse bridge](docs/muse.md) already carries a question from Windows to a sig
 
 Before expanding browser automation, identify which sites need access and what each can read or change. Prefer the smallest useful permission. Keep purchases, submissions and other consequential actions under explicit user control.
 
+## More from the browser
+
+Course downloads, due dates, forms and GO trains have their own plan. These are the ideas left over from trying things out on December 24, 2026.
+
+| Idea | What it could look like | First thing to prove |
+| --- | --- | --- |
+| What did I miss? | “What did I miss?” lists new announcements and grades across courses | Read them without marking them as read. Say which courses couldn’t be checked. |
+| Open one course file | “Open the ECE311 lab 3 handout” | Find it in the saved course folder first, then on Quercus. Ask if two files fit. |
+| Keep old courses | “Save my ECE212 stuff” before access goes away | One old course still opened. Check how many others do. |
+| Save a job | “Save this job” adds the open posting to the job tracker | Pull the company, role, deadline and link from a few different job sites. Preview before saving. |
+| Add an event from a page | “Add this event to my calendar” on an event page | Use the page text instead of a screenshot. Check that dates below the visible part are found. |
+| Compare prices | “Find a USB-C cable under $15” shows a few options with links | Get the right price and size from one store. Never add to a cart or buy. |
+| Check transit alerts | “Is Line 1 running?” | Read the TTC alerts page. Tell “no alerts” apart from “the page didn’t load”. |
+
+**What each approach is good for**
+
+- **Brave extension.** Best for signed-in sites. On a fake course site it used the login, read every page of a long list and downloaded without opening a tab. It hasn’t been tried on real Quercus yet.
+- **Windows accessibility.** Read an open page in about a second with no setup. It silently misses rows that are off screen in long lists, so use it for a quick look and never for “get everything”.
+- **Playwright.** Read public shopping, video and transit pages in 3 to 5 seconds. It has none of the user’s logins.
+- **Remote control of the browser.** Chrome [can allow it](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session), but asks each session and exposes the whole profile. Too much access for daily use.
+
+Quercus has a data feed, so course tasks don’t need to be taught. Try teaching by demonstration on a site without one.
+
 ## Teach Jarvis by demonstration
 
 The goal is to teach Jarvis a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
