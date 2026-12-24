@@ -10,7 +10,8 @@ CLOSE = ("close", "close it", "close that", "dismiss", "dismiss it", "got it", "
 PIN = ("pin that", "pin it")        # never just "pin", which is too easy to hear by mistake
 # "unpin" on its own too, with what it gets mistaken for
 UNPIN = tuple(f"{word}{end}" for word in ("unpin", "un pin", "on pin", "one pin") for end in ("", " that", " it"))
-PHRASES = OKAY + CLOSE + PIN + UNPIN
+UNDO = ("undo", "undo that", "undo it")
+PHRASES = OKAY + CLOSE + PIN + UNPIN + UNDO
 
 
 def listen(seconds, stop, heard):

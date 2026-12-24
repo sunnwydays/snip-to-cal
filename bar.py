@@ -1453,6 +1453,7 @@ class Bar:
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
         if VOICE_DISMISS_S:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
+                               "undo": ("Say “undo”", "Say “undo”"),
                                "close": ("Say “ok”, “close”, or “dismiss”", "Say “close” or “dismiss”")}
         if into:
             pass
@@ -1721,15 +1722,22 @@ class Bar:
             card.dock()
 
     def _listen_for_dismissal(self, card):
-        """Listen a while for "dismiss", "pin that" or "unpin that". Pinning or unpinning starts the while again."""
+        """Listen a while for "dismiss", "undo", "pin that" or "unpin". Pinning or unpinning starts the while again."""
+        def undo():     # what the card's undo arrow does, if it has one
+            return next((fn for icon, _, fn in card._tools if icon == "undo"), None)
+
         def eligible():
-            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable)
+            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable or undo() is not None)
                     and not self.pill_lw.shown and self.dictating is None)
 
         def act(words):
             if words in voice_dismiss.PIN + voice_dismiss.UNPIN:
                 if card.pinnable and card.pinned != (words in voice_dismiss.PIN):
                     self.toggle_pin(card)
+            elif words in voice_dismiss.UNDO:
+                if undo():
+                    undo()()    # its answer is a new card, which listens for itself
+                    return
             elif not (card.pinned and words in voice_dismiss.OKAY):     # too loose to close one you kept
                 card.close()
                 return
