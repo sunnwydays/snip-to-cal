@@ -90,6 +90,7 @@ def main():
         pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
         pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
         pystray.MenuItem("Start with Windows", lambda: toggle_startup(), checked=lambda item: STARTUP.exists()),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("Restart", restart_app),
         pystray.MenuItem("Quit", quit_app),
     ))
