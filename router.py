@@ -436,8 +436,8 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about windows, projects, tabs, volume, audio devices, Night light, timers, sums, undo and
-    again, else None."""
+    """(tool, input) for set phrases about windows, projects, tabs, volume, audio devices, Night light, timers, sums, undo
+    and again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
         return worked_out
