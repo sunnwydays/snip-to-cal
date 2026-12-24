@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import emoji_dll  # noqa: F401  (before anything imports PIL)
 import pystray
 import pythoncom
 import win32api

@@ -5,12 +5,14 @@ true 22px sheet/card corners, soft diffused drop shadows, glossy vertical sheen,
 """
 import ctypes
 import math
+import re
 import threading
 import time
 import tkinter as tk
 from functools import lru_cache
 from pathlib import Path
 
+import emoji_dll  # noqa: F401  (before PIL)
 from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 FONTS = Path(__file__).resolve().parent / "fonts"
@@ -40,6 +42,8 @@ _FONT_FILES = {
     "bold": FONTS / "Inter-SemiBold.ttf",
     "display": FONTS / "InterDisplay-Regular.ttf",
 }
+EMOJI_FONT = "seguiemj.ttf"
+
 _FONT_CACHE = {}
 _ICON_CACHE = {}
 
@@ -74,7 +78,8 @@ def font_of(family="regular", size=14):
     if f is None:
         path = _FONT_FILES.get(family, _FONT_FILES["regular"])
         try:
-            f = ImageFont.truetype(str(path), int(size))
+            # BASIC keeps Inter drawn the same whether or not FriBidi loaded
+            f = ImageFont.truetype(str(path), int(size), layout_engine=ImageFont.Layout.BASIC)
         except OSError:
             try:
                 f = ImageFont.truetype("arial.ttf", int(size))
@@ -82,6 +87,66 @@ def font_of(family="regular", size=14):
                 f = ImageFont.load_default()
         _FONT_CACHE[key] = f
     return f
+
+
+# ---------------------------------------------------------------- emoji
+# Inter has no emoji, so they're cut out of the text and drawn in colour with Windows' emoji font.
+
+_PICTURE = "[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u2300-\u23ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]"
+_JOINED = _PICTURE + "[\ufe0e\ufe0f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]*"
+_CLUSTER = re.compile("[\U0001f1e6-\U0001f1ff]{2}|[0-9#*]\ufe0f?\u20e3|"
+                      f"{_JOINED}(?:\u200d{_JOINED})*|.", re.DOTALL)
+# The older symbols that Windows shows in colour without being asked
+_COLOURED = set("⌚⌛⏩⏪⏫⏬⏰⏳◽◾☔☕♈♉♊♋♌♍♎♏♐♑♒♓♿⚓⚡⚪⚫⚽⚾⛄⛅⛎⛔⛪⛲⛳⛵⛺⛽✅✊✋✨❌❎❓❔❕❗➕➖➗➰➿⬛⬜⭐⭕")
+
+
+def clusters(text):
+    """The text as the characters you see: an emoji made of several code points stays in one piece."""
+    return _CLUSTER.findall(text)
+
+
+@lru_cache(maxsize=1024)
+def _is_emoji(cluster):
+    first = cluster[0]
+    if first >= "\U0001f000" or first in _COLOURED or "\ufe0f" in cluster or "\u20e3" in cluster:
+        return True
+    if not re.match(_PICTURE, first):
+        return False
+    font = font_of("regular", 20)       # a symbol Inter lacks would be an empty box
+    glyph, missing = font.getmask(first), font.getmask("\uffff")
+    return glyph.size == missing.size and bytes(glyph) == bytes(missing)
+
+
+@lru_cache(maxsize=64)
+def _emoji_font(size):
+    return ImageFont.truetype(EMOJI_FONT, size)
+
+
+@lru_cache(maxsize=2048)
+def _runs(text):
+    """(is emoji, piece) pairs: each emoji alone, and the plain text between them."""
+    if text.isascii() and "\u20e3" not in text:
+        return ((False, text),)
+    runs = []
+    for c in clusters(text):
+        emoji = _is_emoji(c)
+        if runs and not emoji and not runs[-1][0]:
+            runs[-1] = (False, runs[-1][1] + c)
+        else:
+            runs.append((emoji, c))
+    return tuple(runs)
+
+
+@lru_cache(maxsize=256)
+def _emoji_image(emoji, gfont, alpha):
+    """One emoji in colour, placed like _text_mask places text."""
+    font = _emoji_font(gfont.px_size)
+    img = Image.new("RGBA", (int(font.getlength(emoji)) + 5, gfont.height + 4), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((2, 2 + gfont.ascent), emoji, font=font, anchor="ls", embedded_color=True,
+                             fill=(255, 255, 255, 255))
+    if alpha < 255:
+        img.putalpha(img.getchannel("A").point(lambda v: v * alpha // 255))
+    return img
 
 
 # ---------------------------------------------------------------- gamma-lifted Inter text
@@ -111,7 +176,9 @@ class GdiFont:
         cached = self._width_cache.get(text)
         if cached is not None:
             return cached
-        w = max(0, int(round(self.font2x.getlength(text) / 2.0)))
+        w = sum(_emoji_font(self.px_size).getlength(piece) if emoji else self.font2x.getlength(piece) / 2.0
+                for emoji, piece in _runs(text))
+        w = max(0, int(round(w)))
         if len(self._width_cache) < 2048:
             self._width_cache[text] = w
         return w
@@ -130,29 +197,30 @@ def gdi_font(style="regular", px_size=14):
 def fit_text_gdi(text, gfont, max_w, middle=False):
     if gfont.measure(text) <= max_w:
         return text
+    parts = clusters(text)      # cut between emoji, never through one
     if middle:
         # A path component can be hundreds of characters. Bound the number of font measurements.
-        lo, hi = 0, len(text)
+        lo, hi = 0, len(parts)
         fitted = "…"
         while lo + 1 < hi:
             keep = (lo + hi) // 2
-            candidate = text[:keep // 3] + "…" + text[-(keep - keep // 3):]
+            candidate = "".join(parts[:keep // 3]) + "…" + "".join(parts[-(keep - keep // 3):])
             if gfont.measure(candidate) <= max_w:
                 fitted, lo = candidate, keep
             else:
                 hi = keep
         return fitted
-    keep = len(text)
-    while keep > 1 and gfont.measure(text[:keep] + "…") > max_w:
+    keep = len(parts)
+    while keep > 1 and gfont.measure("".join(parts[:keep]) + "…") > max_w:
         keep -= 1
-    return text[:keep].rstrip() + "…"
+    return "".join(parts[:keep]).rstrip() + "…"
 
 
 def _slots(text, gfont):
     """(character, offset in its slot, slot width). Every digit gets a slot as wide as the widest one, so a
     ticking clock stays put."""
     digit = max(gfont.measure(d) for d in "0123456789")
-    for c in text:
+    for c in clusters(text):
         width = digit if c.isdigit() else gfont.measure(c)
         yield c, (width - gfont.measure(c)) // 2, width
 
@@ -224,9 +292,13 @@ def _text_mask(text, gfont, color):
     mask = Image.new("L", (gfont.measure(text) + pad * 2 + 1, gfont.height + pad * 2), 0)
     d = ImageDraw.Draw(mask)
     x = float(pad)
-    for c in text:      # one at a time, as Pillow rounds each letter's width to a whole pixel at this size
-        d.text((x, pad + gfont.ascent), c, font=gfont.font, fill=255, anchor="ls")
-        x += gfont.font2x.getlength(c) / 2
+    for emoji, piece in _runs(text):
+        if emoji:       # left blank here, and drawn over in colour
+            x += _emoji_font(gfont.px_size).getlength(piece)
+            continue
+        for c in piece:     # one at a time, as Pillow rounds each letter's width to a whole pixel at this size
+            d.text((x, pad + gfont.ascent), c, font=gfont.font, fill=255, anchor="ls")
+            x += gfont.font2x.getlength(c) / 2
     mask = mask.point(_LUT_LIGHT if sum(color[:3]) >= 384 else _LUT_DARK)
     alpha = color[3] if len(color) == 4 else 255
     return mask.point(lambda v: v * alpha // 255) if alpha < 255 else mask
@@ -249,11 +321,16 @@ def render_gdi_texts(canvas_rgba, ops):
             continue
 
         mask = _text_mask(text, gfont, color)
-        r, g, b = color[:3]
-        pad1 = 2
-        dx = int(round(x)) - pad1
-        dy = int(round(y)) - pad1
-        mw, mh = mask.size
+        layer = Image.new("RGBA", mask.size, tuple(color[:3]) + (0,))
+        layer.putalpha(mask)
+        layers = [(layer, 0)]       # (image, how far right of the text's start)
+        offset = 0.0
+        for emoji, piece in _runs(text):
+            if emoji:
+                layers.append((_emoji_image(piece, gfont, color[3] if len(color) == 4 else 255), offset))
+                offset += _emoji_font(gfont.px_size).getlength(piece)
+            else:
+                offset += gfont.font2x.getlength(piece) / 2
 
         # Clip against canvas and optional clip_rect
         bx0 = max(0, clip[0]) if clip is not None else 0
@@ -261,20 +338,13 @@ def render_gdi_texts(canvas_rgba, ops):
         bx1 = min(cw, clip[2]) if clip is not None else cw
         by1 = min(ch, clip[3]) if clip is not None else ch
 
-        sx0 = max(0, bx0 - dx)
-        sy0 = max(0, by0 - dy)
-        sx1 = min(mw, bx1 - dx)
-        sy1 = min(mh, by1 - dy)
-        if sx1 <= sx0 or sy1 <= sy0:
-            continue
-        if sx0 > 0 or sy0 > 0 or sx1 < mw or sy1 < mh:
-            mask = mask.crop((sx0, sy0, sx1, sy1))
-            dx += sx0
-            dy += sy0
-
-        layer = Image.new("RGBA", mask.size, (r, g, b, 0))
-        layer.putalpha(mask)
-        canvas_rgba.alpha_composite(layer, (dx, dy))
+        for layer, offset in layers:
+            dx = int(round(x + offset)) - 2     # both kinds are 2 px larger on every side
+            dy = int(round(y)) - 2
+            sx0, sy0 = max(0, bx0 - dx), max(0, by0 - dy)
+            sx1, sy1 = min(layer.width, bx1 - dx), min(layer.height, by1 - dy)
+            if sx1 > sx0 and sy1 > sy0:
+                canvas_rgba.alpha_composite(layer, (dx + sx0, dy + sy0), (sx0, sy0, sx1, sy1))
 
     return canvas_rgba
 

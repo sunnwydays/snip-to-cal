@@ -37,7 +37,7 @@ import windows
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
-                   render_gdi_texts, scale_of, steady_ops, steady_width)
+                   render_gdi_texts, scale_of, steady_ops, steady_width, clusters)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
 MOUSE_BUTTON = 2        # the forward side button does what a hotkey does (1 is back, None is neither)
@@ -142,6 +142,15 @@ def tone(ok, notes=None):
         w.setparams((1, 2, rate, 0, "NONE", ""))
         w.writeframes(data.tobytes())
     threading.Thread(target=winsound.PlaySound, args=(buf.getvalue(), winsound.SND_MEMORY), daemon=True).start()
+
+
+def char_index(text, i):
+    """A position in tkinter's entry as one in the Python string. tkinter counts most emoji as two."""
+    return len(text.encode("utf-16-le")[:2 * i].decode("utf-16-le", "ignore"))
+
+
+def tk_index(text, n):
+    return len(text[:n].encode("utf-16-le")) // 2
 
 
 class Bar:
@@ -252,12 +261,17 @@ class Bar:
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<space>", lambda e: self.shortcut_key())
         self.entry.bind("<Tab>", lambda e: self.pick_person() or self.shortcut_key() or "break")
-        self.entry.bind("<BackSpace>", lambda e: self.shortcut_off())
+        self.entry.bind("<BackSpace>", lambda e: self.shortcut_off() or self.delete_emoji(-1))
+        self.entry.bind("<Delete>", lambda e: self.delete_emoji(1))
+        self.entry.bind("<Left>", lambda e: self.step_emoji(-1))
+        self.entry.bind("<Right>", lambda e: self.step_emoji(1))
+        self.entry.bind("<Shift-Left>", lambda e: self.step_emoji(-1, select=True))
+        self.entry.bind("<Shift-Right>", lambda e: self.step_emoji(1, select=True))
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
         self.entry.bind("<FocusIn>", self._on_focus_in)
         self.entry.bind("<FocusOut>", self._on_focus_out)
-        for ev in ("<KeyRelease>", "<Left>", "<Right>", "<Home>", "<End>", "<Control-a>"):
+        for ev in ("<KeyRelease>", "<Home>", "<End>", "<Control-a>"):
             self.entry.bind(ev, lambda e: self.root.after_idle(self._cursor_moved))
 
         actions.before_snip = self.clear_screen
@@ -408,7 +422,7 @@ class Bar:
             if not self.waiting and self._caret_on and self._has_focus:
                 caret_d.rectangle((tx0, cy0, tx0 + cw - 1, cy1), fill=(255, 255, 255, 232))
         else:
-            caret_idx = self.entry.index("insert")
+            caret_idx = char_index(text, self.entry.index("insert"))
             caret_x_raw = self.f_input.measure(text[:caret_idx])
             if caret_x_raw - self._scroll_x > avail_w - self.px(4):
                 self._scroll_x = caret_x_raw - (avail_w - self.px(4))
@@ -419,8 +433,8 @@ class Bar:
             # Selection highlight
             try:
                 if self.entry.selection_present():
-                    s0 = self.entry.index("sel.first")
-                    s1 = self.entry.index("sel.last")
+                    s0 = char_index(text, self.entry.index("sel.first"))
+                    s1 = char_index(text, self.entry.index("sel.last"))
                     sx0 = max(tx0, tx0 + self.f_input.measure(text[:s0]) - self._scroll_x)
                     sx1 = min(tx1, tx0 + self.f_input.measure(text[:s1]) - self._scroll_x)
                     if sx1 > sx0:
@@ -802,7 +816,7 @@ class Bar:
                 dist = abs(self.f_input.measure(text[:i]) - rel_x)
                 if dist < best_dist:
                     best, best_dist = i, dist
-            self.entry.icursor(best)
+            self.entry.icursor(tk_index(text, best))
         self._reset_caret()
 
     def clear_input(self, _event=None):
@@ -1049,7 +1063,7 @@ class Bar:
         """Space or Tab was pressed. Turns a shortcut on if its letters or word are all there is."""
         text = self.text.get()
         found = self._shortcut_for(text)
-        if not found or self.entry.selection_present() or self.entry.index("insert") != len(text):
+        if not found or self.entry.selection_present() or self.entry.index("insert") != self.entry.index("end"):
             return None
         self.shortcut_on(found)
         return "break"
@@ -1144,11 +1158,45 @@ class Bar:
         if entry.selection_present():
             entry.delete("sel.first", "sel.last")
             return "break"
-        at, text = entry.index("insert"), entry.get()
+        text = entry.get()
+        at = char_index(text, entry.index("insert"))
         if way < 0:
-            entry.delete(len(re.sub(r"(\w+|[^\w\s]+)?\s*$", "", text[:at])), at)
+            start, end = len(re.sub(r"(\w+|[^\w\s]+)?\s*$", "", text[:at])), at
         else:
-            entry.delete(at, at + re.match(r"\s*(\w+|[^\w\s]+)?\s*", text[at:]).end())
+            start, end = at, at + re.match(r"\s*(\w+|[^\w\s]+)?\s*", text[at:]).end()
+        entry.delete(tk_index(text, start), tk_index(text, end))
+        return "break"
+
+    def _emoji_beside(self, way):
+        """Where the cursor lands past the emoji before (-1) or after (1) it, or None if that's plain text.
+        tkinter counts an emoji as two characters or more, and on its own would cut one in half."""
+        text, at = self.entry.get(), self.entry.index("insert")
+        ends = [0]
+        for c in clusters(text):
+            ends.append(ends[-1] + tk_index(c, len(c)))
+        beside = [e for e in ends if (e - at) * way > 0]
+        if not beside:
+            return None
+        to = max(beside) if way < 0 else min(beside)
+        return to if abs(to - at) > 1 else None
+
+    def delete_emoji(self, way):
+        to = None if self.entry.selection_present() else self._emoji_beside(way)
+        if to is None:
+            return None
+        self.entry.delete(*sorted((to, self.entry.index("insert"))))
+        return "break"
+
+    def step_emoji(self, way, select=False):
+        self.root.after_idle(self._cursor_moved)
+        to = self._emoji_beside(way)
+        if to is None:
+            return None
+        if select:
+            self.entry.tk.call("tk::EntryKeySelect", self.entry, to)
+        else:
+            self.entry.icursor(to)
+            self.entry.selection_clear()
         return "break"
 
     @staticmethod

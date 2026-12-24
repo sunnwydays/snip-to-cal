@@ -381,6 +381,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `windows.py` | Finds, switches to and moves windows |
 | `tabs.py` | Reads and closes browser tabs |
 | `glass.py` | The frosted glass look and the result card |
+| `emoji_dll.py` | Loads `lib/libfribidi-0.dll`, so emoji made of several characters draw as one |
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
 
 The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
