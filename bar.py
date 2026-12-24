@@ -117,6 +117,7 @@ class Bar:
         self.escaped_at = 0     # when the bar last took an Esc, which the card must leave alone
         self.left_at = 0        # when you last clicked away from one that was still going
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
+        self.recent_expanded = False
         self.hover_idx = -1
         self._sheet_pressed = self._pill_pressed = None
         self.hits = []          # (x0, y0, x1, y1, row_index) in sheet layered-window coords
@@ -430,7 +431,7 @@ class Bar:
             rest = [(i, r) for i, r in enumerate(self.rows) if r.icon == suggest.RECENT]
             keys = [(i, r) for i, r in enumerate(self.rows) if r.shortcut]
             chips = [(i, r) for i, r in enumerate(self.rows)
-                     if r.icon != suggest.RECENT and not (r.shortcut or r.timer)]
+                     if r.icon not in (suggest.RECENT, suggest.RECENT_TOGGLE) and not (r.shortcut or r.timer)]
             if chips:
                 chip_h = px(CHIP_H)
                 cx = 0
@@ -451,6 +452,9 @@ class Bar:
                     y += px(ROW) + px(2)
             if rest:
                 ops.append(("section", "RECENT", y))
+                for i, row in enumerate(self.rows):
+                    if row.icon == suggest.RECENT_TOGGLE:
+                        ops.append(("toggle", i, row, y))
                 y += px(SECTION_H)
                 for i, row in rest:
                     rh = px(TALL_ROW if row.path else ROW)
@@ -495,6 +499,17 @@ class Bar:
                 _, label, oy = op
                 text_ops.append((pad + pad_x + px(12), pad + oy + (px(SECTION_H) - self.f_section.height) // 2,
                                  label, self.f_section, SECONDARY))
+            elif kind == "toggle":
+                _, i, row, oy = op
+                tw, th = self.f_badge.measure(row.title) + px(20), px(SECTION_H)
+                tx, ty = pad + w - pad_x - px(6) - tw, pad + oy
+                lit = i in (self.pick, self.hover_idx)
+                alpha = 72 if self._sheet_pressed == ("row", i) else 48 if lit else 20
+                draw_glass_pill(canvas, tx, ty, tw, th, th // 2, fill=(255, 255, 255, alpha),
+                                border=(255, 255, 255, 60))
+                text_ops.append((tx + px(10), ty + (th - self.f_badge.height) // 2,
+                                 row.title, self.f_badge, PRIMARY))
+                self.hits.append((tx, ty, tx + tw, ty + th - 1, i))
             elif kind == "chip":
                 _, i, row, cx_rel, oy, cw, ch = op
                 cx0 = pad + pad_x + cx_rel
@@ -938,6 +953,7 @@ class Bar:
                     and not corrections.is_correction(text):
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
+            self.recent_expanded = False
             self.show_rows(suggest.start_rows(), -1)
 
     # ---- shortcuts
@@ -1132,6 +1148,13 @@ class Bar:
     def submit(self, _event=None):
         self.refresh()
         if self.waiting or self.pick < 0 or self.after_cancel:
+            return
+        if self.rows[self.pick].icon == suggest.RECENT_TOGGLE:
+            self.recent_expanded = not self.recent_expanded
+            rows = suggest.start_rows(self.recent_expanded)
+            toggle = next((i for i, row in enumerate(rows) if row.icon == suggest.RECENT_TOGGLE), -1)
+            self.hover_idx = -1
+            self.show_rows(rows, toggle)
             return
         if self.rows[self.pick].shortcut:
             self.shortcut_on(self.rows[self.pick].shortcut)     # Wispr Flow carries on, so you can say the rest
@@ -1567,7 +1590,7 @@ class Bar:
         if not self.pill_lw.shown or self.waiting or self.request_text() or self.fixing or self.correcting \
                 or self.shortcut:
             return
-        rows = suggest.start_rows()
+        rows = suggest.start_rows(self.recent_expanded)
         if [r.timer for r in rows] != [r.timer for r in self.rows]:
             self.show_rows(rows, -1)
         elif any(r.timer for r in rows):

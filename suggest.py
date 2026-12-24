@@ -17,7 +17,9 @@ APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file
 TIMER = "timer"
 MAX_APPS = 3
 MAX_TYPED_FILES = 3
-MAX_RECENT = 3
+RECENT_PREVIEW = 3
+MAX_RECENT = 6
+RECENT_TOGGLE = "recent_toggle"
 MAX_COMING = 4      # timers and reminders still to come
 NOISE = re.compile(r"uninstall|help|documentation|readme|release notes|website|manual|faq|eula|sample|license", re.I)
 FILLER = {"find", "open", "show", "me", "my", "the", "a", "for", "where", "is", "search", "look", "locate", "file",
@@ -47,21 +49,25 @@ START = [
 ]
 
 
-def start_rows():
+def start_rows(expanded=False):
     try:
         timers = [Row(TIMER, r["text"], f"{when} left" if r.get("timer") else when, timer=r["id"])
                   for r, when in reminders.upcoming()[:MAX_COMING]]
     except RuntimeError:    # the file can't be read: asking about reminders says so
         timers = []
     rows, seen = list(START) + timers, {r.title.lower() for r in START}
-    full = len(rows) + MAX_RECENT
+    limit = MAX_RECENT if expanded else RECENT_PREVIEW
+    recent = []
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")
         if past.get("ok") and text and text.lower() not in seen:
             seen.add(text.lower())
-            rows.append(Row(RECENT, text, ask=text, past=past))
-        if len(rows) >= full:
-            break
+            recent.append(Row(RECENT, text, ask=text, past=past))
+            if len(recent) > limit or len(recent) == MAX_RECENT:
+                break
+    rows.extend(recent[:limit])
+    if len(recent) > RECENT_PREVIEW:
+        rows.append(Row(RECENT_TOGGLE, "Show less" if expanded else "Show more"))
     return rows + [Row(s.icon, s.name, shortcut=s) for s in shortcuts.load()]
 
 
