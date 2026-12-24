@@ -502,7 +502,16 @@ class Bar:
                         y += chip_h + gap_y
                     ops.append(("chip", i, row, cx, y, cw, chip_h))
                     cx += cw + gap_x
-                y += chip_h + (px(10) if rest or timers else 0)
+                y += chip_h + (px(6) if keys else px(10) if rest or timers else 0)
+            if keys:    # a quiet line under the buttons
+                kx = 0
+                for i, row in keys:
+                    kw = px(8) + self._key_width(row) + px(6) + self.f_path.measure(row.title) + px(10)
+                    if kx and kx + kw > inner_w:
+                        kx, y = 0, y + px(KEY_H)
+                    ops.append(("key", i, row, kx, y, kw))
+                    kx += kw + px(4)
+                y += px(KEY_H) + (px(10) if rest or timers else 0)
             if timers:
                 ops.append(("section", "COMING UP", y))
                 y += px(SECTION_H)
@@ -519,16 +528,6 @@ class Bar:
                     rh = px(TALL_ROW if row.path else ROW)
                     ops.append(("row", i, row, y, rh))
                     y += rh + px(2)
-            if keys:    # a quiet line at the bottom
-                y += px(6)
-                kx = 0
-                for i, row in keys:
-                    kw = px(8) + self._key_width(row) + px(6) + self.f_path.measure(row.title) + px(10)
-                    if kx and kx + kw > inner_w:
-                        kx, y = 0, y + px(KEY_H)
-                    ops.append(("key", i, row, kx, y, kw))
-                    kx += kw + px(4)
-                y += px(KEY_H)
         else:
             show_sections = bool(self.found) or bool(self.request_text()) \
                 and not (self.fixing or self.correcting or self.shortcut)
