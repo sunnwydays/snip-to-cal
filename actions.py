@@ -44,7 +44,7 @@ DASH_URL = "https://dash-notes.vercel.app"
 DASH_TIMEOUT_S = 10
 MAX_FILES = 5               # rows in the pick list
 MAX_LINES = 10              # notes or schedule blocks on one card
-ANSWER_S = 60               # how long an answer card stays
+ANSWER_S = 30               # how long an answer card stays
 ASK_S = 30              # a calendar card that asks which one
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
@@ -1938,7 +1938,7 @@ def show_help():
         shown, last[:] = phrases.pick(last)
         return shown
     demo = Path(__file__).resolve().parent / "docs" / "demo.html"
-    return Result("Try saying", phrases=draw(), shuffle=draw, seconds=ANSWER_S, icon="list",
+    return Result("Try saying", phrases=draw(), shuffle=draw, seconds=60, icon="list",
                   buttons=[("See everything", lambda: os.startfile(demo))])
 
 # ---------------------------------------------------------------- reminders

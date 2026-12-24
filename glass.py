@@ -26,7 +26,7 @@ HOVER_MS, BACKDROP_MS = 75, 135
 COLLAPSE_MS = 100
 GLIDE_MS = 220     # a card moving to the corner
 RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
-UNPIN_S = 5         # an unpinned card stays at least this long, and longer under the mouse
+UNPIN_S = 3         # an unpinned card goes this soon, or this long after the mouse leaves it
 PINNED_EVERY_MS = 400   # a pinned card can be up all day, so it looks behind itself less often
 PIN_BLUE = (10, 132, 255, 225)
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
@@ -1229,7 +1229,7 @@ class Card:
         self.pinned = False     # it stays until unpinned or closed
         self.on_pin = None      # on_pin(card): the pin was clicked
         self.on_closed = None
-        self._close_after = None
+        self._linger = 5        # seconds it stays once the mouse leaves
         self._pin_hit = None    # (x0, y0, x1, y1)
         make_dpi_aware()
         if not parent:
@@ -1305,10 +1305,11 @@ class Card:
         self._redraw(HOVER_MS)
 
     def unpin(self):
-        """Go away on its own again."""
+        """You're done with it, so it goes soon, however long it had left when pinned."""
         self.pinned = False
         del self._live.EVERY_MS
-        self.deadline = time.perf_counter() + max(UNPIN_S, self._close_after or 0)
+        self._linger = UNPIN_S
+        self.deadline = time.perf_counter() + UNPIN_S
         self.timer = self.root.after(500, self._tick)
         self._redraw(HOVER_MS)
 
@@ -1901,7 +1902,6 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         self._quick = quick
-        self._close_after = close_after
 
         def start_timer():
             if self.timer or self.pinned or not close_after:
@@ -1972,7 +1972,7 @@ class Card:
         self.timer = None
         now = time.perf_counter()
         if self.hover and not self._quick:
-            self.deadline = max(self.deadline, now + 5)
+            self.deadline = max(self.deadline, now + self._linger)
         if now >= self.deadline:
             self.close(fade=not self._quick)
         else:

@@ -64,7 +64,7 @@ def ask(question):
 
 
 def result_card(response):
-    from actions import Result
+    from actions import ANSWER_S, Result
 
     buttons = []
     if "tag" in response:
@@ -78,7 +78,7 @@ def result_card(response):
                 return Result("Check Muse", [opened["error"]], ok=False)
         buttons.append(("Open Muse", open_chat))
     if "reply" in response:
-        return Result("Muse replied", body=response["reply"], copy=response["reply"], buttons=buttons, seconds=60)
+        return Result("Muse replied", body=response["reply"], copy=response["reply"], buttons=buttons, seconds=ANSWER_S)
     return Result("Muse needs attention", [response["error"]], ok=False, buttons=buttons, seconds=60 if "tag" in response else 20)
 
 

@@ -97,7 +97,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **Lists.** What was just ticked off, added, closed or removed has a green check beside each. When one request does different things, each has its own small heading, as does each day of a schedule.
 
-**Pinning.** Cards with something to read (lists, answers, files, events) have a pin beside the **×**. A pinned card goes to the bottom-right corner, even from the middle, and stays until you unpin or close it: no timer, Esc or voice closes it, and neither do its Copy, file and other buttons. New answers stack above it, and a full column starts another to its left. A button that returns a new version of the same list updates the pinned card; other results get their own card, so a pinned list can go out of date. After unpinning, the card stays as long as it normally would (at least 5 seconds), longer while the mouse is on it. File results listed in the bar have the pin beside **FILES**. Pins don't survive quitting the app.
+**Pinning.** Cards with something to read (lists, answers, files, events) have a pin beside the **×**. A pinned card goes to the bottom-right corner, even from the middle, and stays until you unpin or close it: no timer, Esc or voice closes it, and neither do its Copy, file and other buttons. New answers stack above it, and a full column starts another to its left. A button that returns a new version of the same list updates the pinned card; other results get their own card, so a pinned list can go out of date. After unpinning, the card goes 3 seconds later, or 3 seconds after the mouse leaves it. File results listed in the bar have the pin beside **FILES**. Pins don't survive quitting the app.
 
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
 
@@ -220,7 +220,7 @@ One request can run at a time. **Muse replied** means a response appeared. Check
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
-An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it. It closes after a minute (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it. It closes after 30 seconds (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Shortcuts
 

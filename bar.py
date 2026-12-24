@@ -1645,7 +1645,7 @@ class Bar:
             return fold_to
         if card.dismissible:
             self.root.after_idle(self._listen_for_dismissal, card)
-        if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
+        if not pending and (not seconds or seconds >= 60 or result.body or result.phrases):  # long, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:
                 self.root.after(DOCK_MS, self._dock_unless_hovered, card)
