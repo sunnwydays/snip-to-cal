@@ -112,7 +112,9 @@ def app_windows(app_id, title=None):
         own_id = _window_app_id(hwnd)
         path, store_id = _process_info(hwnd)
         same_program = _same_program(path, program) and "_crx_" not in own_id  # web app
-        if same_program or app_id.lower() in (own_id.lower(), store_id.lower()):
+        # File Explorer's Start menu entry names no program and its windows no app id, so go by their class
+        explorer = app_id.lower() == "microsoft.windows.explorer" and win32gui.GetClassName(hwnd) == "CabinetWClass"
+        if same_program or explorer or app_id.lower() in (own_id.lower(), store_id.lower()):
             found.append(hwnd)
     if title:
         found = _matching(found, title)
