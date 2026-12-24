@@ -78,6 +78,29 @@ Start read-only on a synthetic course site. Demonstrate the assignment lookup tw
 - **Spoken replies.** Try one sentence with the result first.
 - **Mouse and keyboard control.** Evaluate OpenAI Skydive before building a controller.
 
+## Windows
+
+From a look at what Windows allows, on 2026-12-24. Brightness, app volumes, media controls, PC stats and clipboard history came out of the same list and are built.
+
+| Idea | What it could look like | What is known, and what to prove first |
+| --- | --- | --- |
+| Saved layouts | “Save this as study mode”, then “study mode” | Opens the apps, places the windows, and sets the sound and Night light. Mostly combines existing tools. Parked because window moving isn't used much yet. |
+| Search inside files | “Find the PDF that mentions Nyquist” | Windows keeps its own index of what files say, and a test query from a script returned results. It only covers the folders it indexes, so check that course folders are included. |
+| Recent downloads | “Open my latest download”, “move it to ECE345” | Ordinary file work. Moving needs Undo and a check for a file of the same name. |
+| Reminders tied to an app | “Remind me when I next open Discord” | Windows can report when the front window changes. Decide what happens if the app is already open. |
+| Quick settings | “Dark mode off”, “Bluetooth off”, “Wi-Fi off” | The current states can be read. Changing them is untested. Turning Wi-Fi off also cuts off Haiku. |
+| Power | “Shut down in 30 minutes”, “stay awake for an hour” | Shutting down needs a countdown card with Cancel. |
+| Empty the recycle bin | “Empty the recycle bin” | Its size can be read. Emptying can't be undone, so show the size and ask first. |
+| Missed notifications | “What did I miss?” | Windows says the app may read notifications, but there were none to read at the time. Prove it with a real one. Keep their text out of the log and away from Haiku. |
+| Press a button by name | “Click Submit” | The library used for browser tabs can press buttons in many apps. A wrong press could do damage, so start with a short list of safe ones. |
+| Save an OBS clip | “Save that clip” | OBS can be controlled from other programs. Check that its replay buffer is on. |
+
+**Looked at and skipped**
+
+- **Do Not Disturb.** Microsoft restricts starting and stopping [Focus sessions](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/applifecycle/focus-session), and the registry workarounds are undocumented.
+- **Connecting a particular Bluetooth headset.** Only [driver-level documentation](https://learn.microsoft.com/en-ca/windows-hardware/drivers/audio/ksproperty-oneshot-reconnect) turned up. Switching to one that is already connected works today.
+- **Windows' built-in AI features.** Many need an NPU, and none was found on this laptop.
+
 ## Mail
 
 Check unread mail on request or answer “When did my professor say the report is due?” Start with read-only access and links to the original messages. Decide what mail content can go to a model before adding summaries. This would be a direct Jarvis integration, separate from asking Arlo to use services connected to Muse.
