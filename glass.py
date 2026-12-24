@@ -26,6 +26,9 @@ HOVER_MS, BACKDROP_MS = 75, 135
 COLLAPSE_MS = 100
 GLIDE_MS = 220     # a card moving to the corner
 RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
+UNPIN_S = 5         # an unpinned card stays at least this long, and longer under the mouse
+PINNED_EVERY_MS = 400   # a pinned card can be up all day, so it looks behind itself less often
+PIN_BLUE = (10, 132, 255, 225)
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
@@ -810,6 +813,15 @@ def _render_icon(name, size, color):
         d.ellipse((p(8.4), p(3.6), p(15.6), p(20.4)), outline=color, width=sw)
         line(4.0, 9.6, 20.0, 9.6)
         line(4.0, 14.4, 20.0, 14.4)
+    elif name in ("pin", "pinned"):     # a pushpin: tilted and hollow until it is pushed in
+        head = [(8.0, 3.8), (16.0, 3.8), (14.8, 5.8), (14.8, 10.4), (17.8, 14.4), (6.2, 14.4), (9.2, 10.4),
+                (9.2, 5.8)]
+        if name == "pinned":
+            d.polygon([(p(x), p(y)) for x, y in head], fill=color)
+        poly(head + head[:1])
+        line(12.0, 14.8, 12.0, 21.0)
+        if name == "pin":
+            img = img.rotate(-45, Image.BICUBIC)
     elif name == "check":
         poly([(5.2, 12.6), (9.8, 17.2), (18.8, 7.4)], w=sw_bold)
     elif name == "alert":
@@ -1207,6 +1219,14 @@ class Card:
     def __init__(self, parent=None, spot=None):
         self.spot = spot
         self.lift = 0           # pixels above the usual corner, to clear another card
+        self.aside = 0          # pixels left of it, when a column of cards is full
+        self.arrange = None     # arrange(card) gives (aside, lift), from the app that stacks them
+        self.pinnable = False   # it has a pin button
+        self.pinned = False     # it stays until unpinned or closed
+        self.on_pin = None      # on_pin(card): the pin was clicked
+        self.on_closed = None
+        self._close_after = None
+        self._pin_hit = None    # (x0, y0, x1, y1)
         make_dpi_aware()
         if not parent:
             load_fonts()
@@ -1265,6 +1285,32 @@ class Card:
                 pass
             self.timer = None
         self.lw.hide(fade=fade, destroy=True)
+        if self.on_closed:
+            self.on_closed()
+
+    def pin(self):
+        """Stay up until unpinned or closed."""
+        self.pinned, self.dismissible, self._quick = True, False, False
+        if self.timer:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self._live.EVERY_MS = PINNED_EVERY_MS
+        self._live.start()
+        self._redraw(HOVER_MS)
+
+    def unpin(self):
+        """Go away on its own again."""
+        self.pinned = False
+        del self._live.EVERY_MS
+        self.deadline = time.perf_counter() + max(UNPIN_S, self._close_after or 0)
+        self.timer = self.root.after(500, self._tick)
+        self._redraw(HOVER_MS)
+
+    def moved(self):
+        """True if its place in the stack is no longer where it is."""
+        before = self._place
+        self._locate()
+        return self._place != before
 
     # ---- builder API
 
@@ -1354,7 +1400,7 @@ class Card:
         if measure_only:
             return None
         canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=self.pad)
-        self._btn_hits, self._close_hit, self._track, self.lw.spinner = [], None, None, None
+        self._btn_hits, self._close_hit, self._pin_hit, self._track, self.lw.spinner = [], None, None, None, None
         x, y = pad + (w - wide) // 2, pad + (h - fnt.height) // 2
         return render_gdi_texts(canvas, steady_ops(x, y, text, fnt, PRIMARY) + [(x + clock, y, more, fnt, PRIMARY)])
 
@@ -1377,7 +1423,9 @@ class Card:
         ops = []
         y = pad_y
         content_w = min_w - pad_x * 2 - icon_col
-        close_reserve = px(32) if self._has_list or self.dismissible else 0
+        close_reserve = px(32) if self._has_list or self.dismissible or self.pinnable else 0
+        if self.pinnable:
+            close_reserve += px(28)
 
         for item in self._items:
             kind = item[0]
@@ -1555,7 +1603,7 @@ class Card:
         draw = ImageDraw.Draw(canvas)
         text_ops = []
         self._btn_hits = []
-        self._close_hit = self._track = None
+        self._close_hit = self._pin_hit = self._track = None
         btn_global_idx = 0
         if close_reserve:
             csz = px(22)
@@ -1569,6 +1617,20 @@ class Card:
             draw_icon(canvas, "clear", cx0 + csz // 2, cy0 + csz // 2, px(10),
                       color=(255, 255, 255, 245 if hov else 185))
             self._close_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
+            if self.pinnable:   # beside the x: white and tilted, or blue and upright once pinned
+                cx0 -= csz + px(6)
+                hov = self._hover_key == ("pin",)
+                down = hov and self._pressed == self._hover_key
+                if self.pinned:
+                    fill = (*PIN_BLUE[:3], 255 if hov else PIN_BLUE[3])
+                    border = (150, 205, 255, 255)
+                else:
+                    fill = (255, 255, 255, 82 if down else 48 if hov else 22)
+                    border = (255, 255, 255, 76 if hov else 40)
+                draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2, fill=fill, border=border)
+                draw_icon(canvas, "pinned" if self.pinned else "pin", cx0 + csz // 2, cy0 + csz // 2, px(13),
+                          color=(255, 255, 255, 255 if hov or self.pinned else 185))
+                self._pin_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
 
         for op in ops:
             kind = op[0]
@@ -1695,10 +1757,9 @@ class Card:
         return render_gdi_texts(canvas, text_ops)
 
     def _hit_at(self, x, y):
-        if self._close_hit:
-            x0, y0, x1, y1 = self._close_hit
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                return ("close",)
+        for name, box in (("close", self._close_hit), ("pin", self._pin_hit)):
+            if box and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                return (name,)
         for i, (x0, y0, x1, y1, _) in enumerate(self._btn_hits):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return ("btn", i)
@@ -1748,6 +1809,8 @@ class Card:
                 return
         if key == ("close",):
             self.close()
+        elif key == ("pin",):
+            self.on_pin(self)
         elif key and key[0] == "btn":
             fn = self._btn_hits[key[1]][4]
             fn()
@@ -1755,7 +1818,9 @@ class Card:
     def _locate(self):
         """Where the card goes at its current size: its spot, else the bottom-right corner."""
         w, h = self._card_size
-        x = self.root.winfo_screenwidth() - w - self.px(MARGIN)
+        if self.arrange and not self.spot:
+            self.aside, self.lift = self.arrange(self)
+        x = self.root.winfo_screenwidth() - w - self.px(MARGIN) - self.aside
         y = self.root.winfo_screenheight() - h - self.px(48 + MARGIN) - self.lift
         if self.spot:
             x, y = self.spot[0] - w // 2, self.spot[1]
@@ -1792,9 +1857,10 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         self._quick = quick
+        self._close_after = close_after
 
         def start_timer():
-            if self.timer or not close_after:
+            if self.timer or self.pinned or not close_after:
                 return
             self.deadline = time.perf_counter() + close_after
             self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)

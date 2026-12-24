@@ -95,6 +95,8 @@ Buttons, chips and rows light up under the pointer. Press and release on the sam
 
 Use **×** at the top right to dismiss a result without choosing anything. A file card shows **parent folder › filename** on each button. Long names shorten in the middle to keep the extension visible. Click anywhere on the row to open that file. The amber **Wrong** link below the divider lets you correct the request.
 
+**Pinning.** Cards with something to read (lists, answers, files, events) have a pin beside the **×**. A pinned card goes to the bottom-right corner, even from the middle, and stays until you unpin or close it: no timer, Esc or voice closes it, and neither do its Copy, file and other buttons. New answers stack above it, and a full column starts another to its left. A button that returns a new version of the same list updates the pinned card; other results get their own card, so a pinned list can go out of date. After unpinning, the card goes away a few seconds after the mouse leaves it. File results listed in the bar have the pin beside **FILES**. Pins don't survive quitting the app.
+
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.
 
 | Key | Does |

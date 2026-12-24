@@ -67,6 +67,7 @@ VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables i
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
+PIN_HOVER = -2          # hover_idx on the file list's pin, which is no row
 MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b", re.I)
 
 
@@ -167,6 +168,9 @@ class Bar:
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
+        self.pins = []          # cards you pinned, bottom of the corner first; unpinned ones stay until they close
+        self.found = None       # the result whose files are listed in the bar, for their pin
+        self.pin_hit = None     # that pin, in the sheet
         self.popup = None       # the card for reminders that are due
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
@@ -503,7 +507,8 @@ class Bar:
                     kx += kw + px(4)
                 y += px(KEY_H)
         else:
-            show_sections = bool(self.request_text()) and not (self.fixing or self.correcting or self.shortcut)
+            show_sections = bool(self.found) or bool(self.request_text()) \
+                and not (self.fixing or self.correcting or self.shortcut)
             last_sec = None
             for i, row in enumerate(self.rows):
                 if show_sections:
@@ -519,6 +524,7 @@ class Bar:
         if ops and ops[-1][0] == "row":
             y -= px(2)
         sheet_h = max(px(48), y + pad_y)
+        self.pin_hit = None
 
         # ---- Pass 2: render onto Liquid Glass surface
         canvas, pad = glass_surface(w, sheet_h, px(PANEL_RADIUS), backdrop=backdrop, bg_offset=bg_offset)
@@ -531,6 +537,15 @@ class Bar:
                 _, label, oy = op
                 text_ops.append((pad + pad_x + px(12), pad + oy + (px(SECTION_H) - self.f_section.height) // 2,
                                  label, self.f_section, SECONDARY))
+                if self.found and label == "FILES" and not self.pin_hit:
+                    size = px(SECTION_H)
+                    bx, by = pad + w - pad_x - px(6) - size, pad + oy
+                    lit = self.hover_idx == PIN_HOVER
+                    draw_glass_pill(canvas, bx, by, size, size, size // 2,
+                                    fill=(255, 255, 255, 48 if lit else 22), border=(255, 255, 255, 76 if lit else 40))
+                    draw_icon(canvas, "pin", bx + size // 2, by + size // 2, px(13),
+                              color=(255, 255, 255, 245 if lit else 185))
+                    self.pin_hit = (bx, by, bx + size, by + size)
             elif kind == "toggle":
                 _, i, row, oy = op
                 tw, th = self.f_badge.measure(row.title) + px(32), px(SECTION_H)
@@ -955,7 +970,7 @@ class Bar:
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
         self._quick_control = False
-        self.shortcut = None
+        self.shortcut = self.found = None
         self.hover_idx = -1
         self._clear_hover = False
         self._scroll_x = 0
@@ -968,6 +983,7 @@ class Bar:
 
     def edited(self):
         """The text changed. Rows wait until all pending keys are in, so fast typing never lags."""
+        self.found = None
         self.typed += 1
         self.quick.stop()
         self.heard()
@@ -1138,9 +1154,13 @@ class Bar:
     def _fix_at(self, x, y):
         return next((i for x0, y0, x1, y1, i in self.fix_hits if x0 <= x <= x1 and y0 <= y <= y1), -1)
 
+    def _on_pin(self, x, y):
+        box = self.pin_hit
+        return bool(box and box[0] <= x <= box[2] and box[1] <= y <= box[3])
+
     def motion(self, event):
-        idx = self._hit_at(event.x, event.y)
-        self.sheet.configure(cursor="hand2" if idx >= 0 else "")
+        idx = PIN_HOVER if self._on_pin(event.x, event.y) else self._hit_at(event.x, event.y)
+        self.sheet.configure(cursor="hand2" if idx != -1 else "")
         if idx != self.hover_idx:
             self.hover_idx = idx
             self._ease_sheet()
@@ -1163,6 +1183,8 @@ class Bar:
         return "break"
 
     def _sheet_target(self, event):
+        if self._on_pin(event.x, event.y):
+            return "pin", PIN_HOVER
         fix = self._fix_at(event.x, event.y)
         if fix >= 0:
             return "fix", fix
@@ -1183,7 +1205,9 @@ class Bar:
             self._ease_sheet()
             return
         kind, idx = pressed
-        if kind == "fix" and self.rows[idx].timer:
+        if kind == "pin":
+            self.pin_files()
+        elif kind == "fix" and self.rows[idx].timer:
             self.cancel_timer(self.rows[idx].timer)
         elif kind == "fix":
             self.correct(self.rows[idx].past)
@@ -1325,6 +1349,7 @@ class Bar:
         if in_bar and result.files:
             self.waiting = False
             self.entry.configure(state="normal")
+            self.found = result
             self.show_rows([suggest.file_row(p) for p in result.files], 0)
             if result.notes:    # the files are in the bar, so the correction needs its own card
                 self.show_card(actions.Result("Files are in the bar", notes=result.notes, saved=result.saved,
@@ -1356,21 +1381,87 @@ class Bar:
         corrections.forget(phrase)
         self.toggle(fixing=phrase)
 
+    # ---- pinned cards
+
+    def arrange(self, card):
+        """How far left of the corner and above it a card goes: pins at the bottom, then the reminders, the
+        countdown and the latest answer. A full column starts another to its left."""
+        room = self.root.winfo_screenheight() - self.px(64)
+        gap = self.px(10)
+        aside = lift = widest = 0
+        for c in (*self.pins, self.popup, self.countdown, self.card):
+            if c is card:
+                break
+            if not c or not c.shown or c.spot:
+                continue
+            w, h = c._card_size
+            if lift and lift + h > room:
+                aside, lift, widest = aside + widest + gap, 0, 0
+            lift, widest = lift + h + gap, max(widest, w)
+        if lift and lift + card._card_size[1] > room:
+            aside, lift = aside + widest + gap, 0
+        return aside, lift
+
+    def restack(self):
+        """Move every card in the corner to where it now belongs."""
+        for c in (*self.pins, self.popup, self.countdown, self.card):
+            if c and c.shown and not c.spot and c.moved():
+                c.dock()
+
+    def toggle_pin(self, card):
+        if card.pinned:
+            router.log_click("Unpin")
+            card.unpin()
+            return
+        router.log_click("Pin")
+        if card not in self.pins:
+            self.pins.append(card)
+            card.on_closed = lambda: self._pin_closed(card)
+        if self.card is card:
+            self.card = None    # the next answer gets its own card
+        card.spot = None        # one in the middle goes to the corner
+        card.pin()
+        self.restack()
+
+    def _pin_closed(self, card):
+        if card in self.pins:
+            self.pins.remove(card)
+            self.restack()
+
+    def pin_files(self):
+        """Keep the files listed in the bar on a pinned card in the corner."""
+        found, self.found = self.found, None
+        router.log_click("Pin", found.request)
+        self.show_card(actions.Result(found.title, files=found.files, request=found.request), from_bar=True, pin=True)
+        self.close()
+
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None, from_bar=False):
+    def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False):
+        """pin makes it a pinned card. A pinned card given as pin is replaced by this one."""
         from_size = None
-        previous = self.card
+        previous = pin if isinstance(pin, Card) else None if pin else self.card
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
             from_size = previous._card_size
-        self.card = card = Card(self.root, spot)
-        card.lift = self._stacked()     # sit above what stays in the corner
+        card = Card(self.root, spot)
+        card.arrange, card.on_pin = self.arrange, self.toggle_pin
+        if pin:
+            card.pinned = True
+            card.on_closed = lambda: self._pin_closed(card)
+            if previous:
+                self.pins[self.pins.index(previous)] = card
+                previous.on_closed = None
+            else:
+                self.pins.append(card)
+        else:
+            self.card = card
 
         def clicked(label, **more):
             router.log_click(label, result.request, on=result.title, **more)
 
         def press(fn, label):
-            card.close()
+            if not card.pinned:
+                card.close()
 
             def work():
                 row = {}
@@ -1384,7 +1475,12 @@ class Bar:
                     res.request.setdefault("left", []).append(res.changed)
                 if res.undid and res.request is not None and res.undid in res.request.get("left", []):
                     res.request["left"].remove(res.undid)
-                self.root.after(0, lambda: (tone(res.ok), self.show_card(res, spot=card.spot)))
+                def show():
+                    tone(res.ok)
+                    # a new version of a pinned list takes its place; anything else gets its own card
+                    over = card.pinned and card.shown and res.title == result.title
+                    self.show_card(res, spot=card.spot, pin=card if over else False)
+                self.root.after(0, show)
             threading.Thread(target=work, daemon=True).start()
 
         def undo_save():
@@ -1407,13 +1503,15 @@ class Bar:
             clicked("Copy", ok=ok)
             tone(ok)
             if ok:
-                card.close()
+                if not card.pinned:
+                    card.close()
             else:
                 copied[:] = ["Clipboard busy"]
                 card.show(build, close_after=seconds, icon=icon)    # the card stays, to try again
 
         def try_it(text):
-            card.close(fade=False)
+            if not card.pinned:
+                card.close(fade=False)
             clicked("Try", phrase=text)
             self.root.after(100, self.try_phrase, text)     # so the card isn't in the bar's screenshot
 
@@ -1421,6 +1519,8 @@ class Bar:
             clicked("Shuffle")
             result.phrases = result.shuffle()
             card.update(build)
+            if card.pinned:
+                self.restack()
 
         def build():
             if pending:
@@ -1462,7 +1562,7 @@ class Bar:
                 for line in result.lines:
                     card.label(line, fg=DIM)
             for path in result.files:
-                card.file_button(path, lambda p=path: (card.close(), clicked("open file", path=p),
+                card.file_button(path, lambda p=path: (card.pinned or card.close(), clicked("open file", path=p),
                                                        self.open_path(p)))
             specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons]
             if result.phrases:
@@ -1500,13 +1600,18 @@ class Bar:
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.dismissible = not pending and not quick
-        glide = None
-        if not spot:    # whatever was in the middle moves to the corner
+        card.dismissible = not (pending or quick or pin)
+        card.pinnable = not (pending or quick) and bool(
+            result.items or result.body or result.entries or result.files or result.lines or result.copy
+            or result.phrases)
+        glide = previous if pin else None
+        if not (spot or pin):    # whatever was in the middle moves to the corner
             if previous and previous.shown and previous.spot:
                 glide = previous
             elif from_bar and self.pill_lw.shown:
                 glide = self.spot()
+        elif pin and from_bar:
+            glide = self.spot()
         replacing_bar = from_bar and self.pill_lw.shown and spot == self.spot()
         strip = self._live.blurred if replacing_bar else None
         pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
@@ -1514,6 +1619,9 @@ class Bar:
                             glide_from=glide, quick=quick)
         if previous:
             previous.close(fade=False)
+        if pin:
+            self.restack()
+            return fold_to
         if card.dismissible:
             self.root.after_idle(self._listen_for_dismissal, card)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
@@ -1578,10 +1686,6 @@ class Bar:
         check()
 
     # ---- reminders
-
-    def _stacked(self):
-        """How high the popup and the countdown reach, in the corner."""
-        return sum(c._card_size[1] + self.px(10) for c in (self.popup, self.countdown) if c and c.shown)
 
     def check_timers(self):
         self.root.after(TIMER_MS, self.check_timers)
@@ -1655,7 +1759,7 @@ class Bar:
             card.update(build, glide=reshape)
             return
         self.countdown = card = Card(self.root)
-        card.lift = self.popup._card_size[1] + self.px(10) if self.popup else 0
+        card.arrange = self.arrange
         # one you just asked for comes over from where the bar was
         from_bar = new and self.sent_middle and time.time() - self.sent_at < INSTANT_S
         card.show(build, icon="timer", glide_from=self.spot() if from_bar else None)
@@ -1714,6 +1818,7 @@ class Bar:
             return
         now = dt.datetime.now()
         self.popup = card = Card(self.root)
+        card.arrange = self.arrange
         if self.countdown:      # the countdown moves up to make room, on its next tick
             self.countdown.close(fade=False)
             self.countdown = self.counting = None
