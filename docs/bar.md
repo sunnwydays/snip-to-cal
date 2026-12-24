@@ -71,7 +71,7 @@ Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**
 
 ## What can you do?
 
-The card has eight examples: three that are always there and five picked at random from different areas. Clicking one puts it in the bar to edit or send; nothing runs until you press Enter. Wispr Flow isn't started. **Shuffle** swaps the random five for others, and **See everything** opens [demo.html](demo.html). Looking at the card leaves "undo" and "again" as they were.
+The card has eight examples: three that are always there and five picked at random from different areas. Clicking one puts it in the bar to edit or send; nothing runs until you press Enter. Wispr Flow isn't started. **Shuffle** swaps the random five for others and rewords the three, and **See everything** opens [demo.html](demo.html). Looking at the card leaves "undo" and "again" as they were.
 
 The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple of its wordings to `BANK`; the card shows one of them. Try each new wording in the bar first.
 

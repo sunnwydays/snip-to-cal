@@ -5,7 +5,11 @@ Every wording must really work when sent as it is, so try a new one in the bar f
 """
 import random
 
-STAPLES = ["dentist Tuesday at 3", "explain this", "remind me in 20 minutes to stretch"]     # always on the card
+STAPLES = [     # always on the card; only the wording changes
+    ("dentist Tuesday at 3", "add dentist Tuesday at 3 to my calendar", "put a dentist appointment on Tuesday at 3"),
+    ("explain this", "what does this mean?", "help me understand this"),
+    ("remind me in 20 minutes to stretch", "remind me to stretch in 20 minutes", "in 20 minutes, remind me to stretch"),
+]
 RANDOM = 5      # how many more, each from a different area
 
 BANK = {
@@ -86,10 +90,12 @@ BANK = {
 
 
 def pick(last=()):
-    """(phrases for one card, the features the random ones came from). Those in last are skipped."""
+    """(phrases for one card, what to skip on the next one). Those in last are skipped,
+    so each staple gets a different wording."""
+    staples = [random.choice([w for w in wordings if w not in last]) for wordings in STAPLES]
     chosen = []
     for area in random.sample(list(BANK), len(BANK)):
         fresh = [feature for feature in BANK[area] if feature not in last]
         if fresh and len(chosen) < RANDOM:
             chosen.append(random.choice(fresh))
-    return STAPLES + [random.choice(feature) for feature in chosen], chosen
+    return staples + [random.choice(feature) for feature in chosen], chosen + staples
