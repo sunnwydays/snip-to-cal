@@ -485,6 +485,76 @@ def _number(x):
     return f"{x:,.6g}" if abs(x) < 1e6 else f"{x:,.2f}"
 
 
+# unit: (kind, size in the kind's base unit)
+UNIT_SIZES = {name: (kind, size) for kind, units in {
+    "length": {"mm": .001, "cm": .01, "m": 1, "km": 1000, "in": .0254, "ft": .3048, "yd": .9144, "miles": 1609.344},
+    "weight": {"mg": .001, "g": 1, "kg": 1000, "oz": 28.349523125, "lb": 453.59237},
+    "volume": {"ml": 1, "L": 1000, "tsp": 4.92892, "tbsp": 14.78676, "fl oz": 29.57353, "cups": 236.58824,
+               "gallons": 3785.41178},
+    "speed": {"km/h": 1, "mph": 1.609344},
+    "time": {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400, "weeks": 604800},
+    "data": {"KB": 1, "MB": 1024, "GB": 1024 ** 2, "TB": 1024 ** 3},
+    "temperature": {"°C": 0, "°F": 0},
+}.items() for name, size in units.items()}
+UNIT_WORDS = {words: unit for unit, words in {
+    "mm": "mm|millimetres?|millimeters?", "cm": "cm|centimetres?|centimeters?", "m": "m|metres?|meters?",
+    "km": "km|kms|kilometres?|kilometers?", "in": "in|inch|inches", "ft": "ft|foot|feet", "yd": "yd|yards?",
+    "miles": "mi|miles?", "mg": "mg|milligrams?", "g": "g|grams?", "kg": "kg|kgs|kilos?|kilograms?",
+    "oz": "oz|ounces?", "lb": "lb|lbs|pounds?", "ml": "ml|millilitres?|milliliters?", "L": "l|litres?|liters?",
+    "tsp": "tsp|teaspoons?", "tbsp": "tbsp|tablespoons?", "fl oz": "fl oz|fluid ounces?", "cups": "cups?",
+    "gallons": "gal|gallons?", "km/h": "km/h|kph|kmh|kilometres? (?:per|an) hour|kilometers? (?:per|an) hour",
+    "mph": "mph|miles (?:per|an) hour", "seconds": "s|sec|secs|seconds?", "minutes": "min|mins|minutes?",
+    "hours": "h|hr|hrs|hours?", "days": "days?", "weeks": "weeks?", "KB": "kb|kilobytes?", "MB": "mb|megabytes?",
+    "GB": "gb|gigs?|gigabytes?", "TB": "tb|terabytes?", "°C": "°?c|(?:degrees )?celsius|degrees c",
+    "°F": "°?f|(?:degrees )?fahrenheit|degrees f",
+}.items()}
+
+
+def _unit(word):
+    return next((unit for words, unit in UNIT_WORDS.items() if re.fullmatch(words, word)), None)
+
+
+def _convert(value, source, target):
+    a, b = _unit(source), _unit(target)
+    if not a or not b or UNIT_SIZES[a][0] != UNIT_SIZES[b][0]:
+        return None
+    if UNIT_SIZES[a][0] == "temperature":
+        expression = value if a == b else f"({value})*9/5+32" if a == "°C" else f"(({value})-32)*5/9"
+    else:
+        expression = f"({value})*{UNIT_SIZES[a][1]}/{UNIT_SIZES[b][1]}"
+    return expression, b
+
+
+def sum_phrase(text):
+    """("answer", input) for plain arithmetic and unit conversions, e.g. "What's 320 x 3?", else None."""
+    words = re.sub(r"(?<=\d),(?=\d{3}\b)", "", " ".join(text.lower().split()))
+    words = re.sub(r"[?!.=\s]+$", "", words)
+    words = re.sub(r"^(?:hey |please )?(?:what(?:'s|’s| is)|calculate|compute|work out|convert|how much is) ", "", words)
+    number = r"-?\d+(?:\.\d+)?"
+    m = re.fullmatch(rf"({number}) ?([^\d]+?) (?:to|in|into|as) ([^\d]+)", words)
+    found = m and _convert(m[1], m[2].strip(), m[3].strip())
+    if not found:
+        m = re.fullmatch(rf"how many ([^\d]+?) (?:are |is )?(?:in|are in) (?:an? |({number}) ?)([^\d]+)", words)
+        found = m and _convert(m[2] or "1", m[3].strip(), m[1].strip())
+    if found:
+        return "answer", {"expression": found[0], "unit": found[1]}
+    sums = words
+    for pattern, sign in ((r"square root of (\d+(?:\.\d+)?)", r"sqrt(\1)"), (r" squared\b", "**2"), (r" cubed\b", "**3"),
+                          (r"(?:percent|%) of\b", "/100*"), (r"\bto the power of\b", "**"),
+                          (r"\b(?:times|multiplied by)\b|×|(?<=[\d) ])x(?=[ (]*\d)", "*"),
+                          (r"\b(?:divided by|over)\b|÷", "/"), (r"\bplus\b", "+"), (r"\bminus\b", "-"),
+                          (r"\^", "**")):
+        sums = re.sub(pattern, sign, sums)
+    # only numbers and signs may be left, with something to work out
+    if not re.fullmatch(r"(?:sqrt|\d|[ .+\-*/()])+", sums) or not re.search(r"sqrt|[\d)] *[+\-*/]", sums):
+        return None
+    try:
+        calculate(sums.strip())
+    except (ValueError, SyntaxError, TypeError, ZeroDivisionError, OverflowError):
+        return None
+    return "answer", {"expression": sums.strip(), "unit": ""}
+
+
 def answer(answer="", expression="", unit="", said=""):
     """Show a sum, a conversion or a fact on a card. Sums are worked out here, not by the model."""
     if expression:
@@ -497,7 +567,7 @@ def answer(answer="", expression="", unit="", said=""):
     if not text:
         return Result("I don't know that one", ok=False)
     return Result("Answer", body=text, copy=text, seconds=ANSWER_S,
-                  buttons=[("Search", lambda: search_web(said) and None)] if said else [])
+                  buttons=[("Search", lambda: search_web(said) and None)] if said and not expression else [])
 
 # ---------------------------------------------------------------- projects
 

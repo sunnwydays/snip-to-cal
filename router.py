@@ -396,7 +396,11 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about windows, tabs, volume, timers, undo and again, else None."""
+    """(tool, input) for set phrases about windows, projects, tabs, volume, timers, sums, undo and again, else
+    None."""
+    worked_out = actions.sum_phrase(text)
+    if worked_out:
+        return worked_out
     words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
     words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
     match = lambda pattern: re.fullmatch(pattern, words)
