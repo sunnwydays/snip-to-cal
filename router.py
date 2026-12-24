@@ -1,6 +1,6 @@
 """Decides what a request means. Questions for agents, saved corrections, set phrases for windows, tabs, volume,
-timers and undo, app names, nicknames, system controls, web addresses, searches of the web or one site, "google this"
-and "copy text" go directly, everything else through Haiku."""
+Night light, timers and undo, app names, nicknames, system controls, web addresses, searches of the web or one site,
+"google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
 import re
@@ -141,6 +141,10 @@ TOOLS = [
           name={**STR, "description": "The project, spelled as in the project list if it is there"}),
     _tool("set_volume", "Set the volume to a level.", strict=False,
           level={"type": "integer", "description": "0 to 100"}),
+    _tool("set_night_light", "Turn Windows Night light (the warm screen colour) on or off, or set how strong it is.",
+          strict=False,
+          on={"type": "boolean", "description": "false only to turn it off"},
+          strength={"type": ["integer", "null"], "description": "0 to 100, only if they say how strong. Else null"}),
     _tool("answer", "Answer on a card: arithmetic, unit conversions, and short facts that don't change over time. "
                     "Anything current or local is search_web.", strict=False,
           expression={**STR, "description": "For sums and conversions, a Python expression to work out, e.g. "
@@ -208,6 +212,7 @@ Examples:
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
 - "set volume to 30" -> set_volume level 30
+- "make the night light half as strong as it goes" -> set_night_light on true, strength 50
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
 - "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"
@@ -404,8 +409,8 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about windows, projects, tabs, volume, timers, sums, undo and again, else
-    None."""
+    """(tool, input) for set phrases about windows, projects, tabs, volume, Night light, timers, sums, undo and
+    again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
         return worked_out
@@ -446,6 +451,13 @@ def phrase_call(text):
     m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")
     if m:
         return "set_volume", {"level": int(m[1])}
+    light = r"(?:the |my )?night ?light"
+    m = match(rf"(?:turn |switch )?{light} (on|off)") or match(rf"(?:turn|switch) (on|off) {light}")
+    if m:
+        return "set_night_light", {"on": m[1] == "on", "strength": None}
+    m = match(rf"(?:set )?{light} (?:strength )?(?:to |at )?(\d{{1,3}})(?: ?%| percent)?")
+    if m:
+        return "set_night_light", {"on": True, "strength": int(m[1])}
     m = match(r"(?:(?:set|start) )?(?:a |an )?(\d+(?:\.\d+)?)[ -](second|minute|hour)s? timer") or \
         match(r"(?:(?:set|start) )?(?:a )?timer for (\d+(?:\.\d+)?) (second|minute|hour)s?")
     if m:
@@ -500,7 +512,8 @@ def shows_itself(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
-        calls[0][0] in ("search_web", "open_url", "set_volume", "go_back", "move_windows", "start_timer")
+        calls[0][0] in ("search_web", "open_url", "set_volume", "set_night_light", "go_back", "move_windows",
+                        "start_timer")
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 

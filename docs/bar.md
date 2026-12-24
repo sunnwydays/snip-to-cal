@@ -31,6 +31,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
+| "night light on", "turn off night light", "night light 40%" | Turns Windows Night light on or off, or sets its strength (which turns it on, with a short blink if it was already on) | No for these forms |
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
 | "set a 10 minute timer" | A [countdown](#timers-and-reminders) in the corner, then a popup | No for this form |
@@ -85,7 +86,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 160 ms. The half-second starts when the confirmation text appears. There is no loading wheel for these controls.
 
-**No card** for successful web searches, opening a website, volume, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+**No card** for successful web searches, opening a website, volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
@@ -121,7 +122,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-"Undo" covers only the latest request: window moves, volume and media keys, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, volume and media keys, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -238,6 +239,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
+| `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `reminders.py` | Saved popup reminders |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds, switches to and moves windows |

@@ -27,6 +27,7 @@ import win32clipboard
 import win32con
 import win32gui
 
+import nightlight
 import reminders
 import screen
 
@@ -462,6 +463,21 @@ def set_volume(level):
         volume.SetMute(0, None)
     return Result(f"Volume {level}%", seconds=2, shows_itself=True, undo=undo,
                   changed=f"The volume was set to {level}%")
+
+def set_night_light(on=None, strength=None):
+    """A strength turns it on too, unless they said off."""
+    if strength is not None:
+        strength = max(0, min(100, round(float(strength))))
+    on = on if on is not None else True
+    was_on, was = nightlight.get()
+
+    def undo():
+        nightlight.set(was_on, was if strength is not None else None)
+        state = "off" if not was_on else "on" if strength is None else f"{was}%"
+        return Result(f"Night light {state}", shows_itself=True)
+    nightlight.set(on, strength)
+    title = "Night light off" if not on else "Night light on" if strength is None else f"Night light {strength}%"
+    return Result(title, seconds=2, shows_itself=True, undo=undo, changed=f"“{title}” was already done")
 
 # ---------------------------------------------------------------- answers
 
