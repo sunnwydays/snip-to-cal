@@ -76,7 +76,8 @@ TOOLS = [
           open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
     _tool("complete_note", "Tick a Dash note off as done. Also to remove, delete or cross an item off a Dash list.",
           search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
-    _tool("open_dash", "Open Dash in the browser, at one of its lists or the schedule. Only when they say Dash.",
+    _tool("open_dash", "Open Dash in the browser, at one of its lists or the schedule. Only when they say Dash, or ask to "
+                      "see one of its lists in the browser.",
           category={**OPT, "description": "A Dash category or 'Schedule'. null for the list just shown"}),
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},

@@ -1461,6 +1461,7 @@ class Bar:
         if VOICE_DISMISS_S:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
                                "undo": ("Say “Undo”", "Say “Undo”"),
+                               "open": ("Say “Show me in browser”",) * 2,
                                "flag": ("Say “Wrong”", "Say “Wrong”"),
                                "close": ("Say “ok”, “close”, or “dismiss”", "Say “close” or “dismiss”")}
         if into:
@@ -1847,18 +1848,20 @@ class Bar:
             return next((fn for want in icons for icon, _, fn in card._tools if icon == want), None)
 
         def eligible():
-            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable or tool("undo", "flag", "app") is not None)
+            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable or tool("undo", "flag", "app", "open") is not None)
                     and not self.pill_lw.shown and self.dictating is None)
 
         def act(words):
             if words in voice_dismiss.PIN + voice_dismiss.UNPIN:
                 if card.pinnable and card.pinned != (words in voice_dismiss.PIN):
                     self.toggle_pin(card)
-            elif words in voice_dismiss.UNDO + voice_dismiss.WRONG:
-                press = tool("undo") if words in voice_dismiss.UNDO else tool("flag", "app")
+            elif words in voice_dismiss.UNDO + voice_dismiss.WRONG + voice_dismiss.OPEN:
+                press = (tool("undo") if words in voice_dismiss.UNDO else
+                         tool("open") if words in voice_dismiss.OPEN else tool("flag", "app"))
                 if press:
                     press()     # its answer is a new card, which listens for itself, or the bar
-                    return
+                    if not (words in voice_dismiss.OPEN and card.shown):    # a pinned one stays, still listening
+                        return
             elif not (card.pinned and words in voice_dismiss.OKAY):     # too loose to close one you kept
                 card.close()
                 return

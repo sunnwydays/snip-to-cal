@@ -2146,15 +2146,19 @@ def open_dash(category=None):
 
 
 def dash_phrase(text):
-    """("open_dash", args) for "open dash", "open it in dash" or "open the buy list in dash", else None."""
-    said = re.fullmatch(r"(?:open|show)(?: (?:up )?(.*?))??(?: (?:in|on))? dash", text.lower().strip(" .!?"))
+    """("open_dash", args) for "show me my buy list in the browser" or "open it in dash", else None. "In the
+    browser" counts only with one of Dash's lists, or none, so "open youtube in the browser" is left alone."""
+    said = re.fullmatch(r"(?:open|show|pull up)(?: me)?(?: up)?(?: (.*?))??"
+                        r"(?:(?: (?:in|on))? dash| (?:in|on) (?:(?:the|my) )?(?:web )?browser)",
+                        text.lower().strip(" .!?"))
     if not said:
         return None
     name = re.sub(r"^(?:the|my) | list$", "", said[1] or "")
+    name = {"to do": "todo", "to-do": "todo"}.get(name, name)
     if name in ("", "it", "this", "that", "list", "the list", "this list", "that list"):
         return "open_dash", {"category": None}
     for known in [*(c["name"] for c in categories()), *CATEGORIES, "Schedule"]:
-        if known.lower() in (name, f"{name} on"):     # "Working on" loses its "on" above
+        if known.lower() in (name, f"{name} on"):     # "Working on" can lose its "on" above
             return "open_dash", {"category": known}
     return None
 
