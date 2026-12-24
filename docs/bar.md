@@ -9,7 +9,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | Say or type | What happens | Uses Haiku? |
 | --- | --- | --- |
 | "what can you do?", "help" | Shows [examples to click](#what-can-you-do) | No for these forms |
-| "Ask Muse when the next GO train leaves for Union" | Sends the question to [Muse](#asking-muse) and shows the reply with Copy and Open Muse | No |
+| "Ask Muse when the next GO train leaves for Union" | Sends the question to [Muse](#asking-muse) and shows the reply with Copy and a button that opens Muse | No |
+| "open Muse", "open in Muse" | Brings the Muse chat to the front | No |
 | "tell Alex I'm running late", "message Lab Group: I'm outside" | Shows who it's going to, waits 5 seconds for Cancel, then [sends it on Discord](#discord) | No for these forms |
 | "any new Discord messages?", "did Alex message me?", "what did Alex say?" | Shows [new Discord messages](#discord) without marking them as read | No for these forms |
 | "notepad" | Switches to Notepad if it's open, otherwise opens it | No |

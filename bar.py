@@ -1701,6 +1701,10 @@ class Bar:
                 card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
             if result.link:
                 card.tool("open", "Open in Dash", open_link)
+            if result.chat:
+                card.tool("open", "Open Muse", lambda: press(result.chat, "Open Muse"))
+                if card.voice_tips:
+                    card.voice_tips["open"] = ("Say “Open in Muse”",) * 2
             if result.undo:
                 card.tool("undo", "Undo", undo)
         seconds = result.seconds

@@ -99,6 +99,7 @@ class Result:
     phrases: list = field(default_factory=list)   # examples to click into the bar
     shuffle: object = None      # a function that returns other examples
     link: str = ""              # the web page with the same list, for the card's button
+    chat: object = None         # a function that shows the Muse chat, for the card's button
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     private: bool = False       # its buttons show your own text, so what they say isn't logged
     unlogged: bool = False      # nothing about it is logged, not even its title
@@ -2161,6 +2162,11 @@ def dash_phrase(text):
         if known.lower() in (name, f"{name} on"):     # "Working on" can lose its "on" above
             return "open_dash", {"category": known}
     return None
+
+
+def open_muse():
+    import muse
+    return muse.open_chat() or Result("Opened Muse", shows_itself=True)
 
 
 def tick_note(note):

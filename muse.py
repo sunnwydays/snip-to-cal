@@ -25,8 +25,16 @@ BUSY = threading.Lock()
 UNCERTAIN = "Connection lost. Check Muse before asking again."
 
 
+def asks_to_open(text):
+    """"Open Muse" or "show me in Muse" is about the window, not a question to send."""
+    return bool(re.fullmatch(rf"\s*(?:open|show)(?: me)?(?: up)?(?: it| this)?(?: in| on)? {ADDRESS}[.!?]*\s*",
+                             text, re.I))
+
+
 def parse(text):
     """Accept a leading command or a trailing spoken address. Only the prefix can be abbreviated."""
+    if asks_to_open(text):
+        return None
     match = re.fullmatch(rf"\s*(?:{ADDRESS}|m)(?:[,:]|[.!?]+(?=\s|$)|\s|$)\s*(.*)", text, re.I | re.S)
     if match:
         return match[1].strip()
@@ -53,6 +61,38 @@ def exchange(**data):
         BUSY.release()
 
 
+_tab = None     # the tab of the last answer
+
+
+def raise_window():
+    """Bring Brave's Muse window to the front, which the extension alone can't always do. False if none is found."""
+    import win32gui
+
+    import windows
+
+    found = []
+    win32gui.EnumWindows(lambda hwnd, _: found.append(hwnd) if win32gui.IsWindowVisible(hwnd) else None, None)
+    for hwnd in found:
+        title = win32gui.GetWindowText(hwnd).lower()
+        if title.endswith("brave") and "muse" in title:
+            return windows.bring_up(hwnd)
+    return False
+
+
+def open_chat(tab=None):
+    """Show the Muse chat: the tab given or last answered from, else its window, else the site."""
+    from actions import Result, webbrowser
+
+    tab = tab if tab is not None else _tab
+    if tab is not None:
+        opened = exchange(openTab=tab)
+        if "error" in opened:
+            return Result("Check Muse", [opened["error"]], ok=False)
+        time.sleep(0.2)     # the window takes the tab's title
+    if not raise_window() and tab is None:
+        webbrowser.open("https://muse.ai/")
+
+
 def ask(question):
     from actions import Result
 
@@ -71,15 +111,16 @@ def result_card(response):
         def check():
             return result_card(exchange(checkTab=response["tab"], tag=response["tag"]))
         buttons.append(("Check reply", check))
+    chat = None
     if "tab" in response:
-        def open_chat():
-            opened = exchange(openTab=response["tab"])
-            if "error" in opened:
-                return Result("Check Muse", [opened["error"]], ok=False)
-        buttons.append(("Open Muse", open_chat))
+        global _tab
+        _tab = response["tab"]
+        chat = lambda tab=_tab: open_chat(tab)
     if "reply" in response:
-        return Result("Muse replied", body=response["reply"], copy=response["reply"], buttons=buttons, seconds=ANSWER_S)
-    return Result("Muse needs attention", [response["error"]], ok=False, buttons=buttons, seconds=60 if "tag" in response else 20)
+        return Result("Muse replied", body=response["reply"], copy=response["reply"], buttons=buttons, chat=chat,
+                      seconds=ANSWER_S)
+    return Result("Muse needs attention", [response["error"]], ok=False, buttons=buttons, chat=chat,
+                  seconds=60 if "tag" in response else 20)
 
 
 def serve(listener, replies):

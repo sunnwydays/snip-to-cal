@@ -631,6 +631,8 @@ def _direct(text):
     copied = actions.clipboard_phrase(text)
     if copied:
         return [copied], None
+    if muse.asks_to_open(text):
+        return [("open_muse", {})], None
     said = phrase_call(text) or actions.dash_phrase(text)
     if said:
         return [said], None

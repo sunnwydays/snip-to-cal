@@ -35,7 +35,7 @@ The tab can be focused, behind another tab, or on another Windows desktop. If it
 ## What the card tells you
 
 - **Asking Muse** means Jarvis is waiting. One request runs at a time.
-- **Muse replied** means Jarvis extracted an answer. **Copy** copies the answer. **Open Muse** selects the original tab and brings its window forward. Verify any email, booking or other external action in the relevant service.
+- **Muse replied** means Jarvis extracted an answer. **Copy** copies the answer. The arrow button at the top, or saying "open in Muse" or "open in browser" while the card is listening, selects the original tab and brings its window forward. Verify any email, booking or other external action in the relevant service.
 - **Muse needs attention** includes the reason. If a message may already have gone out, use **Check reply** when available. It reads the original tab for the same reply markers without clicking Send. Otherwise inspect the chat before trying again.
 
 A click on Send, a message appearing in the chat and a reply from Muse are three different events. A message can appear while Muse still says “Still sending”. Jarvis never retries automatically because a second send could repeat an action.
@@ -81,7 +81,7 @@ Three identifiers solve different problems.
 | Identifier | Purpose |
 | --- | --- |
 | Host request ID | Matches a browser response to the waiting Python request. A late reply cannot fill the next card. |
-| Brave tab ID | Sends **Open Muse** and **Check reply** back to the original tab. Changing chats in that tab may hide the original answer. |
+| Brave tab ID | Sends **Open Muse** (the card's arrow button) and **Check reply** back to the original tab. Changing chats in that tab may hide the original answer. |
 | Eight-character tag | Locates the answer inside the page and supports a later read without sending again. |
 
 The question limit is 8,000 characters. The reader accepts a nonempty reply up to 32,000 characters. The page waits 60 seconds after Send, the worker waits about 65 seconds for the page, the host waits 70 seconds for a matching response, and the tray waits 75 seconds for the host. These staggered limits give the inner layer time to report a failure.
@@ -99,7 +99,7 @@ The bridge sends question text and the formatting instruction. It attaches no sc
 | **OFF** or connection error | Click the extension. If it stays offline, compare its ID to the registered origin, rerun the install command and reload the extension. |
 | No tab, multiple tabs or sleeping tab | Leave one signed-in Muse tab in the extension’s profile. Open it and let it finish loading. |
 | Chat or editor unavailable | Check the login, open a conversation and clear any draft or attachments. If the UI changed, inspect the editor and button checks in `chat.js`. |
-| Muse is asleep in the background | Nothing was sent. Choose **Open Muse** and ask again. Close DevTools on that tab if it's open, since it can block the wake-up. |
+| Muse is asleep in the background | Nothing was sent. Press the card's **Open Muse** button and ask again. Close DevTools on that tab if it's open, since it can block the wake-up. |
 | “Still sending” or no reply | Bring Brave forward and inspect the chat. Use **Check reply** if offered. A missing marker or changed conversation can prevent extraction. |
 | A test prompt remains in the editor | Check whether it also appears in the chat before clearing it. A failed send can leave a draft. |
 

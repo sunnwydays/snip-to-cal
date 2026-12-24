@@ -13,7 +13,7 @@ UNPIN = tuple(f"{word}{end}" for word in ("unpin", "un pin", "on pin", "one pin"
 UNDO = ("undo", "undo that", "undo it")
 WRONG = ("wrong", "that's wrong")
 OPEN = tuple(f"{start} {end}" for start in ("open", "open it", "show me", "show it")
-             for end in ("in browser", "in the browser", "in dash"))
+             for end in ("in browser", "in the browser", "in dash", "in muse")) + ("open muse",)
 PHRASES = OKAY + CLOSE + PIN + UNPIN + UNDO + WRONG + OPEN
 
 
