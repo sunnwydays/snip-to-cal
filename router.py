@@ -1,4 +1,4 @@
-"""Decides what a request means. Questions for agents, saved corrections, set phrases for windows, tabs, volume,
+"""Decides what a request means. Questions for agents, saved corrections, set phrases for help, windows, tabs, volume,
 Night light, timers and undo, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
@@ -180,6 +180,8 @@ TOOLS = [
     _tool("start_timer", "Start a countdown timer.", strict=False,
           minutes={"type": "number", "description": "e.g. 10, or 0.5 for 30 seconds"},
           label={**STR, "description": "What it is for, if said. Else ''"}),
+    _tool("show_help", "Show what this app can do, with examples to try. For 'what are you able to do' or 'how do I "
+                       "use this'.", strict=False),
     _tool("undo", "Take back the last thing done, e.g. 'reverse that' or 'reopen it'.", strict=False),
     _tool("again", "Do the last request once more.", strict=False),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
@@ -260,7 +262,8 @@ Examples:
 - "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
 - "cancel my stretch reminder" -> list_reminders
 - "move my dentist appointment to Friday" -> cant_do calendar
-- "tell me a joke" or "another one about cats" -> tell_joke"""
+- "tell me a joke" or "another one about cats" -> tell_joke
+- "show me what you're able to do" -> show_help"""
 
 
 def log_click(label, request=None, **more):
@@ -332,7 +335,7 @@ def _last_done():
     """The calls of the latest request that did something that can be done again."""
     for row in reversed(history):
         calls = row.get("calls")
-        if calls and not any(n in ("undo", "again", "cant_do") for n, _ in calls):
+        if calls and not any(n in ("undo", "again", "cant_do", "show_help") for n, _ in calls):
             return row.get("text", ""), calls
     return "", []
 
@@ -481,7 +484,7 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about windows, projects, tabs, volume, audio devices, Night light, timers, sums, undo
+    """(tool, input) for set phrases about help, windows, projects, tabs, volume, audio devices, Night light, timers, sums, undo
     and again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
@@ -489,6 +492,8 @@ def phrase_call(text):
     words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
     words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
     match = lambda pattern: re.fullmatch(pattern, words)
+    if match(r"(?:show )?help|what can (?:you|i) (?:do|say|ask)(?: you)?"):
+        return "show_help", {}
     desktop = _desktop_phrase(words)
     if desktop:
         return desktop
@@ -718,7 +723,7 @@ def handle(text, call=None, shot=None, wrong=None):
         return result
     global _undo
     result = _safely(row, go)
-    if not result.quiet:
+    if not (result.quiet or result.phrases):     # looking at the examples leaves "undo" as it was
         _undo = result.undo     # only the latest request can be taken back
     row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
     result.request = row

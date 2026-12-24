@@ -8,6 +8,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 
 | Say or type | What happens | Uses Haiku? |
 | --- | --- | --- |
+| "what can you do?", "help" | Shows [examples to click](#what-can-you-do) | No for these forms |
 | "Ask Muse when the next GO train leaves for Union" | Sends the question to [Muse](#asking-muse) and shows the reply with Copy and Open Muse | No |
 | "notepad" | Switches to Notepad if it's open, otherwise opens it | No |
 | "open notepad in a new window" | Opens another window | Yes |
@@ -67,6 +68,12 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**, **What can I say?** and **Start with Windows**.
 
 **Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, shutting down, and brightness. The bar says so and logs the request.
+
+## What can you do?
+
+The card has eight examples: three that are always there and five picked at random from different areas. Clicking one puts it in the bar to edit or send; nothing runs until you press Enter. Wispr Flow isn't started. **Shuffle** swaps the random five for others, and **See everything** opens [demo.html](demo.html). Looking at the card leaves "undo" and "again" as they were.
+
+The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple of its wordings to `BANK`; the card shows one of them. Try each new wording in the bar first.
 
 ## Using it
 
@@ -261,6 +268,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
 | How long an answer stays | `ANSWER_S` in `actions.py` |
 | Shortcuts | `shortcuts.json`, or `DEFAULTS` in `shortcuts.py` for the built-in ones |
+| Examples on the "What can you do?" card | `phrases.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
@@ -280,6 +288,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `voice_dismiss.py` | Local Windows speech recognition for closing result cards |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
+| `phrases.py` | The examples on the "What can you do?" card |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |

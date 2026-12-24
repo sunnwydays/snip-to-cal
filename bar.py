@@ -793,7 +793,7 @@ class Bar:
 
     # ---- open and close
 
-    def toggle(self, fixing=None, correcting=None):
+    def toggle(self, fixing=None, correcting=None, speak=True):
         front = win32gui.GetForegroundWindow()
         ours = front in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
         if self.pill_lw.shown and ours and not (fixing or correcting):
@@ -822,7 +822,7 @@ class Bar:
         set_focus(self.pill_lw.hwnd)
         self.entry.focus_force()
         self._reset_caret()
-        if not fixing and self.dictating is None:
+        if speak and not fixing and self.dictating is None:
             self.dictate()
         problem = shortcuts.take_problem()
         if problem:
@@ -935,6 +935,22 @@ class Bar:
                 self.dictate()
         else:
             self.toggle(correcting=row)
+
+    def try_phrase(self, text):
+        """Put an example from the help card in the bar, to edit or send. It doesn't run it."""
+        if not self.pill_lw.shown:
+            self.request += 1
+            self.toggle(speak=False)
+        elif self.dictating is not None and win32gui.GetForegroundWindow() == self.pill_lw.hwnd:
+            self.cancel_dictation(lambda: self.try_phrase(text))    # or what it hears is added and sent
+            return
+        else:
+            self.request += 1
+            self.reset()
+            set_focus(self.pill_lw.hwnd)
+            self.entry.focus_force()
+        self.entry.insert(0, text)
+        self.entry.icursor("end")
 
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
@@ -1396,11 +1412,26 @@ class Bar:
                 copied[:] = ["Clipboard busy"]
                 card.show(build, close_after=seconds, icon=icon)    # the card stays, to try again
 
+        def try_it(text):
+            card.close(fade=False)
+            clicked("Try", phrase=text)
+            self.root.after(100, self.try_phrase, text)     # so the card isn't in the bar's screenshot
+
+        def shuffle():
+            clicked("Shuffle")
+            result.phrases = result.shuffle()
+            card.update(build)
+
         def build():
             if pending:
                 card.label(result.title, fg=DIM)
                 return
-            if result.entries:
+            if result.phrases:
+                card.header(result.title, subtitle="Click to fill in")
+                for text in result.phrases:
+                    card.buttons([(text, lambda text=text: try_it(text))])
+                card.divider()
+            elif result.entries:
                 card.label(result.title, fg=DIM, size=CAPTION_SIZE)
                 for title, detail, warning, buttons in result.entries:
                     card.label(title, bold=True)
@@ -1434,7 +1465,9 @@ class Bar:
                 card.file_button(path, lambda p=path: (card.close(), clicked("open file", path=p),
                                                        self.open_path(p)))
             specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons]
-            if result.many:
+            if result.phrases:
+                card.buttons([("Shuffle", shuffle)] + specs)
+            elif result.many:
                 verb, act = result.many
                 *options, every = specs
                 card.choices(options, every, verb,

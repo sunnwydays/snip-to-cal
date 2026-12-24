@@ -138,7 +138,7 @@ ul{list-style:none;padding:0}
 <nav><a href="#learn">How it learns</a><a href="#ask">What you can say</a><a href="architecture.html">How it works inside</a></nav>
 <div class="top">
 <h1>Say it, then get back to&nbsp;work</h1>
-<p>Press Alt+Space in any window and say what you want. A card tells you what happened, and you’re back where you were.</p>
+<p>Press Alt+Space in any window and say what you want. A card tells you what happened, and you’re back where you were. Not sure what to say? Ask “what can you do?” and click an example to put it in the bar.</p>
 </div>
 <div class="scene ">
 <div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span class="ph">What do you need?</span></div><div class="glass sheet">
@@ -361,14 +361,14 @@ ul{list-style:none;padding:0}
 <div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>add this to my calendar</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
 <div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><p>Added 2 events · 1 hour reminder</p><b>ECE345 Midterm</b><p>Tue Jan 12, 2:00 PM–4:00 PM · BA 1130</p><b>Due: Problem set 3</b><p>Fri Jan 15, 11:59 PM</p><div class="btns"><span class="btn">Undo</span><span class="btn main">Open</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div>
 </div>
-<p class="cap"><span class="how ai">AI</span> Reads the dates on your screen. “Just the midterm” works too.</p>
+<p class="cap"><span class="how ai">AI</span> Reads the dates on your screen. “Just the midterm” and “add what I copied to my calendar” work too.</p>
 </div>
 <div class="try">
 <div class="scene ">
 <div class="glass pill"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#search"/></svg></span><span>remind me in 20 minutes to stretch</span><span class="orb x"><svg class="ic" aria-hidden="true"><use href="#clear"/></svg></span></div>
-<div class="glass card  "><span class="orb good"><svg class="ic" aria-hidden="true"><use href="#check"/></svg></span><div><b>Reminder at 4:20 PM</b><p>stretch</p><div class="btns"><span class="btn">Undo</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div><div class="glass card  "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#schedule"/></svg></span><div><b>stretch</b><p>Reminder · 4:20 PM</p><div class="btns"><span class="btn">Snooze 10 min</span><span class="btn">Dismiss</span></div></div></div>
+<div class="glass card  "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#recent"/></svg></span><div><b>19:59</b><p>stretch</p><div class="btns"><span class="btn">Cancel</span><span class="btn">Hide</span></div><div class="btns"><span class="btn">Wrong</span></div></div></div><div class="glass card  "><span class="orb "><svg class="ic" aria-hidden="true"><use href="#schedule"/></svg></span><div><b>stretch</b><p>Reminder · 4:20 PM</p><div class="btns"><span class="btn">Snooze 10 min</span><span class="btn">Dismiss</span></div></div></div>
 </div>
-<p class="cap"><span class="how ai">AI</span> The second card pops up when it’s time, and stays until you close it.</p>
+<p class="cap"><span class="how ai">AI</span> The first card counts down in the corner and shrinks to a small pill. The second pops up when it’s time, and stays until you close it.</p>
 </div>
 </div>
 </section>
@@ -461,12 +461,14 @@ Thursday doesn’t work for me, but Friday does. Would 2pm work?</p><div class="
 <section>
 <header><h2>Windows, tabs and more</h2><p>“This” is the window you were in when you opened the bar.</p></header>
 <div class="tw"><table>
-<tr><th>Windows</th><td>“close this window”, “put this on the left”, “put paper on my left and VS Code on my right”, “Brave on the left of my main monitor”, “put this on my left monitor”, “minimize Discord”, “keep this window on top”, “go back”, “what VS Code windows do I have open”</td></tr>
+<tr><th>Windows</th><td>“close this window”, “put this on the left”, “put paper on my left and VS Code on my right”, “Brave on the left of my main monitor”, “put this on my left monitor”, “minimize Discord”, “keep this window on top”, “unpin”, “go back”, “what VS Code windows do I have open”</td></tr>
 <tr><th>Tabs</th><td>“close this tab”, “close the YouTube tab”, “close all my YouTube tabs”</td></tr>
 <tr><th>Projects</th><td>“open the snip to cal project”, “open my snip to cal in VS Code”</td></tr>
 <tr><th>Answers</th><td>“what’s 320 x 3”, “18% of 64”, “5 miles in km”, “capital of Australia”</td></tr>
 <tr><th>Volume and timers</th><td>“volume 25”, “night light 40%”, “night light off”, “set a 10 minute timer”</td></tr>
 <tr><th>Take it back</th><td>“undo”, “again”</td></tr>
+<tr><th>Fun and help</th><td>“tell me a joke”, “what reminders do I have”, “what can you do?” or “help”</td></tr>
+<tr><th>Muse</th><td>“ask Muse when the next GO train leaves for Union”. The reply shows on a card.</td></tr>
 </table></div>
 </section>
 
@@ -486,8 +488,9 @@ Thursday doesn’t work for me, but Friday does. Would 2pm work?</p><div class="
 <dt><kbd>Alt</kbd> <kbd>Space</kbd> or <kbd>F15</kbd> or mouse forward</dt><dd>Open the bar. Clicking the tray icon does too. Again: stop or restart Wispr Flow, or close the bar if Wispr Flow isn’t running.</dd>
 <dt><kbd>Enter</kbd></dt><dd>Run the highlighted row</dd>
 <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the highlight</dd>
-<dt><kbd>t</kbd> <kbd>b</kbd> <kbd>s</kbd> <kbd>yt</kbd> <kbd>f</kbd> then <kbd>Space</kbd></dt><dd>Add to Todo or Buy, search Google or YouTube, or find files. Backspace undoes it. Change them with Edit shortcuts in the tray menu.</dd>
+<dt><kbd>t</kbd> <kbd>b</kbd> <kbd>s</kbd> <kbd>yt</kbd> <kbd>f</kbd> <kbd>m</kbd> then <kbd>Space</kbd></dt><dd>Add to Todo or Buy, search Google or YouTube, find files, or ask Muse. Backspace undoes it. Change them with Edit shortcuts in the tray menu.</dd>
 <dt><kbd>Esc</kbd></dt><dd>Close the bar</dd>
+<dt>Say “okay” or “close”</dt><dd>Close a result card, within 10 seconds of it showing</dd>
 <dt><kbd>Ctrl</kbd> <kbd>Backspace</kbd></dt><dd>Delete a word</dd>
 </dl>
 </section>

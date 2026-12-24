@@ -1836,7 +1836,7 @@ class Card:
         self._pos = self._place[2:]
         if glide:
             self._present(img, None, glide=(*old, RESHAPE_MS))
-        elif self.lw.animating() and self._place == before:
+        elif self.lw.animating() and self._place == before and not self.lw._blending:     # a blend ends on the old one
             self.lw.last_img = img      # the move under way ends on it
         else:
             self._redraw()

@@ -28,6 +28,7 @@ import win32con
 import win32gui
 
 import nightlight
+import phrases
 import reminders
 import screen
 
@@ -72,6 +73,8 @@ class Result:
     undo: object = None         # a function that takes it back, for "undo"
     many: tuple = None          # (verb, function of the ticked buttons' numbers): the last button is "All N"
     reminder: str = None        # id of the timer or reminder just set
+    phrases: list = field(default_factory=list)   # examples to click into the bar
+    shuffle: object = None      # a function that returns other examples
 
 # ---------------------------------------------------------------- apps
 
@@ -1481,6 +1484,19 @@ def events_result(created, failed=()):
         buttons.append(("Open", lambda: webbrowser.open(link) and None))
     return Result(f"Added {n} event{'s' if n > 1 else ''} · {reminder}", list(failed), ok=not failed,
                   entries=entries, buttons=buttons, undo=undo, row=True, events=created, changed=changed, seconds=ASK_S if asks else 10)
+
+# ---------------------------------------------------------------- help
+
+def show_help():
+    """Things to say, from phrases.py, and a way to the whole list."""
+    last = []
+
+    def draw():
+        shown, last[:] = phrases.pick(last)
+        return shown
+    demo = Path(__file__).resolve().parent / "docs" / "demo.html"
+    return Result("Try saying", phrases=draw(), shuffle=draw, seconds=ANSWER_S, icon="list",
+                  buttons=[("See everything", lambda: os.startfile(demo))])
 
 # ---------------------------------------------------------------- reminders
 

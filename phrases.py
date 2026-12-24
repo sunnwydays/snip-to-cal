@@ -1,0 +1,82 @@
+"""Example phrases for the "What can you do?" card.
+
+To add a feature, add a tuple of its wordings to an area (or add an area). The card shows one wording per feature.
+Every wording must really work when sent as it is, so try a new one in the bar first.
+"""
+import random
+
+STAPLES = ["dentist Tuesday at 3", "explain this", "remind me in 20 minutes to stretch"]     # always on the card
+RANDOM = 5      # how many more, each from a different area
+
+BANK = {
+    "Apps and windows": [
+        ("open notepad", "open calculator"),
+        ("close notepad", "close all my notepad windows"),
+        ("close this window",),
+        ("put this on the left", "minimize this", "maximize this"),
+        ("put Notepad on my left and Calculator on my right", "minimize Calculator"),
+        ("keep this on top", "pin this"),
+        ("go back", "switch back"),
+        ("what windows do I have open",),
+    ],
+    "Tabs and projects": [
+        ("close this tab",),
+        ("close all my YouTube tabs", "close the YouTube tab"),
+        ("open the snip to cal project", "open my snip to cal in VS Code"),
+    ],
+    "Files and web": [
+        ("find my ECE345 midterm", "find my resume"),
+        ("google best ramen near campus", "search for cheap flights to Vancouver"),
+        ("search YouTube for lofi beats", "YouTube how to solder"),
+        ("is it going to snow tomorrow", "when is the next full moon"),
+        ("open github.com",),
+    ],
+    "Sound and PC": [
+        ("volume up", "mute"),
+        ("pause", "next song"),
+        ("volume 30", "set the volume to 50"),
+        ("night light on", "night light 40%"),
+        ("lock my pc", "put my PC to sleep"),
+    ],
+    "Answers": [
+        ("what's 18% of 64", "5 miles in km", "what's 320 x 3"),
+        ("capital of Australia", "how many bones are in the human body"),
+        ("tell me a joke", "tell me a joke about cats"),
+    ],
+    "Screen and clipboard": [
+        ("summarize this", "translate this"),
+        ("draft a reply",),
+        ("copy text",),
+        ("add this to my calendar", "save the ECE345 midterm"),
+        ("add what I copied to my calendar",),
+        ("google this", "open this link"),
+        ("add this to Buy", "add the item on screen to Buy"),
+    ],
+    "Lists and reminders": [
+        ("add toothpaste to Buy", "remind me to email Alex"),
+        ("I bought the toothpaste",),
+        ("what's on my to-do list", "show my Buy list"),
+        ("what's my schedule tomorrow", "what's on my schedule today"),
+        ("set a 10 minute timer", "timer for 25 minutes"),
+        ("remind me Friday at 3 to pay rent",),
+        ("what reminders do I have", "show my reminders"),
+    ],
+    "Other assistants": [
+        ("ask Claude why this test is failing", "ask Codex what this function does"),
+        ("ask Muse when the next GO train leaves for Union",),
+    ],
+    "Undo and repeat": [
+        ("undo", "reopen that"),
+        ("again", "do that again"),
+    ],
+}
+
+
+def pick(last=()):
+    """(phrases for one card, the features the random ones came from). Those in last are skipped."""
+    chosen = []
+    for area in random.sample(list(BANK), len(BANK)):
+        fresh = [feature for feature in BANK[area] if feature not in last]
+        if fresh and len(chosen) < RANDOM:
+            chosen.append(random.choice(fresh))
+    return STAPLES + [random.choice(feature) for feature in chosen], chosen
