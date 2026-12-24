@@ -115,7 +115,7 @@ To remove the bridge, remove **Jarvis Muse** in Brave, then remove only the regi
 
 - In the first live probe, a hidden tab became visible before the reply could be confirmed. An early focus check stopped observation at exactly that moment. We removed that restriction after testing selected, focused and inactive tabs.
 - In one live run, Muse displayed “Still sending” past the timeout. The reply appeared after Brave came forward. **Check reply** recovered the original answer without sending again. A later request stalled the same way until the Muse window was opened, and the card said “Connection lost” after 70 seconds.
-- In isolated Chromium, a fake chat that waits until it's visible to deliver stalled in the same way. With the wake-up step it replied in 1 to 3 seconds from hidden and frozen tabs, and the browser never took focus. A page that couldn't be woken received nothing. The wake-up step has not been confirmed on the real Muse page yet.
+- In isolated Chromium, a fake chat that waits until it's visible to deliver stalled in the same way. With the wake-up step it replied in 1 to 3 seconds from hidden and frozen tabs, and the browser never took focus. A page that couldn't be woken received nothing. Sunny then confirmed it on the real Muse page.
 - A live question returned in 3.1 seconds with Muse on Desktop 1 while Windows stayed on Desktop 3. Sunny also confirmed replies from an inactive tab on another desktop. These are individual observations, not latency guarantees.
 - Isolated Chromium tests used a simulated chat to exercise draft protection, sign-in failure, missing or duplicate tabs, busy state, focused and hidden pages, and late replies. Separate bar checks covered aliases, shortcut selection and Backspace.
 
