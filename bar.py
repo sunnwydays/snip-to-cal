@@ -180,6 +180,7 @@ class Bar:
         self.before = ""        # the text before the latest edit
         self.length = 0         # of the text before the latest edit
         self.sending = None     # the timer that sends dictated text
+        self.listening = False  # our presses of the shortcut have left Wispr Flow recording
         self.after_cancel = None    # what to do once Wispr Flow has seen our Esc
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
@@ -313,6 +314,7 @@ class Bar:
             if left:
                 self.left_at = time.time()
             self.close(give_back=False)
+            self.stop_dictation()
             if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
                 self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
             elif left and not self._quick_control:
@@ -887,6 +889,17 @@ class Bar:
             self.root.after(15, self._press_dictate)    # with Alt still down it would be another shortcut
         else:
             press_keys(*DICTATE)
+            self.listening = not self.listening
+
+    def stop_dictation(self):
+        """Press the shortcut again once you've left the bar. Esc would reach the window you went to."""
+        if not self.listening:
+            return
+        if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL):   # still Alt+Tabbing
+            self.root.after(15, self.stop_dictation)
+        else:
+            self.listening = False
+            press_keys(*DICTATE)
 
     def heard(self):
         """Send the text if this edit was Wispr Flow's: a paste of something copied since it was started."""
@@ -897,7 +910,7 @@ class Bar:
         elif self.dictating is None or self.length < length + 2 \
                 or win32clipboard.GetClipboardSequenceNumber() == self.dictating:
             return
-        self.dictating = None
+        self.dictating, self.listening = None, False
         self.sending = self.root.after(DICTATED_MS, self._send_heard)
 
     def _send_heard(self):
@@ -907,7 +920,7 @@ class Bar:
 
     def cancel_dictation(self, then):
         """Esc makes Wispr Flow drop what it heard. Wait for it to reach us too, so no other window gets it."""
-        self.dictating = None
+        self.dictating, self.listening = None, False
         self.after_cancel = then
         press_keys(win32con.VK_ESCAPE)
         self.root.after(300, self.escape, None)     # in case it never does
@@ -918,6 +931,7 @@ class Bar:
         if then:
             then()
         elif event:
+            self.listening = False  # your Esc stopped Wispr Flow too
             self.close()
 
     def take_shot(self, hwnd):
