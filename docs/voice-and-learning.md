@@ -18,9 +18,25 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 
 It does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`.
 
-It also remembers what it picked. Once Haiku handles a request and it works, the same words skip Haiku from then on, ignoring capitals, punctuation and spacing. Only the tool and its settings are kept, so it looks again at what's open, playing or on your lists and says what it finds now. Finding nothing later (no Gmail tabs to close) doesn't make it forget.
+## It improves itself from the model's picks
 
-Some requests always go to Haiku: ones it couldn't do, jokes, facts it answers in words, calendar events, timed reminders, lock and sleep, agent questions, days other than today or tomorrow on your schedule, and anything where it added a year or month you didn't say. Pressing **Undo**, **Reopen** or **Wrong**, saying "undo", or correcting it makes it forget. A first try that fails isn't remembered. It's all rebuilt from `bar.jsonl` at startup (`memory.py`).
+Once Haiku handles a request and it works, the same words skip Haiku from then on, ignoring capitals, punctuation and spacing. The more you use it, the less it needs to ask. Only the choice is kept: the tool and its settings. The tool runs again each time, so it looks at what's open, playing or on your lists now. Finding nothing later (no Gmail tabs to close) doesn't make it forget.
+
+### Settings and variables
+
+The settings are saved with the choice, including ones taken from your words, such as a volume level, an app name or a to-do. "This" and "what I copied" are saved as a placeholder, filled with what's on your screen or clipboard at the time.
+
+A saved wording doesn't become a pattern. Remembering "add milk to Buy" does nothing for "add eggs to Buy", which goes to Haiku once and is then remembered too. Wordings with a slot for any value, such as "volume 30", are the set phrases written in the code.
+
+### What isn't saved
+
+Things it couldn't do, jokes, facts it answers in words, calendar events, timed reminders, lock and sleep, agent questions, days other than today or tomorrow on your schedule, and anything where it added a year or month you didn't say. A first try that fails isn't saved either.
+
+### Fixing a wrong pick
+
+Press **Undo**, **Reopen**, **Wrong** or **Fix**, say "undo", or say "no, I meant…", and it forgets that wording. Other wordings saved for the same thing need fixing one at a time. It's all rebuilt from `bar.jsonl` at startup (`memory.py`), so there's no extra file to look after.
+
+## Corrections
 
 You can correct any request by saying it again your way.
 
@@ -33,7 +49,7 @@ You can correct any request by saying it again your way.
 
 ### Rules
 
-- Only an explicit correction changes behaviour. Closing a card or rephrasing without flagging it is only logged.
+- Closing a card or rephrasing without flagging it doesn't make it forget anything.
 - A correction is saved only after the corrected action works.
 - If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
