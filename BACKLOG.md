@@ -60,7 +60,14 @@ The goal is to teach Jarvis a new skill by doing the task yourself. Start in the
 - **Download course files.** “Download the last three years of practice exams and solutions for ECE345.” Use materials the account can access and download. Match course, term and document type, flag ambiguous files, save into course folders and verify each download. Skip duplicates on the next run. The same pattern could collect lecture slides and lab handouts.
 - **Check the next GO train.** Learn the station choices and where the departure appears. Change the destination on a later run. This is a useful second site because it tests a different page structure.
 
-**First experiment.** Try the assignment lookup read-only. After two demonstrations, can Jarvis handle a third course, show a source for each deadline and ask for help only at an ambiguous step? If it works, compare the existing extension with Playwright for replay and evaluate Claude for judgment. Muse replies alone don’t reveal the steps it took.
+### Explore Playwright and Stagehand
+
+Start read-only on a synthetic course site. Demonstrate the assignment lookup twice, then try a third course with different labels. Can Jarvis show the right deadlines and source links, distinguish an empty week from a failed page and ask for help only at an ambiguous step?
+
+- **Playwright** can [record interactions as code](https://playwright.dev/docs/codegen). Turn a recording into a repeatable check with course and week as inputs. Use stable labels and explicit assertions. Comparing demonstrations and learning the variables are separate problems.
+- **Stagehand** can [suggest an action or extract structured information](https://docs.stagehand.dev/v3/first-steps/quickstart). Try one decision, such as distinguishing a past exam from its answer key. Verify the course, year and document type. Ask if the evidence is inconclusive.
+- **Replay and cost.** Compare plain Playwright with a first Stagehand run and a [cached action](https://docs.stagehand.dev/v3/best-practices/caching). Measure model calls and elapsed time. A saved action can point to a different document after a page changes, so check the result each time.
+- **Integration decision.** Compare both approaches with the working Brave extension. It reaches an existing signed-in tab on another desktop. A fresh Playwright profile is useful for testing but does not inherit that session. Keep the current Muse route independent while exploring.
 
 **Access.** A signed-in session supplies the user’s existing access. The extension still needs [site permission](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions) for each origin it operates on. Ask for access as sites are added. Use the [downloads API](https://developer.chrome.com/docs/extensions/reference/api/downloads) with its permission if Jarvis needs to track completion. Hand sign-ins and verification prompts back to the user.
 
