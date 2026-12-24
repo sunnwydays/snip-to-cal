@@ -147,6 +147,17 @@ TOOLS = [
           name={**STR, "description": "The project, spelled as in the project list if it is there"}),
     _tool("set_volume", "Set the volume to a level.", strict=False,
           level={"type": "integer", "description": "0 to 100"}),
+    _tool("audio_info", "Show the audio output or microphone in use, its volume or mute state, or those connected.",
+          strict=False,
+          device={"type": "string", "enum": ["output", "mic"]},
+          show={"type": "string", "enum": ["device", "volume", "list"],
+                "description": "'volume' also for whether it is muted"}),
+    _tool("set_audio_device", "Switch the audio output (speakers, headphones) or the microphone.", strict=False,
+          device={"type": "string", "enum": ["output", "mic"]},
+          name={**STR, "description": "The device in their words, e.g. 'headphones' or 'webcam'"}),
+    _tool("set_mic", "Set the microphone's volume, or mute or unmute it.", strict=False,
+          level={"type": ["integer", "null"], "description": "0 to 100, else null"},
+          muted={"type": ["boolean", "null"], "description": "true to mute, false to unmute, else null"}),
     _tool("set_night_light", "Turn Windows Night light (the warm screen colour) on or off, or set how strong it is.",
           strict=False,
           on={"type": "boolean", "description": "false only to turn it off"},
@@ -220,6 +231,11 @@ Examples:
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
 - "set volume to 30" -> set_volume level 30
+- "what am I hearing this through" -> audio_info device "output", show "device"
+- "what mics do I have" -> audio_info device "mic", show "list"
+- "am I muted" or "how loud is my mic" -> audio_info device "mic", show "volume"
+- "put the sound on my headphones" -> set_audio_device device "output", name "headphones"
+- "mute my mic" or "stop them hearing me" -> set_mic level null, muted true
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
@@ -420,7 +436,7 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about windows, projects, tabs, volume, Night light, timers, sums, undo and
+    """(tool, input) for set phrases about windows, projects, tabs, volume, audio devices, Night light, timers, sums, undo and
     again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
@@ -464,6 +480,9 @@ def phrase_call(text):
         return "open_project", {"name": m[1]}
     if match(r"(?:go|switch) back(?: to (?:my |the )?(?:last|previous) window)?"):
         return "go_back", {}
+    audio = actions.audio_phrase(words)
+    if audio:
+        return audio
     m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")
     if m:
         return "set_volume", {"level": int(m[1])}

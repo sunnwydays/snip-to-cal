@@ -510,6 +510,236 @@ def set_volume(level):
     return Result(f"Volume {level}%", seconds=2, shows_itself=True, undo=undo,
                   changed=f"The volume was set to {level}%")
 
+# ---------------------------------------------------------------- audio devices
+
+FLOWS = {"output": 0, "mic": 1}             # EDataFlow: render, capture
+ROLES = (0, 1, 2)                           # ERole: console, multimedia, communications (calls)
+# Words you might use for a device, and words its Windows name might have instead
+ALIASES = {word: names.split() for words, names in (
+    ("headphones headphone headset earbuds earphones airpods buds", "headphone headset earphone earbud airpods buds"),
+    ("webcam camera", "webcam camera cam"),
+    ("monitor tv hdmi", "monitor display hdmi tv"),
+    ("laptop builtin", "realtek array internal"),
+) for word in words.split()}
+DEVICE_WORDS = {*ALIASES, "speaker", "speakers", "mic", "microphone"}
+
+
+def _audio():
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+    comtypes.CoInitialize()
+    return AudioUtilities
+
+
+def _devices(device):
+    """The connected devices of one kind."""
+    return _audio().GetAllDevices(data_flow=FLOWS[device], device_state=1)
+
+
+def _default(device, role=1):
+    """The default device for this role, or None if there is none."""
+    import comtypes
+    audio = _audio()
+    try:
+        found = audio.GetDeviceEnumerator().GetDefaultAudioEndpoint(FLOWS[device], role)
+    except comtypes.COMError:
+        return None
+    return audio.CreateDevice(found)
+
+
+def _make_default(device_id, role):
+    from pycaw.constants import ERole
+    _audio().SetDefaultDevice(device_id, roles=[ERole(role)])
+
+
+def _device_name(dev):
+    return re.sub(r"\(R\)|\(TM\)", "", dev.FriendlyName or "Unnamed device")
+
+
+def _level(dev):
+    return round(dev.EndpointVolume.GetMasterVolumeLevelScalar() * 100)
+
+
+def match_devices(device, name):
+    """The connected devices that "name" could mean. Their own words beat ALIASES."""
+    words = re.findall(r"[a-z0-9]+", name.lower().replace("built-in", "builtin").replace("built in", "builtin"))
+    skip = {"my", "the", "a", "audio", "sound", "device", "output", "input", "one"}
+    skip |= {"mic", "microphone"} if device == "mic" else set()
+    words = [w for w in words if w not in skip]
+    if len(words) > 1:      # "monitor speakers"
+        words = [w for w in words if w not in ("speaker", "speakers")] or words
+    if not words:
+        return []
+    found = [(d, re.findall(r"[a-z0-9]+", _device_name(d).lower())) for d in _devices(device)]
+    for names_for in (lambda w: (w,), lambda w: ALIASES.get(w, (w,))):
+        hits = [d for d, parts in found
+                if all(any(p.startswith(n) for n in names_for(w) for p in parts) for w in words)]
+        if hits:
+            return hits
+    return []
+
+
+def _use(device, dev):
+    """Make dev the default for everything, calls included."""
+    kind, name = "Output" if device == "output" else "Mic", _device_name(dev)
+    before = {role: old.id for role in ROLES if (old := _default(device, role))}
+    if all(before.get(role) == dev.id for role in ROLES):
+        return Result(f"{kind} already in use", [name], seconds=3)
+
+    def undo():
+        for role, old in before.items():
+            _make_default(old, role)
+        return Result(f"{kind} switched back", [_device_name(_default(device))], seconds=3)
+    for role in ROLES:
+        _make_default(dev.id, role)
+    return Result(f"{kind} switched", [name], seconds=3, undo=undo,
+                  changed=f"The {kind.lower()} was switched to {name}")
+
+
+def _device_buttons(device, found):
+    """A button per device, which switches to it."""
+    current, calls = _default(device), _default(device, 2)
+    buttons = []
+    for d in found:
+        name = _device_name(d)
+        name = name if len(name) <= 45 else name[:44] + "…"
+        if current and d.id == current.id:
+            name += "  (current)"
+        elif calls and d.id == calls.id:
+            name += "  (calls)"
+        buttons.append((name, lambda d=d: _use(device, d)))
+    return buttons
+
+
+def audio_info(device="output", show="device"):
+    """show: "device" the one in use, "volume" its level and mute, "list" every connected one."""
+    device = device if device in FLOWS else "output"
+    kind, plural = ("Output", "outputs") if device == "output" else ("Mic", "mics")
+    if show == "list":
+        found = _devices(device)
+        if not found:
+            return Result(f"No {plural} found", ok=False)
+        title = f"{len(found)} {plural if len(found) > 1 else plural[:-1]}"
+        return Result(title, buttons=_device_buttons(device, found), seconds=30)
+    current, calls = _default(device), _default(device, 2)
+    if not current:
+        return Result(f"No {kind.lower()} found", ok=False)
+    other = calls if calls and calls.id != current.id else None
+    if show != "volume":
+        lines = [_device_name(current)] + ([f"Calls use {_device_name(other)}"] if other else [])
+        return Result("Output device" if device == "output" else "Microphone", lines, seconds=8)
+
+    def state(dev):
+        muted, level = dev.EndpointVolume.GetMute(), _level(dev)
+        if device == "output":
+            return f"Muted (volume {level}%)" if muted else f"Volume {level}%"
+        return f"Mic muted (volume {level}%)" if muted else f"Mic on, volume {level}%"
+    lines = [_device_name(current)] + ([f"Calls use {_device_name(other)}, {state(other).lower()}"] if other else [])
+    return Result(state(current), lines, seconds=8)
+
+
+def set_audio_device(device="output", name=""):
+    device = device if device in FLOWS else "output"
+    kind = "output" if device == "output" else "mic"
+    found = match_devices(device, name)
+    if len(found) == 1:
+        return _use(device, found[0])
+    if found:
+        return Result(f"Which {kind}?", buttons=_device_buttons(device, found), seconds=20)
+    return Result(f"No {kind} called “{name}”", ok=False, buttons=_device_buttons(device, _devices(device)),
+                  seconds=20)
+
+
+def set_mic(level=None, muted=None):
+    """Mic volume and mute. Muting covers the mic calls use too."""
+    current = _default("mic")
+    if not current:
+        return Result("No mic found", ok=False)
+    if level is None and muted is None:
+        return Result("Say a mic volume, mute or unmute", ok=False)
+    mics = {current.id: current}
+    if level is None:
+        mics.update({d.id: d for role in ROLES if (d := _default("mic", role))})
+    else:
+        level = max(0, min(100, round(float(level))))
+    before = {i: (d.EndpointVolume.GetMasterVolumeLevelScalar(), d.EndpointVolume.GetMute()) for i, d in mics.items()}
+
+    def undo():
+        audio = _audio()
+        for i, (scalar, was_muted) in before.items():
+            volume = audio.CreateDevice(audio.GetDeviceEnumerator().GetDevice(i)).EndpointVolume
+            volume.SetMasterVolumeLevelScalar(scalar, None)
+            volume.SetMute(was_muted, None)
+        return Result("Mic put back", seconds=2)
+    mute = muted if muted is not None else False if level else None     # a level above 0 unmutes
+    for d in mics.values():
+        if level is not None:
+            d.EndpointVolume.SetMasterVolumeLevelScalar(level / 100, None)
+        if mute is not None:
+            d.EndpointVolume.SetMute(int(mute), None)
+    title = f"Mic volume {level}%" if level is not None else "Mic muted" if muted else "Mic unmuted"
+    return Result(title, [_device_name(current)], seconds=3, undo=undo, changed=f"“{title}” was already done")
+
+
+def audio_phrase(words):
+    """(tool, input) for set phrases about audio devices and the mic. words is lower case without punctuation."""
+    words = words.replace("’", "'")
+    match = lambda pattern: re.fullmatch(pattern, words)
+    mic = r"(?:mic|microphone)"
+    ask = r"(?:what(?:'s| is|s)|check|show(?: me)?|tell me)(?: my| the)?(?: current)?"
+    kinds = r"(output|input|mic|microphone|speaker)"
+    info = lambda word, show: ("audio_info", {"device": "mic" if word in ("input", "mic", "microphone") else "output",
+                                              "show": show})
+    if match(rf"(?:{ask} )?{mic} (?:volume|level)"):
+        return info("mic", "volume")
+    if match(rf"{ask} volume(?: level)?|how loud is (?:it|the volume|my (?:pc|computer))"):
+        return info("output", "volume")
+    if match(rf"am i (?:muted|on mute)|is (?:my |the )?{mic} (?:muted|on|off)"):
+        return info("mic", "volume")
+    if match(r"is (?:my |the )?(?:sound|volume|speakers?|pc|computer) muted"):
+        return info("output", "volume")
+    m = match(rf"(?:what|which) (?:audio |sound )?{kinds}s?(?: devices?)? (?:are there|are available|do i have|"
+              rf"can i use)") or \
+        match(rf"(?:list|show(?: me)?)(?: all)?(?: of)?(?: my| the)?(?: available)? (?:audio |sound )?{kinds}"
+              rf"(?:s| devices)") or \
+        match(rf"list (?:my |the )?{kinds}s?(?: devices?)?")
+    if m:
+        return info(m[1], "list")
+    if match(r"(?:what|which) (?:audio|sound) devices (?:are there|do i have)|list (?:my |the )?audio devices"):
+        return info("output", "list")
+    m = match(rf"(?:{ask}|current) (?:audio |sound )?{kinds}s?(?: device)?") or \
+        match(rf"(?:what|which) (?:audio |sound )?{kinds}s?(?: device)? (?:am i (?:using|on)|is (?:this|being used))")
+    if m:
+        return info(m[1], "device")
+    if match(rf"{ask} audio device|what am i (?:listening|playing) (?:on|through)"):
+        return info("output", "device")
+    m = match(rf"(?:set |change )?(?:my |the )?{mic}(?: volume| level)? (?:to |at )?(\d{{1,3}})(?: ?%| percent)?")
+    if m:
+        return "set_mic", {"level": int(m[1]), "muted": None}
+    m = match(rf"(mute|unmute) (?:(?:my |the )?{mic}|me|myself)") or match(rf"{mic} (mute|unmute|on|off)") or \
+        match(rf"turn (on|off) (?:my |the )?{mic}") or match(rf"turn (?:my |the )?{mic} (on|off)")
+    if m:
+        return "set_mic", {"level": None, "muted": m[1] in ("mute", "off")}
+
+    # Switching: only when a connected device fits, so "switch to chrome" and the like go on to Haiku
+    def switch(name, *devices):
+        for device in devices:
+            if match_devices(device, name):
+                return "set_audio_device", {"device": device, "name": name}
+        return None
+    which = lambda word: "mic" if word in ("input", "mic", "microphone") else "output"
+    m = match(r"(?:switch|change|set) (?:my |the )?(mic|microphone|input|output|speakers?|audio|sound)"
+              r"(?: device)? to (?:my |the )?(.+)")
+    if m:
+        return switch(m[2], which(m[1]))
+    m = match(rf"use (?:my |the )?(.+?) (?:as|for)(?: my| the)? {kinds}s?")
+    if m:
+        return switch(m[1], which(m[2]))
+    m = match(r"(?:use|switch to|change to) (?:my |the )?(.+)")
+    if m and DEVICE_WORDS & set(m[1].split()):
+        return switch(m[1], *(["mic"] if {"mic", "microphone"} & set(m[1].split()) else ["output", "mic"]))
+    return None
+
 def set_night_light(on=None, strength=None):
     """A strength turns it on too, unless they said off."""
     if strength is not None:

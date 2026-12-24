@@ -33,6 +33,9 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
+| "what's my output device", "what mics do I have", "check my mic volume", "am I muted?" | Shows the [audio device](#audio-devices), its volume or the connected ones | No for these forms |
+| "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
+| "mute my mic", "unmute my mic", "mic volume 70" | Mutes the mic or sets its level | No for these forms |
 | "night light on", "turn off night light", "night light 40%" | Turns Windows Night light on or off, or sets its strength (which turns it on, with a short blink if it was already on) | No for these forms |
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
@@ -92,7 +95,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 100 ms. There is no loading wheel for these controls.
 
-**No card** for successful web searches, opening a website, volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+**No card** for successful web searches, opening a website, setting the volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
@@ -107,6 +110,14 @@ A name is matched to an app first (using your nicknames), then to window titles,
 Windows on another virtual desktop are brought to the current one. Windows run as administrator can't be moved.
 
 "Close" presses the window's X, so an app such as Wispr Flow goes to the tray and keeps running.
+
+## Audio devices
+
+"Output" is what you hear, "mic" or "input" what records you. Ask for the one in use ("what's my current output device", "which mic am I using"), the connected ones ("what audio output devices are there", "list my mics"), or the level ("what's my volume", "check my mic volume", "is my mic muted"). A list has a button per device, which switches to it.
+
+Switching ("use my headphones", "switch output to the monitor", "use the webcam as my mic") makes the device the default for everything, calls included. Name it by a word in its Windows name, or by headphones, headset, earbuds, webcam, monitor, TV or laptop. If several fit, the card asks which. If Windows had a different device for calls, cards show it too.
+
+"Mute" alone is still the speakers. "Mute my mic" mutes the default mic and the one calls use. It's Windows' mute: an app such as Zoom has its own button, which this doesn't see or change. Setting a mic level above 0 unmutes it.
 
 ## Tabs
 
@@ -128,7 +139,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-"Undo" covers only the latest request: window moves, pinning, volume and media keys, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, pinning, volume and media keys, the mic, switching audio devices, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
