@@ -177,7 +177,8 @@ module.exports = class JarvisLink {
 
   // The latest messages, newest first, straight from Discord's server.
   async latest(channel, limit) {
-    const http = BdApi.Webpack.getByKeys('get', 'post', 'put', 'patch', 'del', { searchExports: true });
+    // The general web library Discord includes has these names too, but not your sign-in. It also has getXHR.
+    const http = BdApi.Webpack.getAllByKeys('get', 'post', 'put', 'patch', 'del', { searchExports: true }).find((h) => !h.getXHR);
     if (!http) throw new Error('Discord has changed: no web requests');
     const res = await http.get({ url: `/channels/${channel}/messages`, query: { limit } });
     if (!Array.isArray(res?.body)) throw new Error("Discord didn't return the messages");
