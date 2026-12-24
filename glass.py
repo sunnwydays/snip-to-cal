@@ -796,6 +796,12 @@ def _render_icon(name, size, color):
         d.rounded_rectangle((p(4.0), p(4.0), p(20.0), p(20.0)), radius=p(3.2), outline=color, width=sw)
         poly([(8.2, 9.6), (9.9, 11.3), (13.2, 8.0)])
         line(8.2, 15.2, 15.8, 15.2)
+    elif name == "media":
+        d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
+        d.polygon([(p(x), p(y)) for x, y in ((10.0, 8.4), (16.0, 12.0), (10.0, 15.6))], fill=color)
+    elif name == "copy":    # one sheet in front of another
+        d.rounded_rectangle((p(8.4), p(8.4), p(20.2), p(20.2)), radius=p(2.8), outline=color, width=sw)
+        poly([(5.4, 15.4), (3.8, 14.0), (3.8, 5.4), (5.4, 3.8), (14.0, 3.8), (15.4, 5.4)])
     elif name in ("recent", "timer"):
         d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
         poly([(12.0, 7.6), (12.0, 12.2), (15.4, 14.0)])

@@ -16,6 +16,7 @@ import shortcuts
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 TIMER = "timer"
+MEDIA, COPY = "media", "copy"
 PERSON = "person"
 MAX_PEOPLE = 5
 MAX_APPS = 3
@@ -49,8 +50,11 @@ class Row:
 
 # Shown before anything is typed. Change these freely.
 START = [
-    Row(SCHEDULE, "Today's schedule", call=("read_schedule", {"date": "today", "days": 1})),
-    Row(LIST, "Buy list", call=("read_notes", {"category": "Buy", "search": None, "open_only": False})),
+    Row(SCHEDULE, "Today", call=("read_schedule", {"date": "today", "days": 1})),
+    Row(LIST, "Todo", call=("read_notes", {"category": "Todo", "search": None, "open_only": False})),
+    Row(LIST, "Buy", call=("read_notes", {"category": "Buy", "search": None, "open_only": False})),
+    Row(MEDIA, "Media", call=("control_media", {"action": "info", "app": None, "seconds": None})),
+    Row(COPY, "Copy text", ask="copy text", call=("copy_text", {})),
 ]
 
 
