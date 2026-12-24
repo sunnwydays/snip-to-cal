@@ -1451,8 +1451,9 @@ class Bar:
         if not into:
             self.voice_card = card      # the newest answer, which you can talk to
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
-        if VOICE_DISMISS_S:     # "next time", as the mic may be off by now
-            card.pin_tips = ("next time say “pin that”", "next time say “unpin”")
+        if VOICE_DISMISS_S:
+            card.voice_tips = {"pin": ("say “pin that”", "say “unpin”"),
+                               "close": ("say “ok”, “close”, or “dismiss”", "say “close” or “dismiss”")}
         if into:
             pass
         elif pin:
