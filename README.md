@@ -5,7 +5,9 @@ A Windows tray app. Press Alt+Space in any window, say or type what you want, an
 - [docs/bar.md](docs/bar.md): every feature, key and setting
 - [docs/demo.html](docs/demo.html): what you can say
 - [docs/architecture.html](docs/architecture.html): how it works inside
-- [ARCHITECTURE.md](ARCHITECTURE.md): why it is built this way
+- [Architecture](ARCHITECTURE.md) explains the design decisions.
+- [Ask Muse](docs/muse.md) covers Arlo, the Brave extension and reply cards.
+- [Backlog](BACKLOG.md) collects parked ideas.
 
 ## Setup (Windows only)
 
@@ -13,6 +15,7 @@ A Windows tray app. Press Alt+Space in any window, say or type what you want, an
 2. `.venv\Scripts\pip install -r requirements.txt`
 3. Follow [Setup in docs/bar.md](docs/bar.md#setup) for the keys in `.env`, file search and Dash.
 4. For Google Calendar, put your Google OAuth desktop `credentials.json` in this folder and run `.venv\Scripts\python calendar_events.py --auth` once.
+5. Optional — [connect Muse in Brave](docs/muse.md#enable-muse-in-brave).
 
 ## Run
 

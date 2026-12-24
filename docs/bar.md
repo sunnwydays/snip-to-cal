@@ -140,7 +140,7 @@ Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on a
 
 Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
 
-One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, **Check reply** reads the same chat without sending again. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup and troubleshooting](../scripts/muse-probe/README.md).
+One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, **Check reply** reads the same chat without sending again. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
 
 ## Asking an agent
 
@@ -218,6 +218,7 @@ Say "no, I meant my to-dos", press **Wrong** on the card, or click **Fix** besid
 3. Put `ANTHROPIC_API_KEY` and `DASH_API_KEY` in `.env`.
 4. In Vercel, open quick-notes → Settings → Environment Variables, save the same Dash key as `DASH_API_KEY_BAR`, and redeploy. It's separate from Muse's `DASH_API_KEYS`, so changing one doesn't affect the other.
 5. Run `.venv\Scripts\pythonw.exe tray.py`. To start it at login, put a shortcut to that in `shell:startup`.
+6. Optional — [enable Muse in Brave](muse.md#enable-muse-in-brave).
 
 For the first minute or so after starting, requests can be slow while the app list and the Claude library load.
 

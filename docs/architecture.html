@@ -173,19 +173,21 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li><i class="dot ai"><svg class="ic" aria-hidden="true"><use href="#fork"/></svg></i><b>Router</b><span>Decides what you meant.</span></li>
 <li><i class="dot now"><svg class="ic" aria-hidden="true"><use href="#play"/></svg></i><b>Action</b><span>A Python function does it.</span></li>
 <li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#check"/></svg></i><b>Card</b><span>Says what happened. You keep your keyboard.</span></li>
-<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></i><b>Log</b><span>Your words, the action and the time it took.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></i><b>Log</b><span>Muse requests skip the log. Other requests record the action and time taken.</span></li>
 </ol>
 </section>
 
 <section id="routing">
-<header><h2>Routing: how it decides</h2><p>The router tries nine simple checks in order, and the first match wins. None of them use the AI to pick, so they’re fast and always do the same thing. Only what’s left goes to the AI.</p></header>
+<header><h2>Routing: how it decides</h2><p>The router tries the checks in order. The first match wins. Haiku picks a tool for what’s left.</p></header>
 <h3 style="margin-bottom:16px">First, which row did you press Enter on?</h3>
 <div class="fork"><div class="box dark from"><b>Enter runs the highlighted row</b><p>Spoken text is sent the same way.</p></div>
 <div class="box "><b>A file</b><p>Opens it straight away.</p></div>
 <div class="box "><b>An app or web search</b><p>Already knows what to do, so it skips the checks.</p></div>
 <div class="box dark"><b>A row marked “Ask”</b><p>Your words go through the checks below.</p></div>
 </div>
-<h3 style="margin:56px 0 16px">Then your words go through the checks</h3>
+<h3 style="margin:56px 0 16px">Then Jarvis checks your words</h3>
+<div class="box now" id="muse-route"><b>Did you ask Muse or Arlo?</b><p>Jarvis sends the question to your signed-in Muse chat. This skips Haiku, screenshots and request history. <a href="muse.md">How the Brave extension works</a></p></div>
+<div class="down">Otherwise</div>
 <div class="box dark"><b>Your words</b><p>If they start with “no, I meant”, or you pressed Wrong or Fix, they go to <a href="#fix" style="color:#a4d2ff">corrections</a> first.</p></div>
 <div class="down"></div>
 <div class="route">
@@ -206,7 +208,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="box ai pick"><b>The AI picks a tool and fills in its details</b><p>It gets your words, the list of tools, your app names, your Dash categories, the date, your word list and your last 30 corrections. It has to pick a tool; it can’t reply in text. If nothing fits, it picks “can’t do”.</p></div>
 <div class="run"><b>The action runs</b><span>A function in <code>actions.py</code> does the work. For agents, it’s in <code>agents.py</code>.</span></div>
 </div>
-<p class="lead" style="margin-top:22px"><b>Why the order matters:</b> your corrections come before everything except agents, so what you taught it beats what it would have done.</p>
+<p class="lead" style="margin-top:22px"><b>Why the order matters:</b> explicit Muse requests and questions for VS Code agents take priority over saved corrections.</p>
 </section>
 
 <section>
@@ -216,6 +218,14 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li class="you"><b>“mute”</b><span>Your words</span></li>
 <li class="now"><b>Check 8</b><span>A PC control</span></li>
 <li class="run"><b>Presses the mute key</b><span>Nothing goes to the AI</span></li>
+</ol>
+</div>
+<div class="trace" id="muse-example"><h3>“Ask Arlo what’s 17 plus 25” <span class="how now">Explicit request</span></h3>
+<ol class="chain">
+<li class="you"><b>Ask Arlo</b><span>The bar strips the name</span></li>
+<li class="now"><b>Windows host</b><span>Passes the text to Brave</span></li>
+<li class="now"><b>Muse tab</b><span>The extension sends once and reads the marked reply</span></li>
+<li class="run"><b>42</b><span>Copy or open Muse</span></li>
 </ol>
 </div>
 <div class="trace"><h3>“vscode” <span class="how ai">AI</span><span class="tag">the first time</span></h3>
@@ -302,7 +312,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="box main"><code>bar.py</code><p>The hotkey, the bar, keyboard focus and where cards go.</p></div>
 <div class="help"><div class="box "><code>suggest.py</code><p>The rows under the bar.</p></div><div class="box "><code>glass.py</code><p>Draws the glass and the cards.</p></div></div>
 <div class="down">Your words</div>
-<div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> every request, even ones it couldn’t do</span></div>
+<div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> requests and failures, except Muse handoffs</span></div>
 <div class="help"><div class="box "><code>corrections.py</code><p>Saves and replays what you meant.</p><span class="disk"><code>corrections.json</code> what you said, what it did, what you meant<br><code>words.txt</code> names dictation gets wrong. You write this one</span></div><div class="box "><code>agents.py</code><p>Fills in questions for Claude, Codex and Antigravity.</p></div></div>
 <div class="down">A tool and its details</div>
 <div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps</span></div>

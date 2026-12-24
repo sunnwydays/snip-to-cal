@@ -1,17 +1,10 @@
 # Toward a voice assistant that learns from you
 
-Written December 22, 2026. Where the app is heading and how it improves. Parts marked **planned** are not built.
+The bar accepts speech through Wispr Flow and learns from corrections. See [the bar guide](bar.md) for the full command list.
 
-## Where this is going
+## Using voice
 
-The goal is to say what you want from any window and go back to work, without learning commands or clicking through menus. It started as a tool that turned screenshots into calendar events, and is moving toward the [voice assistant proposal](../plans/done/voice-assistant.md).
-
-**Today:** tap Alt+Space, speak (it starts Wispr Flow), tap again, and it's sent. Or type and press Enter. It opens apps and websites, finds files, searches the web, controls volume and media, uses the clipboard, copies text from the screen and answers questions about it, adds calendar events and reminders, and uses Dash. See [bar.md](bar.md).
-
-**Planned:**
-
-- Asking Claude in VS Code ([plan 2](../plans/done/2-ask-agents.md)) and Muse ([plan 3](../plans/3-muse.md))
-- Speaking without the bar ([later list](../ARCHITECTURE.md#later))
+Press Alt+Space, speak, then tap the hotkey again to submit. You can also type and press Enter. [VS Code agents](ask-agents.md) get a draft for review. [Muse or Arlo](muse.md) receives an explicit request immediately. Ideas for speaking without the bar live in the [voice backlog](../BACKLOG.md#voice-and-desktop).
 
 ## Understanding different wordings
 

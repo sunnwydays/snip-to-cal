@@ -5,7 +5,8 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 
 - [docs/bar.md](docs/bar.md): every feature, key and setting, and what each file does. Update it when behaviour changes.
 - [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.
-- [ARCHITECTURE.md](ARCHITECTURE.md): why it's built this way, and later ideas.
+- [ARCHITECTURE.md](ARCHITECTURE.md) explains the current design. [docs/muse.md](docs/muse.md) covers the Brave extension, host and reply cards.
+- [BACKLOG.md](BACKLOG.md) collects parked ideas.
 - [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn.
 
 ## Who Sunny is
@@ -17,13 +18,14 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 ## Scope guard
 - The goal is to say it and get back to work. Prefer fewer steps, less to read and no setup.
 - A simple version that gets used beats better technology. Requests it couldn't do are in `bar.jsonl`; the frequent ones are what to build next.
-- Ideas under "Later" in ARCHITECTURE.md wait until Sunny asks.
+- Ideas in BACKLOG.md wait until Sunny asks.
 
 ## Running it
 - Start: `.venv\Scripts\pythonw.exe tray.py`. Python 3.12, keys in `.env`.
 - The running app keeps its old code. After a change, choose Quit in the tray menu and start it again. A second copy exits silently while the first is running.
 
 ## How it fits together
+- Explicit Muse or Arlo requests go through `muse.py` before tool routing. Keep them out of history and replay.
 - `_direct` in `router.py` handles exact phrases without Haiku; the first match wins. Anything else goes to Haiku, which only picks a tool. A function does the work.
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
