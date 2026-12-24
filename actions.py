@@ -4,6 +4,7 @@ Each action returns a Result, which bar.py shows as a card (or as a pick list fo
 """
 import ast
 import ctypes
+import difflib
 import datetime as dt
 import glob
 import json
@@ -141,12 +142,17 @@ def open_app(name, new_window=False, window=None):
     app = _app_id(name)
     if not app:
         return Result(f"{name} isn't installed", ok=False)
+    code = bool(window) and "visualstudiocode" in windows._plain(f"{name} {app}")
+    if code and new_window:     # "a window in X" means that project, not an empty one
+        return open_project(window)
     if not new_window:
         hwnd = windows.find_window(app, window)
         if hwnd:
             if windows.bring_up(hwnd):
                 return Result(f"Switched to {name}", seconds=2, took_focus=True)
             return Result(f"{name} is already open", ["Windows didn't let me switch to it"], ok=False)
+        if code:
+            return open_project(window)
         if window:
             return Result(f"No {name} window called “{window}”", ok=False)
     os.startfile("shell:AppsFolder\\" + app)
@@ -198,17 +204,24 @@ def close_app(name=None, all_windows=False, window=None, front=None):
 
 
 def move_windows(moves, front=None):
-    """Move, size, minimize or maximize windows. moves is [{name, window, place}]; with no name or window it is the
-    one you were in. Named ones go to that window's screen."""
+    """Move, size, minimize or maximize windows. moves is [{name, window, place, screen}]; with no name or window it
+    is the one you were in. Without a screen each stays on its own, except that two or more being tiled together
+    go to the screen you are on."""
     import win32gui
     import windows
     here = windows.current(front)
-    screen = windows.screen_of(here) if here else None
+    named = {m.get("screen") for m in moves if m.get("screen")}
+    shared = named.pop() if len(named) == 1 else None    # said once, it covers the others
+    together = here and not shared and sum(m.get("place") in windows.PLACES for m in moves) > 1
     done, problems, asking = [], [], []
 
-    def apply(hwnd, place):
+    def apply(hwnd, place, screen):
         snap = windows.snapshot(hwnd)
-        windows.move(hwnd, place, screen)
+        if screen:
+            target = windows.screen_named(screen, hwnd)
+        else:
+            target = windows.screen_of(here) if together else None
+        windows.move(hwnd, place, target)
         return hwnd, place, snap
 
     def finish(moved):
@@ -226,7 +239,10 @@ def move_windows(moves, front=None):
 
     for m in moves:
         name, window, place = m.get("name"), m.get("window"), m.get("place")
-        if place not in windows.MOVES:
+        screen = m.get("screen") or shared
+        if screen not in windows.SCREENS:
+            screen = None
+        if not (place is None and screen) and place not in windows.MOVES:
             problems.append(f"Can't move a window to “{place}”")
             continue
         if name or window:
@@ -236,11 +252,11 @@ def move_windows(moves, front=None):
         if not found:
             problems.append(f"No window for “{window or name}”" if window or name else "There is no window to move")
         elif len(found) > 1 and not one_app:
-            asking += [(f"{place.replace('_', ' ').capitalize()}: {windows.title(h, 45)}", h, place)
-                       for h in found[:MAX_FILES]]
+            where = (place or f"{screen} screen").replace("_", " ").capitalize()
+            asking += [(f"{where}: {windows.title(h, 45)}", h, place, screen) for h in found[:MAX_FILES]]
         else:
             try:
-                done.append(apply(found[0], place))
+                done.append(apply(found[0], place, screen))
             except (win32gui.error, ValueError) as e:
                 problems.append(f"Couldn't move {windows.title(found[0], 40)}: "
                                 + (str(e) if isinstance(e, ValueError) else "Windows didn't allow it"))
@@ -249,7 +265,7 @@ def move_windows(moves, front=None):
         result.shows_itself, result.ok = False, bool(done) or bool(asking)
         result.title = "Which one?" if asking else ("Moved some of them" if done else "Couldn't move it")
         result.lines, result.seconds = problems, 20
-        result.buttons = [(text, lambda h=h, place=place: finish([apply(h, place)])) for text, h, place in asking]
+        result.buttons = [(text, lambda h=h, p=p, s=s: finish([apply(h, p, s)])) for text, h, p, s in asking]
     return result
 
 
@@ -572,15 +588,23 @@ def answer(answer="", expression="", unit="", said=""):
 # ---------------------------------------------------------------- projects
 
 
+def projects_called(name):
+    """Folders VS Code has had open with this name, or with the words in it."""
+    import agents
+    import windows
+    wanted = windows._plain(name)
+    folders = agents.project_folders()
+    return [p for p in folders if windows._plain(p.name) == wanted] or \
+        [p for p in folders if wanted and wanted in windows._plain(p.name)]
+
+
 def open_project(name):
     """Open a folder in VS Code, or switch to its window."""
     import agents
     import windows
     wanted = windows._plain(name)
     open_windows = {windows._plain(agents._project_of(h)): h for h in agents.vscode_windows()}
-    folders = agents.project_folders()
-    matches = [p for p in folders if windows._plain(p.name) == wanted] or \
-        [p for p in folders if wanted and wanted in windows._plain(p.name)]
+    matches = projects_called(name)
 
     def go(folder):
         hwnd = open_windows.get(windows._plain(folder.name))
@@ -589,7 +613,7 @@ def open_project(name):
                 return Result("Windows didn't let me switch to it", ok=False)
             return Result(f"Switched to {folder.name}", seconds=2, took_focus=True)
         try:
-            agents._run_code(str(folder))
+            agents._run_code("--new-window", str(folder))
         except agents.Problem as e:
             return Result(e.args[0], [e.args[1]], ok=False)
         return Result(f"Opening {folder.name}", seconds=3, took_focus=True)
@@ -597,7 +621,12 @@ def open_project(name):
     if wanted in open_windows and not matches:
         windows.bring_up(open_windows[wanted])
         return Result(f"Switched to {name}", seconds=2, took_focus=True)
-    if not matches:
+    if not matches:     # misheard: offer the closest
+        known = {windows._plain(p.name): p for p in reversed(agents.project_folders())}
+        close = [known[n] for n in difflib.get_close_matches(wanted, known, 3, 0.6)]
+        if close:
+            return Result(f"No project called “{name}”. One of these?", ok=False, seconds=20,
+                          buttons=[(p.name, lambda p=p: go(p)) for p in close])
         return Result(f"No project called “{name}”", ["It has to have been opened in VS Code before"], ok=False)
     if len({windows._plain(p.name) for p in matches}) > 1:
         return Result("Which project?", buttons=[(p.name, lambda p=p: go(p)) for p in matches[:MAX_FILES]], seconds=20)

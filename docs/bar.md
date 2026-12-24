@@ -13,11 +13,11 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "close notepad" | Closes the Notepad window you used last. Notepad may ask to save | Yes |
 | "close all my notepad windows" | Closes every Notepad window | Yes |
 | "close this window" | Closes the window you were in when you opened the bar | No |
-| "put this on the left" (or right, top, bottom, the other screen), "minimize this", "maximize" | Moves that window | No |
+| "put this on the left" (or right, top, bottom), "put this on my left monitor", "minimize this", "maximize" | Moves that window | No |
 | "put paper on my left and VS Code on my right", "minimize Discord" | Moves [windows you name](#windows) | Yes |
 | "what VS Code windows do I have open" | A card with a button per window, which switches to it | Yes |
 | "go back" | Switches to the window you used before this one | No |
-| "open the snip to cal project" | Opens that folder in VS Code, or switches to its window | Yes |
+| "open the snip to cal project", "open my snip to cal in VS Code" | Opens that folder in VS Code, or switches to its window | No, unless the name is misheard |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
 | "close the YouTube tab" | Closes it, asking which if there are several | Yes |
@@ -31,7 +31,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
-| "what's 18% of 64", "5 miles in km", "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
+| "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
+| "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
 | "set a 10 minute timer" | A countdown in the corner, then a popup | No for this form |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
@@ -94,7 +95,9 @@ For requests with "open", "find", "show" or similar words, the bar stays open un
 
 A name is matched to an app first (using your nicknames), then to window titles, so "paper" finds a document with that in its title. With several matching titles, the card asks which. An app with several windows means the one you used last.
 
-"This" is the window you were in when you pressed the hotkey. Named windows move to that window's screen, and ones on another virtual desktop are brought to the current one. Windows run as administrator can't be moved.
+"This" is the window you were in when you pressed the hotkey. A window moves on the screen it is already on, unless you name one: **left**, **right**, **main**, **second** or **other** monitor ("Brave on the left of my main monitor"). A screen said once covers the other windows in the request. Two or more windows tiled together with no screen named go to the screen you are on. Sent to another screen with no side, a window keeps its shape there: full screen stays full screen, a half stays a half.
+
+Windows on another virtual desktop are brought to the current one. Windows run as administrator can't be moved.
 
 "Close" presses the window's X, so an app such as Wispr Flow goes to the tray and keeps running.
 
@@ -106,7 +109,9 @@ Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only
 
 ## Answers
 
-Sums and conversions are worked out by Python from a formula Haiku writes, so the arithmetic is right. Facts come from Haiku and can be wrong: press **Search** to check. Anything current or local (weather, prices, news) opens a browser search.
+Plain sums and unit conversions ("what's 1,200 divided by 8", "square root of 144", "100 f to c") are worked out on the PC without Haiku. Sums said in other ways go to Haiku, which writes the formula for Python to work out, so the arithmetic is still right.
+
+Haiku chooses between answering and searching: a fact that doesn't change is answered, anything current or local (weather, prices, news) opens a browser search, and "search ..." or "google ..." always searches without asking it. Facts can be wrong: press **Search** to check.
 
 ## Timers
 

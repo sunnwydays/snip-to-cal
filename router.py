@@ -45,7 +45,7 @@ OPT = {"type": ["string", "null"]}
 WORDS = {"type": "array", "items": STR}
 
 TOOLS = [
-    _tool("open_app", "Open an installed app, or switch to it if it is already open.",
+    _tool("open_app", "Open an installed app, or switch to it if it is already open. A code project is open_project.",
           name={**STR, "description": "Exactly as written in the app list. If it isn't in the list, the name the user said"},
           new_window={"type": "boolean", "description": "true only if they ask for a new or another window"},
           window={**OPT, "description": "Only if they name one window of the app, e.g. its project or document: "
@@ -118,11 +118,15 @@ TOOLS = [
           joke={**STR, "description": "A short, clean joke, about their topic if they name one"}),
     _tool("move_windows", "Put windows on a side or corner of the screen, or minimize, maximize or restore them.",
           strict=False,
-          moves={"type": "array", "items": {"type": "object", "required": ["name", "window", "place"], "properties": {
+          moves={"type": "array", "items": {"type": "object", "required": ["name", "window", "place", "screen"], "properties": {
               "name": {**OPT, "description": "The app as written in the app list, else the words they used for the "
                                              "window. null for 'this' or 'it'"},
               "window": {**OPT, "description": "Only if they name one window of an app, else null"},
-              "place": {"type": "string", "enum": windows.MOVES}}}}),
+              "place": {"type": ["string", "null"], "enum": [*windows.PLACES, "maximize", "minimize", "restore", None],
+                        "description": "The side or corner of a screen. null if they only say which screen"},
+              "screen": {"type": ["string", "null"], "enum": [*windows.SCREENS, None],
+                         "description": "Only if they say which screen or monitor, else null. Said once for several "
+                                        "windows, give it to each. 'other' for 'the other screen'"}}}}),
     _tool("go_back", "Switch to the window they were in before this one.", strict=False),
     _tool("list_windows", "Show which windows are open.", strict=False,
           app={**OPT, "description": "The app as written in the app list, or null for every window"}),
@@ -132,7 +136,8 @@ TOOLS = [
                                 "every tab of this window"},
           match={**OPT, "description": "For matching: the site or a word from the title, e.g. 'youtube'"},
           every={"type": "boolean", "description": "true if they say all, every or 'tabs'"}),
-    _tool("open_project", "Open one of their code projects (a folder) in VS Code.", strict=False,
+    _tool("open_project", "Open or switch to one of their code projects (a folder) in VS Code. Also for a VS Code "
+                          "window of or in a project. Never find_files or open_app for that.", strict=False,
           name={**STR, "description": "The project, spelled as in the project list if it is there"}),
     _tool("set_volume", "Set the volume to a level.", strict=False,
           level={"type": "integer", "description": "0 to 100"}),
@@ -171,17 +176,20 @@ Examples:
 - "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
 - "I need to email Sam tomorrow" or "I need to return the form" -> add_note (still to do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
-- "open my snip to cal VS Code window" -> open_app name "Visual Studio Code", window "snip to cal"
+- "open my resume window in Word" -> open_app name "Word", window "resume"
 - "close notepad window" or "quit notepad" -> close_app name "Notepad", all_windows false
 - "close all my notepad windows" -> close_app name "Notepad", all_windows true
 - "close this window" -> close_app name null
 - "close everything" -> cant_do other
-- "put this on the left" -> move_windows moves [name null, place "left"]
+- "put this on the left" -> move_windows moves [name null, place "left", screen null]
 - "put paper on my left and VS Code on my right" -> move_windows with two moves, "paper" left and "Visual Studio Code" right
+- "put VS Code on my left monitor" -> move_windows place null, screen "left"
+- "move Brave to the left of my main monitor" -> move_windows place "left", screen "main"
+- "put VS Code on the right of my main monitor and Brave on the left" -> two moves, both screen "main"
 - "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
-- "open the snip to cal project" -> open_project name "snip-to-cal"
+- "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"
 - "what's 18% of 64" -> answer expression "0.18*64"
 - "capital of Australia" -> answer answer "Canberra"
 - "how much is a GO train to Kitchener" or "who won last night" -> search_web
@@ -418,11 +426,21 @@ def phrase_call(text):
     m = match(rf"(minimi[sz]e|maximi[sz]e) {THIS}") or match(r"(minimi[sz]e|maximi[sz]e)")
     if m:
         return "move_windows", {"moves": [{"place": "minimize" if m[1].startswith("min") else "maximize"}]}
-    m = match(rf"(?:put|move|snap) {THIS} (?:on|to)(?: the| my)? (left|right|top|bottom)(?: half| side)?")
+    screen = r"(left|right|main|second|other) (?:screen|monitor)"
+    m = match(rf"(?:put|move|snap) {THIS} (?:on|to)(?: the| my)? (left|right|top|bottom)(?: half| side)?"
+              rf"(?: of (?:the |my )?{screen})?")
     if m:
-        return "move_windows", {"moves": [{"place": m[1]}]}
-    if match(rf"(?:put|move) {THIS} (?:on|to) the other (?:screen|monitor)"):
-        return "move_windows", {"moves": [{"place": "other_screen"}]}
+        return "move_windows", {"moves": [{"place": m[1], "screen": m[2]}]}
+    m = match(rf"(?:put|move) {THIS} (?:on|to)(?: the| my)? {screen}")
+    if m:
+        return "move_windows", {"moves": [{"place": None, "screen": m[1]}]}
+    code = r"(?:vs ?code|visual studio code)"
+    m = match(rf"open(?: up)?(?: my| the)? (.+?)(?: project| folder)? in {code}") or \
+        match(rf"open(?: up)?(?: a| my| the)?(?: new)? {code}(?: window| project)? (?:in|for|on) (?:my |the )?(.+?)") or \
+        match(rf"open(?: up)?(?: my| the)? (.+?) {code}(?: window| project)?") or \
+        match(r"open(?: up)?(?: my| the)? (.+?) project")
+    if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
+        return "open_project", {"name": m[1]}
     if match(r"(?:go|switch) back(?: to (?:my |the )?(?:last|previous) window)?"):
         return "go_back", {}
     m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")

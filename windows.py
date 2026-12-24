@@ -1,4 +1,6 @@
 """Finds an app's open window, so "Notepad" switches to it instead of opening another."""
+import contextlib
+import ctypes
 import os
 import re
 import time
@@ -224,41 +226,91 @@ PLACES = {"left": (0, 0, .5, 1), "right": (.5, 0, .5, 1), "top": (0, 0, 1, .5), 
           "top_left": (0, 0, .5, .5), "top_right": (.5, 0, .5, .5), "bottom_left": (0, .5, .5, .5),
           "bottom_right": (.5, .5, .5, .5), "center": (.15, .1, .7, .8)}
 MOVES = [*PLACES, "maximize", "minimize", "restore", "other_screen"]
+SCREENS = ["left", "right", "main", "second", "other"]
+
+_user32 = ctypes.WinDLL("user32")
+_user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+_user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+_user32.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+_user32.GetWindowDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+_user32.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+
+
+@contextlib.contextmanager
+def _true_pixels():
+    """Screens with different scaling only line up in real pixels. Without this, Windows gives made-up ones."""
+    before = _user32.SetThreadDpiAwarenessContext(-4)     # per monitor, v2
+    try:
+        yield
+    finally:
+        _user32.SetThreadDpiAwarenessContext(before)
 
 
 def screen_of(hwnd):
     return win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
 
 
+def screen_named(word, hwnd):
+    """The monitor meant by "left", "right", "main", "second" or "other". "other" is the next one from the window's."""
+    screens = sorted((int(m[0]) for m in win32api.EnumDisplayMonitors()),
+                     key=lambda s: win32api.GetMonitorInfo(s)["Monitor"][:2])
+    if word in ("second", "other") and len(screens) < 2:
+        raise ValueError("There is only one screen")
+    main = next((s for s in screens if win32api.GetMonitorInfo(s)["Flags"] & 1), screens[0])
+    if word == "left":
+        return screens[0]
+    if word == "right":
+        return screens[-1]
+    if word == "main":
+        return main
+    if word == "second":
+        return next(s for s in screens if s != main)
+    own = int(screen_of(hwnd))
+    return screens[(screens.index(own) + 1) % len(screens)] if own in screens else screens[0]
+
+
+@_true_pixels()
 def snapshot(hwnd):
     """Where a window is now, for put_back."""
     return win32gui.GetWindowPlacement(hwnd), win32gui.GetWindowRect(hwnd)
 
 
+@_true_pixels()
 def put_back(hwnd, snap):
     placement, (left, top, right, bottom) = snap
+    if placement[1] == win32con.SW_SHOWMAXIMIZED:     # setting the placement would maximize it on the screen it's on
+        move(hwnd, "maximize", win32api.MonitorFromRect((left, top, right, bottom), win32con.MONITOR_DEFAULTTONEAREST))
+        return
     win32gui.SetWindowPlacement(hwnd, placement)
     if placement[1] == win32con.SW_SHOWNORMAL:     # a snapped window isn't where its placement says
         win32gui.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top,
                               win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
 
 
-def _set_frame(hwnd, x, y, w, h):
+def _set_frame(hwnd, x, y, w, h, screen):
     """Put what you see of the window at this rectangle. Windows adds invisible resize borders around it."""
     import ctypes
     from ctypes import wintypes
+    # An older app, with no per-screen scaling, is blown up if even an invisible edge hangs onto another screen
+    older = _user32.GetAwarenessFromDpiAwarenessContext(_user32.GetWindowDpiAwarenessContext(hwnd)) != 2
     for _ in range(2):      # moving to a screen with another scaling resizes it, so set it again
         outer, seen = win32gui.GetWindowRect(hwnd), wintypes.RECT()
         left = top = right = bottom = 0
         if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(seen), 16) == 0:
-            left, top = max(0, seen.left - outer[0]), max(0, seen.top - outer[1])
-            right, bottom = max(0, outer[2] - seen.right), max(0, outer[3] - seen.bottom)
-        win32gui.SetWindowPos(hwnd, 0, x - left, y - top, w + left + right, h + top + bottom,
-                              win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+            borders = (seen.left - outer[0], seen.top - outer[1], outer[2] - seen.right, outer[3] - seen.bottom)
+            # capped: while a window is being rescaled for another screen, the two rectangles can be far apart
+            left, top, right, bottom = (min(max(0, b), 32) for b in borders)
+        x1, y1, x2, y2 = x - left, y - top, x + w + right, y + h + bottom
+        if older:
+            sl, st, sr, sb = win32api.GetMonitorInfo(screen)["Monitor"]
+            x1, y1, x2, y2 = max(x1, sl), max(y1, st), min(x2, sr), min(y2, sb)
+        win32gui.SetWindowPos(hwnd, 0, x1, y1, x2 - x1, y2 - y1, win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
 
 
+@_true_pixels()
 def move(hwnd, place, screen=None):
     """Move, size, minimize or maximize a window. screen is the monitor to use, by default the window's own.
+    With no place it goes to that screen as it is: full screen stays full screen, a half stays a half.
     Raises win32gui.error if Windows refuses, as it does for apps run as administrator."""
     if place == "minimize":
         win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
@@ -272,19 +324,30 @@ def move(hwnd, place, screen=None):
     if place == "restore":
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
         return
-    own = screen_of(hwnd)
-    maximized = win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED
-    target = screen or own
     if place == "other_screen":
-        screens = [m[0] for m in win32api.EnumDisplayMonitors()]
-        if len(screens) < 2:
-            raise ValueError("There is only one screen")
-        target = screens[(screens.index(int(own)) + 1) % len(screens)] if int(own) in map(int, screens) else screens[0]
-    if win32gui.IsIconic(hwnd) or maximized:
+        place, screen = None, screen_named("other", hwnd)
+    own = int(screen_of(hwnd))
+    target = int(screen or own)
+    flags, shown = win32gui.GetWindowPlacement(hwnd)[:2]
+    minimized = win32gui.IsIconic(hwnd)
+    maximized = shown == win32con.SW_SHOWMAXIMIZED or (minimized and bool(flags & 2))     # 2: restores to maximized
+    if minimized or (maximized and (place or target != own)):
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+    if not place:
+        if target == own:
+            return
+        if maximized:
+            place = "maximize"
+    if place:
+        fx, fy, fw, fh = PLACES["center" if place == "maximize" else place]
+    else:   # the same part of the other screen
+        left, top, right, bottom = win32api.GetMonitorInfo(own)["Work"]
+        x, y, x2, y2 = win32gui.GetWindowRect(hwnd)
+        fw, fh = min(1, (x2 - x) / (right - left)), min(1, (y2 - y) / (bottom - top))
+        fx = min(max(0, (x - left) / (right - left)), 1 - fw)
+        fy = min(max(0, (y - top) / (bottom - top)), 1 - fh)
     left, top, right, bottom = win32api.GetMonitorInfo(target)["Work"]
     width, height = right - left, bottom - top
-    fx, fy, fw, fh = PLACES["center" if place in ("maximize", "other_screen") else place]
-    _set_frame(hwnd, left + round(fx * width), top + round(fy * height), round(fw * width), round(fh * height))
-    if place == "maximize" or (place == "other_screen" and maximized):
+    _set_frame(hwnd, left + round(fx * width), top + round(fy * height), round(fw * width), round(fh * height), target)
+    if place == "maximize":
         win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
