@@ -5,12 +5,13 @@ true 22px sheet/card corners, soft diffused drop shadows, glossy vertical sheen,
 """
 import ctypes
 import math
+import threading
 import time
 import tkinter as tk
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 GLASS = "#000000"
@@ -20,6 +21,7 @@ BODY_SHARE = 0.45      # most of the screen's height a card's long text takes
 SHADOW_PAD = 44    # physical pixels, like the blur and offset below
 PANEL_RADIUS, BADGE_SIZE, CONTROL_GAP = 22, 28, 8
 TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
+THUMB_H = 72       # a picture on a card, such as a copied one
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
@@ -1230,6 +1232,8 @@ class Card:
         self.on_pin = None      # on_pin(card): the pin was clicked
         self.on_closed = None
         self._linger = 5        # seconds it stays once the mouse leaves
+        self.working = threading.Lock()     # held while one of its buttons does its job
+        self._thumbs = {}       # (picture, width, height) -> it at that size with round corners
         self._pin_hit = None    # (x0, y0, x1, y1)
         make_dpi_aware()
         if not parent:
@@ -1554,7 +1558,10 @@ class Card:
                 padding = px(28)
                 for label, fn in specs:
                     prefix = None
-                    if isinstance(label, Path):
+                    if isinstance(label, Image.Image):      # all of it, unless it is very wide or tall
+                        bh = px(THUMB_H)
+                        bw = max(px(44), min(px(190), round(label.width * bh / label.height)))
+                    elif isinstance(label, Path):
                         prefix, label = _file_label(label, f_sub, f_btn, max_body - padding)
                         bw = max_body
                     else:
@@ -1751,6 +1758,17 @@ class Card:
                 for bx_rel, bw, bh, prefix, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
+                    if isinstance(label, Image.Image):
+                        canvas.alpha_composite(self._thumb(label, bw, bh), (bx0, by0))
+                        hov = self._hover_key == ("btn", btn_global_idx)
+                        down = hov and self._pressed == self._hover_key
+                        draw_glass_pill(canvas, bx0, by0, bw, bh, px(10), top_sheen=(255, 255, 255, 0),
+                                        fill=(255, 255, 255, 70 if down else 36 if hov else 0),
+                                        border=(255, 255, 255, 230 if hov else 90))
+                        draw = ImageDraw.Draw(canvas)
+                        self._btn_hits.append((bx0, by0, bx0 + bw, by0 + bh, fn))
+                        btn_global_idx += 1
+                        continue
                     is_primary = prefix is None and label in ("Open", "Add anyway", "Copy")
                     hov = self._hover_key == ("btn", btn_global_idx)
                     down = hov and self._pressed == self._hover_key
@@ -1950,6 +1968,26 @@ class Card:
             self.lw.last_img = img      # the move under way ends on it
         else:
             self._redraw()
+
+    def change(self, build, icon, close_after):
+        """Show something else on a card that is up, where it is. Its time to close starts again."""
+        before, self._icon, self._close_after = self._card_size, icon, close_after
+        self._thumbs = {}
+        self.update(build)
+        if self._card_size != before:
+            self._hover_key = self._pressed = None
+        if self.timer:
+            self.deadline = time.perf_counter() + (close_after or 0)
+
+    def _thumb(self, img, w, h):
+        key = id(img), w, h
+        if key not in self._thumbs:
+            small = ImageOps.fit(img, (w, h), Image.LANCZOS).convert("RGBA")
+            mask = Image.new("L", (w * 4, h * 4))
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), self.px(10) * 4, fill=255)
+            small.putalpha(mask.resize((w, h), Image.LANCZOS))
+            self._thumbs[key] = small
+        return self._thumbs[key]
 
     def dock(self):
         """Move a card that took the bar's place to the corner. Its close timer carries on."""

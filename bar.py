@@ -1439,15 +1439,18 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False):
-        """pin makes it a pinned card. A pinned card given as pin is replaced by this one."""
+    def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False, into=None):
+        """pin makes it a pinned card. A pinned card given as pin is replaced by this one. into is a card that is up,
+        pinned or not, to show this on instead of a new one."""
         from_size = None
-        previous = pin if isinstance(pin, Card) else None if pin else self.card
+        previous = None if into or pin is True else pin if isinstance(pin, Card) else self.card
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
             from_size = previous._card_size
-        card = Card(self.root, spot)
+        card = into or Card(self.root, spot)
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
-        if pin:
+        if into:
+            pass
+        elif pin:
             card.pinned = True
             card.on_closed = lambda: self._pin_closed(card)
             if previous:
@@ -1463,12 +1466,14 @@ class Bar:
 
         def press(fn, label, whole=False):
             """whole: it takes back everything the request did."""
-            if not card.pinned:
+            if not (card.pinned or result.live):
                 card.close()
 
             def work():
-                row = {}
+                row, now = {}, None
                 res = router._safely(row, fn)
+                if result.live and (res is None or res.ok):
+                    now = res if res and res.live else router._safely(row, result.live)
                 clicked("(private)" if result.private else label, ok=res is None or res.ok, **row)
                 if res is None:     # nothing to report, e.g. "Open"
                     return
@@ -1480,18 +1485,31 @@ class Bar:
                     res.request.setdefault("left", []).append(res.changed)
                 if res.undid and res.request is not None and res.undid in res.request.get("left", []):
                     res.request["left"].remove(res.undid)
+                if now and now is not res:
+                    now.undo, now.request = res.undo, res.request
+
                 def show():
                     tone(res.ok)
+                    if now:
+                        if card.shown:      # else you closed it meanwhile
+                            self.show_card(now, into=card)
+                        return
+                    if result.live and not card.pinned:
+                        card.close()
                     # a new version of a pinned list takes its place; anything else gets its own card
                     over = card.pinned and card.shown and res.title == result.title
                     self.show_card(res, spot=card.spot, pin=card if over else False)
                 self.root.after(0, show)
-            threading.Thread(target=work, daemon=True).start()
+
+            def in_turn():      # or of two quick clicks, the first could be shown last
+                with card.working:
+                    work()
+            threading.Thread(target=in_turn, daemon=True).start()
 
         def undo():
             fn, result.undo = result.undo, None     # once is enough
             router.forget_undo(fn)
-            if card.pinned:
+            if card.pinned and not result.live:
                 card.update(build)
                 self.restack()
             press(lambda: fn() or actions.Result("Undone"), "Undo", whole=True)
@@ -1510,7 +1528,7 @@ class Bar:
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
         copied = []
-        quick = bool(spot and not pending and not by_haiku and only_confirms(result))
+        quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
         def copy():
             ok = actions.set_clipboard(result.copy)
@@ -1594,7 +1612,13 @@ class Bar:
                 card.choices(options, every, verb,
                              lambda picked, label: press(lambda: act(picked), label))
             else:
-                for group in ([specs] if result.row else [[spec] for spec in specs]):
+                groups = [specs] if result.row else []
+                for spec in [] if result.row else specs:    # one to a line, but pictures side by side
+                    if groups and not isinstance(spec[0], str) and not isinstance(groups[-1][-1][0], str):
+                        groups[-1].append(spec)
+                    else:
+                        groups.append([spec])
+                for group in groups:
                     if group:
                         card.buttons(group)
             for note in result.notes:
@@ -1621,10 +1645,14 @@ class Bar:
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.dismissible = not (pending or quick or pin)
+        card.dismissible = not (pending or quick or pin or card.pinned)
         card.pinnable = not (pending or quick) and bool(
             result.items or result.body or result.entries or result.files or result.lines or result.copy
             or result.phrases)
+        if into:
+            card.change(build, icon, seconds)
+            self.restack()
+            return None
         glide = previous if pin else None
         if not (spot or pin):    # whatever was in the middle moves to the corner
             if previous and previous.shown and previous.spot:

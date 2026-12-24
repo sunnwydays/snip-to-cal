@@ -142,7 +142,7 @@ Switching ("use my headphones", "switch output to the monitor", "use the webcam 
 
 ## App volumes
 
-This is Windows' volume mixer. An app is listed while it has sound open, with **(playing)** on the ones making sound now. Clicking one mutes or unmutes it.
+This is Windows' volume mixer. An app is listed while it has sound open, with **(playing)** on the ones making sound now. Clicking one mutes or unmutes it, and the card stays up with the new state. The PC stats and what's playing cards change in place too.
 
 Muting Discord means you stop hearing it. Your mic stays on. "Mute YouTube" mutes the whole browser, because Windows only knows the browser. "Up" and "down" move by 20. Windows remembers an app's level after it closes.
 
@@ -160,11 +160,11 @@ Plain "pause", "next" and "previous" still press the media key, so they're insta
 
 ## PC stats
 
-RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. CPU is measured over 0.7 seconds, as a share of the whole processor. Storage is the drive Windows is on.
+RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured over 0.7 seconds, as a share of the whole processor. Storage is the drive Windows is on.
 
 ## Clipboard history
 
-This is the same list as Win+V: the last ten texts and pictures. The text shows on the card but isn't logged or sent to Haiku. A password you copied can show up there, unless your password manager keeps it out of the history.
+This is the same list as Win+V: the last ten different texts and pictures, with a small view of each picture. They show on the card but aren't logged or sent to Haiku. A password you copied can show up there, unless your password manager keeps it out of the history.
 
 ## Virtual desktops
 

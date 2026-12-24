@@ -12,7 +12,7 @@ import win32api
 
 GB = 2 ** 30
 SAMPLE_S = 0.7          # CPU use is measured over this long
-NAMES = {"svchost.exe": "Windows services", "MemCompression": "Memory compression", "dwm.exe": "Windows desktop",
+NAMES = {"svchost.exe": "Windows services", "Memory Compression": "Memory compression", "dwm.exe": "Windows desktop",
          "explorer.exe": "File Explorer", "MsMpEng.exe": "Windows Defender"}
 _ntdll = ctypes.WinDLL("ntdll")
 
@@ -56,9 +56,10 @@ def program_name(pid, program):
     if program in NAMES:
         return NAMES[program]
     try:
-        return described(psutil.Process(pid).exe())
+        path = psutil.Process(pid).exe()
     except (psutil.Error, OSError):
-        return program.removesuffix(".exe")
+        path = ""
+    return described(path) if path else program.removesuffix(".exe")
 
 
 def _top(amounts, pids, count):
@@ -66,13 +67,15 @@ def _top(amounts, pids, count):
 
 
 def memory_by_app(count=6):
-    """[(app, bytes)], the largest first. All of an app's processes together."""
+    """([(app, bytes)], bytes compressed): the largest first, all of an app's processes together. What Windows has
+    compressed belongs to other apps, but it doesn't say which, so it isn't listed as one."""
     amounts, pids = collections.Counter(), {}
     for pid, program, private, _ in _processes():
         if pid:
             amounts[program] += private
             pids.setdefault(program, pid)
-    return _top(amounts, pids, count)
+    compressed = amounts.pop("Memory Compression", 0)
+    return _top(amounts, pids, count), compressed
 
 
 def cpu(count=6):

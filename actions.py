@@ -8,6 +8,7 @@ import ctypes
 import difflib
 import datetime as dt
 import glob
+import io
 import json
 import math
 import operator
@@ -63,7 +64,7 @@ class Result:
     lines: list = field(default_factory=list)
     ok: bool = True
     files: list = field(default_factory=list)     # paths to pick from
-    buttons: list = field(default_factory=list)   # (label, function returning a Result)
+    buttons: list = field(default_factory=list)   # (label or picture, function returning a Result)
     seconds: int = 5                              # how long the card stays
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
@@ -88,6 +89,7 @@ class Result:
     reminder: str = None        # id of the timer or reminder just set
     phrases: list = field(default_factory=list)   # examples to click into the bar
     shuffle: object = None      # a function that returns other examples
+    live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     private: bool = False       # its buttons show your own text, so what they say isn't logged
 
 # ---------------------------------------------------------------- apps
@@ -894,11 +896,14 @@ def _match_app(found, name):
         hits = [app for app in found if said and test(media.plain(app))]
         if hits:
             return hits
-    return []
+    # Half heard: "S code" is the only one with "code" in its name
+    words = {w for w in re.findall(r"[a-z0-9]+", name.casefold()) if len(w) >= 4}
+    hits = [app for app in found if app != "System sounds" and words & set(re.findall(r"[a-z0-9]+", app.casefold()))]
+    return hits if len(hits) == 1 else []
 
 
-def _mixer(title=None, lines=(), ok=True):
-    """Every app with sound, each a button that mutes or unmutes it."""
+def _mixer(title=None, lines=(), ok=True, order=()):
+    """Every app with sound, each a button that mutes or unmutes it. Those in order stay where they were."""
     def label(app, sessions):
         level, muted = _app_level(sessions)
         return f"{app}  " + ("muted" if muted else f"{level}%" + ("  (playing)" if _sounding(sessions) else ""))
@@ -907,14 +912,13 @@ def _mixer(title=None, lines=(), ok=True):
         now = _app_sessions().get(app)
         if not now:
             return Result(f"{app} has no sound right now", ok=False)
-        done = app_volume(app, muted=not _app_level(now)[1])
-        card = _mixer(done.title)
-        card.undo, card.changed = done.undo, done.changed
-        return card
+        return app_volume(app, muted=not _app_level(now)[1])
     found = _app_sessions()
+    found = {app: found[app] for app in [*(a for a in order if a in found), *(a for a in found if a not in order)]}
     if not found:
         return Result(title or "No apps are using sound", list(lines), ok=ok)
     return Result(title or "App volumes", [*lines, "Click an app to mute or unmute it"], ok=ok, seconds=30,
+                  live=lambda: _mixer(order=list(found)),
                   buttons=[(label(a, s), lambda a=a: toggle(a)) for a, s in list(found.items())[:MAX_LINES]])
 
 
@@ -1086,17 +1090,19 @@ def pc_info(show="usage"):
     if show == "storage":
         free, total = pcstats.disk()
         return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=6)
-    refresh = lambda label, what: (label, lambda: pc_info(what))
+    refresh, live = lambda label, what: (label, lambda: pc_info(what)), lambda: pc_info(show)
     if show == "memory":
         used, total, percent = pcstats.memory()
+        top, compressed = pcstats.memory_by_app()
+        squeezed = [f"{gb(compressed)} more is idle memory from all apps, compressed by Windows to save room"]
         return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
                       items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
-                             for app, n in pcstats.memory_by_app()],
-                      seconds=30, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
+                             for app, n in top],
+                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=30, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
     percent, top = pcstats.cpu()
     if show == "cpu":
         return Result(f"CPU {percent:.0f}%", icon="list", items=[(app, f"{n:.1f}%") for app, n in top if n >= 0.05],
-                      seconds=30, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
+                      live=live, seconds=30, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
     used, total, ram = pcstats.memory()
     free, size = pcstats.disk()
     items = [("CPU", f"{percent:.0f}%"), ("RAM", f"{ram:.0f}%, {used / pcstats.GB:.1f} of {gb(total)}"),
@@ -1104,7 +1110,7 @@ def pc_info(show="usage"):
     level = pcstats.battery()
     if level:
         items.append(("Battery", level))
-    return Result("PC usage", items=items, icon="list", seconds=30, row=True,
+    return Result("PC usage", items=items, icon="list", live=live, seconds=30, row=True,
                   buttons=[refresh("Refresh", "usage"), refresh("RAM by app", "memory"), refresh("CPU by app", "cpu")])
 
 
@@ -1176,20 +1182,14 @@ def control_media(action="info", app=None, seconds=None):
     if not now:
         return _nothing_playing(app)
 
-    def press(do, *more):
-        def act():
-            done = control_media(do, now.app_id, *more)
-            if not done.ok:
-                return done
-            time.sleep(0.4)     # the player needs a moment to say what it is on now
-            card = control_media("info", now.app_id)
-            card.undo, card.changed = done.undo, done.changed
-            return card
-        return act
+    def live():
+        time.sleep(0.4)     # the player needs a moment to say what it is on now
+        return control_media("info", now.app_id)
+    press = lambda do, *more: lambda: control_media(do, now.app_id, *more)
     where = f"{_clock(now.position)} of {_clock(now.length)}" if now.length else ""
     state = " · ".join(filter(None, (_player(now.app_id), "" if now.playing else "paused", where)))
     skips = [("−30 s", press("skip", -30)), ("+30 s", press("skip", 30))] if now.can_seek else []
-    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20, row=True,
+    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20, row=True, live=live,
                   buttons=[("Prev", press("previous")), *skips[:1],
                            ("Pause", press("pause")) if now.playing else ("Play", press("play")),
                            *skips[1:], ("Next", press("next"))])
@@ -1485,8 +1485,24 @@ def fill_clipboard(args, said):
         filled[key] = [fill(v) for v in args[key]] if isinstance(args[key], list) else fill(args[key])
     return filled, None
 
+async def _clipboard_picture(content):
+    """(a small copy of the picture, what tells it from others), or (None, None) if it can't be read."""
+    from PIL import Image
+    from winrt.windows.storage.streams import Buffer, InputStreamOptions
+    try:
+        stream = await (await content.get_bitmap_async()).open_read_async()
+        data = Buffer(stream.size)
+        await stream.read_async(data, stream.size, InputStreamOptions.NONE)
+        data = bytes(data)
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+    except (OSError, ValueError):
+        return None, None
+    img.thumbnail((640, 640))
+    return img, hash(data)
+
+
 def _clipboard_items():
-    """What you copied, newest first, or None if Windows doesn't keep a history. Password managers can leave
+    """What you copied, newest first, each once: [(text or picture, function that copies it)], or None if Windows doesn't keep a history. Password managers can leave
     theirs out of it."""
     from winrt.windows.applicationmodel.datatransfer import Clipboard, ClipboardHistoryItemsResultStatus as Status
     from winrt.windows.applicationmodel.datatransfer import SetHistoryItemAsContentStatus as Copied
@@ -1496,17 +1512,23 @@ def _clipboard_items():
         got = await Clipboard.get_history_items_async()
         if got.status != Status.SUCCESS:
             return None
-        items = []
+        items, seen = [], set()
+
+        def add(shown, same, copy):
+            if same not in seen:
+                seen.add(same)
+                items.append((shown, copy))
         for item in list(got.items):
             if len(items) == MAX_LINES:
                 break
             if item.content.contains(Formats.text):
                 text = await item.content.get_text_async()
                 if text.strip():
-                    items.append((" ".join(text[:500].split()), lambda text=text: set_clipboard(text)))
+                    add(" ".join(text[:500].split()), text, lambda text=text: set_clipboard(text))
             elif item.content.contains(Formats.bitmap):
-                items.append((f"Picture, copied at {item.timestamp.astimezone():%H:%M}", lambda item=item:
-                              Clipboard.set_history_item_as_content(item) == Copied.SUCCESS))
+                img, same = await _clipboard_picture(item.content)
+                add(img or f"Picture, copied at {item.timestamp.astimezone():%H:%M}", same or item.id, lambda item=item:
+                    Clipboard.set_history_item_as_content(item) == Copied.SUCCESS)
         return items
     return asyncio.run(read())
 
@@ -1526,9 +1548,9 @@ def show_clipboard():
         if not copy():
             return Result("The clipboard is busy. Ask again", ok=False)
         return Result("Copied again", ["Paste it with Ctrl+V"], seconds=3)
-    label = lambda text: text if len(text) <= 55 else text[:54] + "…"
+    label = lambda shown: shown if not isinstance(shown, str) or len(shown) <= 55 else shown[:54] + "…"
     return Result("What you copied", ["Click one to copy it again"], private=True, seconds=30,
-                  buttons=[(label(text), lambda copy=copy: again(copy)) for text, copy in items])
+                  buttons=[(label(shown), lambda copy=copy: again(copy)) for shown, copy in items])
 
 
 def clipboard_history_phrase(words):
