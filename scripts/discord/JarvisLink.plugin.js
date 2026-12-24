@@ -12,6 +12,7 @@ const RETRY_MS = 2000;
 const TIMEOUT_MS = 60000; // must be a number: "no limit" falls back to Node's 5 seconds
 const DM = 1;
 const GROUP = 3;
+const EPOCH = 1420070400000; // Discord ids hold the time they were made, counted from 2015
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,7 +64,7 @@ module.exports = class JarvisLink {
   }
 
   async work(job) {
-    const jobs = { chats: this.chats, open: this.open, send: this.send, delete: this.remove };
+    const jobs = { chats: this.chats, open: this.open, send: this.send, delete: this.remove, read: this.read, unread: this.unread };
     try {
       if (!Object.hasOwn(jobs, job.do)) throw new Error(`JarvisLink can't do "${job.do}"`);
       return { id: job.id, value: await jobs[job.do].call(this, job) };
@@ -157,5 +158,69 @@ module.exports = class JarvisLink {
   async remove({ channel, message }) {
     await this.module('deleteMessage', 'sendMessage').deleteMessage(channel, message);
     return true;
+  }
+
+  // ---------- reading: none of this opens a chat or marks anything as read ----------
+
+  // Without a connection the unread counts are old, and "nothing new" would be a guess.
+  online() {
+    if (!this.store('GatewayConnectionStore').isConnected()) throw new Error("Discord isn't connected right now");
+  }
+
+  unreadIn(channel) {
+    const reads = this.store('ReadStateStore');
+    const count = reads.getMentionCount(channel); // in a DM or group, every message counts as a mention
+    if (count) return count;
+    if (this.store('UserGuildSettingsStore').isChannelMuted(null, channel)) return 0;
+    return reads.hasUnread(channel) ? Math.max(1, reads.getUnreadCount(channel)) : 0;
+  }
+
+  // The latest messages, newest first, straight from Discord's server.
+  async latest(channel, limit) {
+    const http = BdApi.Webpack.getByKeys('get', 'post', 'put', 'patch', 'del', { searchExports: true });
+    if (!http) throw new Error('Discord has changed: no web requests');
+    const res = await http.get({ url: `/channels/${channel}/messages`, query: { limit } });
+    if (!Array.isArray(res?.body)) throw new Error("Discord didn't return the messages");
+    const me = this.store('UserStore').getCurrentUser().id;
+    return res.body.map((m) => ({
+      author: this.person(m.author.id)?.title || m.author.global_name || m.author.username,
+      mine: m.author.id === me, at: Date.parse(m.timestamp), text: this.words(m),
+    }));
+  }
+
+  // A message as plain text: names instead of ids, and a word for what isn't text.
+  words(m) {
+    if (m.type === 3) return '[call]';
+    const names = Object.fromEntries((m.mentions || []).map((u) => [u.id, u.global_name || u.username]));
+    const text = (m.content || '')
+      .replace(/<@!?(\d+)>/g, (_, id) => `@${names[id] || 'someone'}`)
+      .replace(/<#(\d+)>/g, (_, id) => `#${this.store('ChannelStore').getChannel(id)?.name || 'channel'}`)
+      .replace(/<a?(:\w+:)\d+>/g, '$1');
+    const extras = (m.attachments || []).map((a) => (/^image/.test(a.content_type || '') ? '[picture]' : `[${a.filename || 'file'}]`));
+    if (m.sticker_items?.length) extras.push('[sticker]');
+    if (m.poll) extras.push('[poll]');
+    if (!text && !extras.length) extras.push(m.message_snapshots ? '[forwarded message]' : m.embeds?.length ? '[link]' : '[no text]');
+    return [text, ...extras].filter(Boolean).join(' ');
+  }
+
+  async read({ channel, limit }) {
+    this.online();
+    return { unread: this.unreadIn(channel), messages: await this.latest(channel, limit) };
+  }
+
+  // Chats with something new, the latest first, and the last message of the first few. "limit" is how many.
+  async unread({ limit, channels = [] }) {
+    this.online();
+    const all = this.chats({ channels }).filter((c) => c.id).map((c) => ({ ...c, unread: this.unreadIn(c.id) })).filter((c) => c.unread);
+    const at = (id) => Number(BigInt(this.store('ReadStateStore').lastMessageId(id) || 0) >> 22n) + EPOCH;
+    all.sort((a, b) => at(b.id) - at(a.id));
+    const shown = await Promise.all(all.slice(0, limit).map(async (c) => {
+      try {
+        return { ...c, last: (await this.latest(c.id, 1))[0] || null };
+      } catch {
+        return { ...c, last: null }; // still say that it is unread
+      }
+    }));
+    return { total: all.length, chats: shown };
   }
 };

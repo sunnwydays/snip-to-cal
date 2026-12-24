@@ -1,8 +1,9 @@
-"""Send Discord messages from the bar, through the plugin discord_link.py talks to.
+"""Send and check Discord messages from the bar, through the plugin discord_link.py talks to.
 
 Names are matched here, on this PC. A message goes to the exact chat the popup named, once, and what it says is never
-logged, saved or repeated by "again".
+logged, saved or repeated by "again". Received messages are only shown: nothing in them is acted on or sent to Haiku.
 """
+import datetime as dt
 import difflib
 import json
 import re
@@ -10,7 +11,8 @@ import threading
 from pathlib import Path
 
 import discord_link
-from actions import Result
+import reminders
+from actions import ANSWER_S, Result
 from discord_link import Failed, Lost, Offline
 
 FILE = Path(__file__).resolve().parent / "discord_names.json"    # your short names: {"lab": a channel's link or a username}
@@ -18,6 +20,9 @@ SEND_S = 5          # how long the popup waits for Cancel
 LONGEST = 2000      # characters Discord takes without Nitro
 MAX_WORDS = 5       # in a name
 MAX_CHOICES = 5
+MAX_CHATS = 5       # with something new, on one card
+MAX_MESSAGES = 10   # of one person
+PREVIEW = 160       # characters of a message when several chats are listed
 CLOSE = 0.75        # how alike a name must look to be asked about, 1 being the same
 
 NOT_PEOPLE = r"(?!(?:me|us|claude|codex|gemini|muse|arlo|haiku|jarvis)\b)"
@@ -31,6 +36,20 @@ SEND = [re.compile(rf"\s*{PLEASE}send\s+{NOT_PEOPLE}(?P<name>\S+(?:\s+\S+){{0,4}
 GAP = r"(?:\s|[,.:;!?–—-]+(?=\s))*"       # punctuation counts only before a space, so ":)" is kept
 JOIN = re.compile(rf"{GAP}(?:(?:on|in) discord\b{GAP})?(?:(?:saying|to say|and say)\b(?:\s+that\b)?{GAP}|"
                   r"that\s+(?=(?:i|i['’]\w+|we|we['’]\w+|he|she|they|you|it|my|the|there)\b))?", re.I)
+ANYONE = r"(?:any ?(?:one|body)|some(?:one|body))"
+WROTE = (r"(?:message|messaged|dm|dmed|dm'd|text|texted|reply|replied|respond|responded|write|written|wrote|send|sent|"
+         r"answer|answered|get back|gotten back)")
+END = r"(?: (?:to )?me)?(?: (?:anything|something|a (?:message|dm|text)))?(?: back)?(?: yet)?"
+MINE = r"(?: my| the)?(?: new| unread| latest| last| recent)?"
+MESSAGES = r"(?:(?:discord )?(?:messages?|dms?)|discord)"
+CHECK = [re.compile(p) for p in (
+    rf"(?:did|has|have) (?P<who>.+?) {WROTE}{END}",                              # did Alex message me
+    rf"(?:any|(?:are there|is there|do i have|have i got|did i get) (?:any|a))(?: new| unread)? (?:discord )?(?:messages?|dms?)"
+    r"(?: from (?P<who>.+))?",                                                   # any new messages from Alex
+    rf"(?:check|check for|show|show me|read|read me|see){MINE} (?:discord )?(?:messages?|dms?)(?: from (?P<who>.+))?",
+    r"check(?: my)? discord|what's new|who (?:has )?(?:messaged|dmed|dm'd|texted) me",
+    rf"what did (?P<who>.+?) (?:just )?(?:say|send|write|message|text|dm|reply)(?: (?:to )?me)?",
+    rf"(?:new|unread) (?:discord )?(?:messages?|dms?)(?: from (?P<who>.+))?")]
 ENDS = re.compile(r"[.,:;!?]$")
 
 
@@ -43,26 +62,40 @@ def parse(text):
             if "name" in found:
                 return {"do": "send", "name": found["name"], "text": _message(found["text"])}
             return {"do": "send", "rest": found["rest"].strip()}
+    words = " ".join(re.sub(r"[,!?]|\.(?=\s|$)", " ", text.casefold().replace("’", "'")).split())
+    words, on_discord = re.subn(r"^on discord | (?:on|in) discord$", "", re.sub(r"^(?:please|can you|could you) | please$", "", words))
+    for pattern in CHECK:
+        m = pattern.fullmatch(words)
+        if m and (words != "what's new" or on_discord):
+            name = m.groupdict().get("who")
+            if name and re.fullmatch(r"(?:i|you|we|they|he|she|it|that|this)", name):    # "did you send it"
+                return None
+            return {"do": "check", "name": None if not name or re.fullmatch(ANYONE, name) else name}
     return None
 
 
 def run(asked):
     """Do what parse() found and return a card. Nothing about it is logged."""
+    what = {k: v for k, v in asked.items() if k != "do"}
     try:
-        result = send(**{k: v for k, v in asked.items() if k != "do"})
+        result = send(**what) if asked["do"] == "send" else check(**what)
     except (Offline, Lost, Failed) as e:
-        result = trouble(e)
+        result = trouble(e, asked["do"])
     result.unlogged = True
     return result
 
 
-def trouble(e):
+def trouble(e, do="send"):
+    """The card when it didn't get as far as an answer. It must never read like "nothing new"."""
+    checking = do == "check"
+    so = "I couldn’t check." if checking else "Nothing was sent."
     if isinstance(e, Offline):
-        return Result("Can’t reach Discord", ["Open Discord, then ask again. Nothing was sent."], ok=False, seconds=12,
+        return Result("Can’t reach Discord", [f"{so} Open Discord, then ask again."], ok=False, seconds=12,
                       buttons=[("Open Discord", _open_discord)], unlogged=True)
     if isinstance(e, Lost):
-        return Result("Discord didn’t answer", ["Nothing was sent. Try again in a moment."], ok=False, seconds=12, unlogged=True)
-    return Result("Discord couldn’t do that", [str(e)], ok=False, seconds=12, unlogged=True)
+        return Result("Discord didn’t answer", [f"{so} Try again in a moment."], ok=False, seconds=12, unlogged=True)
+    return Result("Couldn’t check Discord" if checking else "Discord couldn’t do that", [str(e)], ok=False, seconds=12,
+                  unlogged=True)
 
 
 def _open_discord():
@@ -236,16 +269,78 @@ def send(rest=None, name=None, text=""):
     return which(hits, exact, name, lambda chat: confirm(chat, text), text)
 
 
-def which(hits, exact, name, act, quote=""):
+def which(hits, exact, name, act, quote="", do="send"):
     """Ask which chat was meant. Nothing happens until one is clicked."""
     def picked(chat):
         try:
             return act(chat)
         except (Offline, Lost, Failed) as e:
-            return trouble(e)
+            return trouble(e, do)
     more = len(hits) - MAX_CHOICES
     lines = [f"“{quote}”"] if quote else []
     if more > 0:
         lines.append(f"{more} more match. Say more of the name, or the username.")
     return Result(f"Which {name}?" if exact else f"Nobody is called exactly “{name}”. Did you mean…", lines, seconds=30, ok=exact,
                   buttons=[(who(c), lambda c=c: picked(c)) for c in hits[:MAX_CHOICES]], unlogged=True)
+
+
+# ---------------------------------------------------------------- checking
+
+def when(ms):
+    return reminders.time_text(dt.datetime.fromtimestamp(ms / 1000))
+
+
+def short(text):
+    text = " ".join(text.split())
+    return text if len(text) <= PREVIEW else text[:PREVIEW].rstrip() + "…"
+
+
+def check(name=None):
+    """What is new from one chat, or from everyone. It leaves everything unread."""
+    if name is None:
+        return check_all()
+    chats = load_chats()
+    hits = called(name, chats)
+    if len(hits) == 1:
+        return check_chat(hits[0])
+    exact = bool(hits)
+    hits = hits or [c for _, c in like(name, chats)]
+    if not hits:
+        return Result(f"No Discord chat called “{name}”", ["I couldn’t check."], ok=False, seconds=8)
+    return which(hits, exact, name, check_chat, do="check")
+
+
+def check_chat(chat):
+    to = chat["title"]
+    if not chat["id"]:
+        return Result(f"Nothing from {to}", ["You have no chat with them yet."], seconds=8, unlogged=True)
+    got = discord_link.ask("read", timeout=12, channel=chat["id"], limit=MAX_MESSAGES)
+    theirs = [m for m in got["messages"] if not m["mine"]]
+    group = chat["kind"] != "dm"
+
+    def said(m):
+        return f"{m['author']}: {m['text']}" if group else m["text"]
+    new = theirs[:got["unread"]]
+    if new:
+        more = got["unread"] - len(new)
+        return Result(to, items=[(said(m), when(m["at"])) for m in reversed(new)], subtitle=f"{got['unread']} new",
+                      footer=f"+ {more} earlier" if more > 0 else "", seconds=ANSWER_S, unlogged=True)
+    last = [f"Last message, {when(theirs[0]['at'])}: {short(said(theirs[0]))}"] if theirs else []
+    return Result(f"Nothing new from {to}", last, seconds=12, unlogged=True)
+
+
+def check_all():
+    channels = [number for number, _ in short_names().values() if number]
+    got = discord_link.ask("unread", timeout=15, limit=MAX_CHATS, channels=channels)
+    if not got["total"]:
+        return Result("No new Discord messages", seconds=5, unlogged=True)
+    entries = []
+    for c in got["chats"]:
+        last, detail = c["last"], "Couldn’t load the message"
+        if last:
+            by = f"{'You' if last['mine'] else last['author']}: " if c["kind"] != "dm" or last["mine"] else ""
+            detail = f"{by}{short(last['text'])} · {when(last['at'])}"
+        entries.append((f"{c['title']} · {c['unread']} new", detail, None, []))
+    more, n = got["total"] - len(entries), got["total"]
+    return Result(f"{n} chat{'s' if n > 1 else ''} with new messages", [f"+ {more} more"] if more > 0 else [],
+                  entries=entries, seconds=ANSWER_S, unlogged=True)
