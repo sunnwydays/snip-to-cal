@@ -1237,7 +1237,7 @@ class Card:
         self.working = threading.Lock()     # held while one of its buttons does its job
         self._thumbs = {}       # (picture, width, height) -> it at that size with round corners
         self._pin_hit = None    # (x0, y0, x1, y1)
-        self.voice_tips = None  # button name -> (unpinned, pinned): the words to add to its hover label
+        self.voice_tips = None  # button name -> (unpinned, pinned): the words its hover label says instead
         make_dpi_aware()
         if not parent:
             load_fonts()
@@ -1667,7 +1667,7 @@ class Card:
             tips[("close",)] = ("Close", self._close_hit)
             for key, (name, box) in list(tips.items()):
                 if self.voice_tips and key[0] in self.voice_tips:
-                    tips[key] = (f"{name} · {self.voice_tips[key[0]][self.pinned]}", box)
+                    tips[key] = (self.voice_tips[key[0]][self.pinned], box)     # the words say what it does
             for i, (icon, name, _) in reversed(list(enumerate(self._tools))):
                 cx0 -= csz + px(6)
                 hov = self._hover_key == ("tool", i)
