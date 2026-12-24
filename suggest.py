@@ -104,7 +104,7 @@ def shortcut_rows(shortcut, text, typed=""):
     word = shortcuts.find_word(typed.strip())
     s, query = shortcuts.resolve(shortcut, typed, text) if word else (shortcut, text)
     row = Row(s.icon, s.title(query), ask=s.said(query), call=s.call(query))
-    if not word:
+    if not word or s.kind == "muse":
         return [row]
     full = typed + text
     ask = Row(ASK, full, "Ask", ask=full)
@@ -119,6 +119,10 @@ def shortcut_rows(shortcut, text, typed=""):
 def typed_rows(text):
     """What to show for the text so far. The first row is what Enter does."""
     if (question := muse.parse(text)) is not None:
+        if not question:
+            shortcut = shortcuts.find(text) or shortcuts.find_word(text)
+            if shortcut and shortcut.kind == "muse":
+                return [Row(ASK, shortcut.label, "Space", shortcut=shortcut)]
         return [Row(ASK, question or "…", "Ask Muse", ask=text)]
     meant = corrections.is_correction(text)
     asked = agents.parse(corrections.without_meant(text))

@@ -18,6 +18,7 @@ DEFAULTS = {
     "s": {"name": "Google", "url": actions.SEARCH_URL + "%s", "words": ["search"]},
     "yt": {"name": "YouTube", "url": "https://www.youtube.com/results?search_query=%s"},
     "f": {"name": "Files", "find": True},
+    "m": {"name": "Muse", "muse": True, "words": ["ask muse"]},
 }
 GOOGLE = DEFAULTS["s"]["url"]
 FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
@@ -27,25 +28,29 @@ FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
 class Shortcut:
     key: str
     name: str
-    kind: str       # "add_to", "url" or "find"
+    kind: str       # "add_to", "url", "find" or "muse"
     target: str     # the Dash category, or the address with %s where the words go
     words: tuple = ()   # whole words that turn it on too, besides its name
 
     @property
     def label(self):
-        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "find": "Find files"}[self.kind]
+        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "find": "Find files",
+                "muse": "Ask Muse"}[self.kind]
 
     @property
     def hint(self):
         return {"add_to": "Type or say what to add", "url": "Type or say what to search for",
-                "find": "Type or say part of the name"}[self.kind]
+                "find": "Type or say part of the name", "muse": "Type or say your question"}[self.kind]
 
     @property
     def icon(self):
-        return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "find": "file"}[self.kind]
+        return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "find": "file",
+                "muse": "ask"}[self.kind]
 
     def title(self, text):
         """The row that says what Enter does."""
+        if self.kind == "muse":
+            return text
         if self.kind == "url" and copied(text):
             return f"Search {self.name} for what you copied"
         if self.kind == "add_to" and text.lower() == "list":
@@ -55,6 +60,8 @@ class Shortcut:
 
     def said(self, text):
         """The same request in words, for the log. Choosing it again under Recent sends these."""
+        if self.kind == "muse":
+            return f"Ask Muse {text}"
         if self.target == GOOGLE:
             return f"google {text}"
         if self.kind == "add_to" and text.lower() == "list":
@@ -63,7 +70,9 @@ class Shortcut:
                 "find": f"find {text}"}[self.kind]
 
     def call(self, text):
-        """(tool, input) that does it, without Haiku."""
+        """(tool, input), or None to route the explicit request outside tool replay."""
+        if self.kind == "muse":
+            return None
         if self.kind == "add_to" and text.lower() == "list":    # "buy list" is asking for it
             return "read_notes", {"category": self.target, "search": None, "open_only": False}
         if self.kind == "add_to":
@@ -91,7 +100,7 @@ def _parse(data):
         return [], "It should be a list of shortcuts in { }"
     found, problem = [], None
     for key, item in data.items():
-        kinds = [k for k in ("add_to", "url", "find") if isinstance(item, dict) and item.get(k)]
+        kinds = [k for k in ("add_to", "url", "find", "muse") if isinstance(item, dict) and item.get(k)]
         name = item.get("name") if isinstance(item, dict) else None
         words = item.get("words", []) if isinstance(item, dict) else []
         if not key or key.split() != [key]:
@@ -101,8 +110,8 @@ def _parse(data):
         elif not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
             problem = f"“{key}”: words should look like [\"search\", \"look up\"]"
         elif len(kinds) != 1:
-            problem = f"“{key}” needs one of add_to, url or find"
-        elif kinds[0] != "find" and not isinstance(item[kinds[0]], str):
+            problem = f"“{key}” needs one of add_to, url, find or muse"
+        elif kinds[0] in ("add_to", "url") and not isinstance(item[kinds[0]], str):
             problem = f"“{key}”: {kinds[0]} should be text in quotes"
         elif kinds[0] == "url" and ("%s" not in item["url"] or not actions.web_link(item["url"])):
             problem = f"“{key}” needs a web address with %s where the words go"

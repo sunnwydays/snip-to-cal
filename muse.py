@@ -25,10 +25,13 @@ UNCERTAIN = "Connection lost. Check Muse before asking again."
 
 
 def parse(text):
-    """Require a whole prefix so mute, museum and m.example.com stay local."""
+    """Accept a leading command or a trailing spoken address. Only the prefix can be abbreviated."""
     match = re.fullmatch(r"\s*(?:ask\s+muse|muse|m)(?:[,:]|[.!?]+(?=\s|$)|\s|$)\s*(.*)", text, re.I | re.S)
     if match:
         return match[1].strip()
+    suffix = re.search(r"(?:\s+|,\s*)(?:ask\s+)?muse[.!?,]*\s*$", text, re.I)
+    if suffix:
+        return text[:suffix.start()].strip()
 
 
 def exchange(**data):
