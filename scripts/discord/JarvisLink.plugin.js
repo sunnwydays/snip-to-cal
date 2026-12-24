@@ -1,0 +1,125 @@
+/**
+ * @name JarvisLink
+ * @author sunny
+ * @version 1.0.0
+ * @description Lets Jarvis on this PC look up chats, send a message you asked for, and show recent ones.
+ */
+
+// Keeps one request open to Jarvis (discord_link.py). Its answer is the next job, and the job's result goes in the
+// next request. A job is never done twice, and a result that can't be delivered is dropped.
+
+const RETRY_MS = 2000;
+const TIMEOUT_MS = 60000; // must be a number: "no limit" falls back to Node's 5 seconds
+const DM = 1;
+const GROUP = 3;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+module.exports = class JarvisLink {
+  start() {
+    this.running = { on: true, abort: null };
+    this.loop(this.running);
+  }
+
+  stop() {
+    this.running.on = false;
+    this.running.abort?.abort();
+  }
+
+  async loop(run) {
+    let result = null;
+    while (run.on) {
+      try {
+        const job = await this.next(run, result);
+        result = null;
+        if (run.on && job.id) result = await this.work(job);
+      } catch {
+        result = null;
+        if (run.on) await sleep(RETRY_MS); // Jarvis is closed
+      }
+    }
+  }
+
+  async next(run, result) {
+    // Read each time: the port and key change whenever Jarvis starts.
+    const file = require('path').join(process.env.LOCALAPPDATA, 'Jarvis', 'Discord', 'link.json');
+    const { port, key } = JSON.parse(require('fs').readFileSync(file, 'utf8'));
+    const body = JSON.stringify(result);
+    run.abort = new AbortController();
+    const res = await BdApi.Net.fetch(`http://127.0.0.1:${port}/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': String(new TextEncoder().encode(body).length), // without it the body is sent in chunks
+        'X-Jarvis-Key': key,
+      },
+      body,
+      timeout: TIMEOUT_MS,
+      redirect: 'error',
+      signal: run.abort.signal,
+    });
+    if (res.status !== 200) throw new Error(`Jarvis said ${res.status}`);
+    return res.json();
+  }
+
+  async work(job) {
+    const jobs = { chats: this.chats };
+    try {
+      if (!Object.hasOwn(jobs, job.do)) throw new Error(`JarvisLink can't do "${job.do}"`);
+      return { id: job.id, value: await jobs[job.do].call(this, job) };
+    } catch (err) {
+      return { id: job.id, error: err?.body?.message || err?.message || String(err) };
+    }
+  }
+
+  // ---------- Discord ----------
+  store(name) {
+    const store = BdApi.Webpack.getStore(name);
+    if (!store) throw new Error(`Discord has changed: no ${name}`);
+    return store;
+  }
+
+  // How a person or a chat is shown: { id: channel id or null, user, kind, title, handle, names }.
+  person(userId, channelId) {
+    const u = this.store('UserStore').getUser(userId);
+    if (!u) return null;
+    const nick = this.store('RelationshipStore').getNickname(userId);
+    return {
+      id: channelId || null, user: userId, kind: 'dm', title: nick || u.globalName || u.username,
+      handle: `@${u.username}`, names: [nick, u.globalName, u.username].filter(Boolean),
+    };
+  }
+
+  describe(channel) {
+    if (channel.type === DM) return this.person(channel.recipients[0], channel.id);
+    if (channel.type === GROUP) {
+      const people = channel.recipients.map((id) => this.person(id)?.title).filter(Boolean);
+      return {
+        id: channel.id, user: null, kind: 'group', title: channel.name || people.join(', '),
+        handle: `group of ${channel.recipients.length + 1}`, names: channel.name ? [channel.name] : [],
+      };
+    }
+    const guild = this.store('GuildStore').getGuild(channel.guild_id);
+    return {
+      id: channel.id, user: null, kind: 'channel', title: `#${channel.name}`, handle: guild?.name || 'server', names: [],
+    };
+  }
+
+  // Friends, open DMs and group chats, newest first, plus the server channels Jarvis has a short name for.
+  chats({ channels = [] }) {
+    const ChannelStore = this.store('ChannelStore');
+    const out = [];
+    const seen = new Set();
+    for (const c of ChannelStore.getSortedPrivateChannels()) {
+      if (c.type !== DM && c.type !== GROUP) continue;
+      if (c.type === DM) seen.add(c.recipients[0]);
+      out.push(this.describe(c));
+    }
+    for (const id of this.store('RelationshipStore').getFriendIDs()) if (!seen.has(id)) out.push(this.person(id));
+    for (const id of channels) {
+      const c = ChannelStore.getChannel(id);
+      if (c && c.type !== DM && c.type !== GROUP) out.push(this.describe(c));
+    }
+    return out.filter(Boolean);
+  }
+};

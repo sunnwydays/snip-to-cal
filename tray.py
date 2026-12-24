@@ -21,6 +21,7 @@ from PIL import Image
 
 import actions
 import corrections
+import discord_link
 import shortcuts
 from bar import Bar
 
@@ -70,6 +71,7 @@ def main():
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
         return
     load_dotenv(ROOT / ".env")
+    discord_link.start()
     bar = Bar()
 
     again = []
