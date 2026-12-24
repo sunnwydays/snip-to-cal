@@ -31,6 +31,19 @@ BANK = {
         ("is it going to snow tomorrow", "when is the next full moon"),
         ("open github.com",),
     ],
+    "Virtual desktops": [
+        ("switch to desktop 2", "next desktop"),
+        ("move this to desktop 2", "move this to the next desktop"),
+        ("bring Notepad here",),
+        ("what's on my other desktop?", "what's on desktop 2"),
+    ],
+    "Audio devices": [
+        ("what's my current output device", "which mic am I using"),
+        ("what audio output devices are there", "list my mics"),
+        ("use my headphones", "switch output to the monitor"),
+        ("what's my volume", "check my mic volume"),
+        ("mute my mic", "am I muted?", "mic volume 70"),
+    ],
     "Sound and PC": [
         ("volume up", "mute"),
         ("pause", "next song"),
