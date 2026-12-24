@@ -1453,7 +1453,7 @@ class Bar:
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
         if VOICE_DISMISS_S:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
-                               "undo": ("Say “undo”", "Say “undo”"),
+                               "undo": ("Say “Undo”", "Say “Undo”"),
                                "close": ("Say “ok”, “close”, or “dismiss”", "Say “close” or “dismiss”")}
         if into:
             pass
