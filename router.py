@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import corrections
+import media
 import memory
 import muse
 import shortcuts
@@ -80,7 +81,7 @@ TOOLS = [
     _tool("open_url", "Open a website in the browser. Only when no installed app is what they named.",
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
     _tool("control_pc", "Volume, media playback, locking or sleeping this PC. Not shutting down or restarting, and "
-                        "not an exact volume level or brightness.",
+                        "not an exact volume level, one app's volume or brightness.",
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
     _tool("copy_text", "Read the text in a part of the screen, which the user then drags around, and copy it. For "
                        "'copy the text from that picture' or 'grab these words'. Not for text already copied."),
@@ -173,6 +174,29 @@ TOOLS = [
           strict=False,
           on={"type": "boolean", "description": "false only to turn it off"},
           strength={"type": ["integer", "null"], "description": "0 to 100, only if they say how strong. Else null"}),
+    _tool("app_volume", "Set or mute the volume of one app, leaving the rest, or show the volume of each app and which "
+                        "are making sound.", strict=False,
+          app={**OPT, "description": "The app, or null to show them all. A site such as YouTube is fine"},
+          level={"type": ["integer", "null"], "description": "0 to 100, else null"},
+          change={"type": ["integer", "null"], "description": "How much louder (20) or quieter (-20), else null"},
+          muted={"type": ["boolean", "null"], "description": "true to mute, false to unmute, else null"}),
+    _tool("set_brightness", "Set the brightness of the screens or one of them, or show it (level and change null).",
+          strict=False,
+          level={"type": ["integer", "null"], "description": "0 to 100, else null"},
+          change={"type": ["integer", "null"], "description": "How much brighter (20) or dimmer (-20), else null"},
+          screen={"type": ["string", "null"], "enum": [*actions.SCREENS, None],
+                  "description": "Only if they name one, else null for all"}),
+    _tool("pc_info", "Show how busy this PC is (CPU, RAM), which apps take the most, its battery, free storage or specs.",
+          strict=False,
+          show={"type": "string", "enum": actions.PC_INFO,
+                "description": "'usage' for how busy it is, 'memory' or 'cpu' for which apps take the most of it"}),
+    _tool("show_clipboard", "Show the last things the user copied, to copy one again.", strict=False),
+    _tool("control_media", "Show what is playing, or control it: one app's playback, or skipping within it. Plain "
+                           "pause, next and previous are control_pc.", strict=False,
+          action={"type": "string", "enum": ["info", *media.ACTIONS, "skip", "go_to"],
+                  "description": "'skip' moves by seconds, 'go_to' goes to a time in it"},
+          app={**OPT, "description": "The app or site, only if they name one. Else null"},
+          seconds={"type": ["number", "null"], "description": "For skip, below 0 to go back. For go_to, the time"}),
     _tool("answer", "Answer on a card: arithmetic, unit conversions, and short facts that don't change over time. "
                     "Anything current or local is search_web.", strict=False,
           expression={**STR, "description": "For sums and conversions, a Python expression to work out, e.g. "
@@ -188,7 +212,7 @@ TOOLS = [
     _tool("again", "Do the last request once more.", strict=False),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
                      "searching email, controlling other things inside apps, "
-                     "shutting down or restarting, brightness.",
+                     "shutting down or restarting.",
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
@@ -256,6 +280,14 @@ Examples:
 - "am I muted" or "how loud is my mic" -> audio_info device "mic", show "volume"
 - "put the sound on my headphones" -> set_audio_device device "output", name "headphones"
 - "mute my mic" or "stop them hearing me" -> set_mic level null, muted true
+- "mute Discord" or "shut Discord up" -> app_volume app "Discord", level null, change null, muted true
+- "what's making that noise" -> app_volume app null, level null, change null, muted null
+- "my left monitor is too bright" -> set_brightness level null, change -20, screen "left"
+- "why is my laptop so slow" -> pc_info "usage"
+- "which app is using the most memory" -> pc_info "memory"
+- "what was the thing I copied earlier" -> show_clipboard
+- "stop the YouTube video" -> control_media action "pause", app "YouTube", seconds null
+- "I missed that, back it up half a minute" -> control_media action "skip", app null, seconds -30
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
@@ -378,7 +410,7 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.remind(**args, said=words)
     if name == "answer":
         return actions.answer(**args, said=words)
-    if name in ("close_app", "move_windows", "pin_window", "go_back", "close_tabs"):
+    if name in ("close_app", "move_windows", "pin_window", "go_back", "close_tabs", "set_brightness"):
         return getattr(actions, name)(**args, front=front)
     if name == "undo":
         return undo_last()
@@ -416,6 +448,7 @@ def merge(results):
     undos = [r.undo for r in results if r.undo]
     if undos:
         merged.undo = lambda: [fn() for fn in reversed(undos)] and None
+    merged.private = any(r.private for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
         merged.body, merged.lines, merged.seconds = "\n".join(lines), [], actions.ANSWER_S
@@ -468,8 +501,8 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about help, windows, projects, tabs, volume, audio devices,
-    Night light, timers, sums, undo and again, else None."""
+    """(tool, input) for set phrases about help, windows, projects, tabs, volume, audio devices, brightness,
+    what is playing, the PC, the clipboard, Night light, timers, sums, undo and again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
         return worked_out
@@ -523,6 +556,11 @@ def phrase_call(text):
     m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")
     if m:
         return "set_volume", {"level": int(m[1])}
+    for phrase in (actions.app_volume_phrase, actions.brightness_phrase, actions.pc_info_phrase, actions.media_phrase,
+                   actions.clipboard_history_phrase):
+        call = phrase(words)
+        if call:
+            return call
     light = r"(?:the |my )?night ?light"
     m = match(rf"(?:turn |switch )?{light} (on|off)") or match(rf"(?:turn|switch) (on|off) {light}")
     if m:
@@ -589,6 +627,7 @@ def shows_itself(text, call=None):
     return bool(calls) and len(calls) == 1 and (
         calls[0][0] in ("search_web", "open_url", "set_volume", "set_night_light", "go_back", "move_windows",
                         "switch_desktop", "start_timer")
+        or calls[0][0] == "set_brightness" and any(calls[0][1].get(k) is not None for k in ("level", "change"))
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 

@@ -3,6 +3,7 @@
 Each action returns a Result, which bar.py shows as a card (or as a pick list for files).
 """
 import ast
+import asyncio
 import ctypes
 import difflib
 import datetime as dt
@@ -22,12 +23,16 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
+import psutil
 import win32api
 import win32clipboard
 import win32con
 import win32gui
 
+import brightness
+import media
 import nightlight
+import pcstats
 import phrases
 import reminders
 import screen
@@ -75,6 +80,7 @@ class Result:
     reminder: str = None        # id of the timer or reminder just set
     phrases: list = field(default_factory=list)   # examples to click into the bar
     shuffle: object = None      # a function that returns other examples
+    private: bool = False       # its buttons show your own text, so what they say isn't logged
 
 # ---------------------------------------------------------------- apps
 
@@ -835,6 +841,379 @@ def audio_phrase(words):
         return switch(m[1], *(["mic"] if {"mic", "microphone"} & set(m[1].split()) else ["output", "mic"]))
     return None
 
+# ---------------------------------------------------------------- the volume of each app
+
+STEP = 20       # "turn Discord down", "dim the screen"
+
+
+def _app_sessions():
+    """{app: [its sound sessions]} on every connected output, the ones making sound first. Not this app's own."""
+    from pycaw.api.audiopolicy import IAudioSessionControl2
+    from pycaw.utils import AudioSession
+    found = {}
+    for dev in _devices("output"):
+        sessions = dev.AudioSessionManager.GetSessionEnumerator()
+        for i in range(sessions.GetCount()):
+            session = AudioSession(sessions.GetSession(i).QueryInterface(IAudioSessionControl2))
+            if session.State == 2 or session.ProcessId == os.getpid():      # 2: the app has gone
+                continue
+            name = "System sounds"
+            if session.ProcessId:
+                try:
+                    path = psutil.Process(session.ProcessId).exe()
+                except (psutil.Error, OSError):
+                    continue
+                name = pcstats.described(path)
+            found.setdefault(name, []).append(session)
+    return dict(sorted(found.items(), key=lambda kv: (not _sounding(kv[1]), kv[0].casefold())))
+
+
+def _sounding(sessions):
+    return any(s.State == 1 for s in sessions)
+
+
+def _app_level(sessions):
+    """(volume, muted) of an app. The loudest counts, and it is muted only if all of it is."""
+    volumes = [s.SimpleAudioVolume for s in sessions]
+    return round(100 * max(v.GetMasterVolume() for v in volumes)), all(v.GetMute() for v in volumes)
+
+
+def _match_app(found, name):
+    """The names in found that "name" means."""
+    said = media.plain(name)
+    for test in (lambda n: n == said, lambda n: said in n or n in said,
+                 lambda n: said in media.SITES and any(b in n for b in media.BROWSERS)):
+        hits = [app for app in found if said and test(media.plain(app))]
+        if hits:
+            return hits
+    return []
+
+
+def _mixer(title=None, lines=(), ok=True):
+    """Every app with sound, each a button that mutes or unmutes it."""
+    def label(app, sessions):
+        level, muted = _app_level(sessions)
+        return f"{app}  " + ("muted" if muted else f"{level}%" + ("  (playing)" if _sounding(sessions) else ""))
+
+    def toggle(app):
+        now = _app_sessions().get(app)
+        if not now:
+            return Result(f"{app} has no sound right now", ok=False)
+        done = app_volume(app, muted=not _app_level(now)[1])
+        card = _mixer(done.title)
+        card.undo, card.changed = done.undo, done.changed
+        return card
+    found = _app_sessions()
+    if not found:
+        return Result(title or "No apps are using sound", list(lines), ok=ok)
+    return Result(title or "App volumes", [*lines, "Click an app to mute or unmute it"], ok=ok, seconds=30,
+                  buttons=[(label(a, s), lambda a=a: toggle(a)) for a, s in list(found.items())[:MAX_LINES]])
+
+
+def app_volume(app=None, level=None, change=None, muted=None):
+    """Set, move or mute one app's volume. With nothing to change, or no app, show them all."""
+    if not app:
+        return _mixer()
+    found = _app_sessions()
+    hits = _match_app(found, app)
+    if not hits:
+        return _mixer(f"{app} has no sound right now", ok=False)
+    sessions, name = [s for hit in hits for s in found[hit]], " and ".join(hits)
+    was, was_muted = _app_level(sessions)
+    if level is None and change is None and muted is None:
+        return Result(f"{name} {'muted' if was_muted else f'{was}%'}", seconds=5)
+    if level is None and change is not None:
+        level = was + float(change)
+    if level is not None:
+        level = max(0, min(100, round(float(level))))
+    if muted is None and level:     # a level above 0 unmutes
+        muted = False
+    before = [(s.SimpleAudioVolume, s.SimpleAudioVolume.GetMasterVolume(), s.SimpleAudioVolume.GetMute())
+              for s in sessions]
+
+    def undo():
+        import comtypes
+        comtypes.CoInitialize()
+        for volume, scalar, mute in before:
+            volume.SetMasterVolume(scalar, None)
+            volume.SetMute(mute, None)
+        return Result(f"{name} {'muted' if was_muted else f'{was}%'}", seconds=2)
+    for volume, _, _ in before:
+        if level is not None:
+            volume.SetMasterVolume(level / 100, None)
+        if muted is not None:
+            volume.SetMute(int(muted), None)
+    title = f"{name} muted" if muted else f"{name} {level}%" if level is not None else f"{name} unmuted"
+    return Result(title, seconds=2, undo=undo, changed=f"“{title}” was already done")
+
+
+def _known_app(words):
+    """The app these words name exactly, by its own name, a nickname or a site that plays in the browser."""
+    words = re.sub(r"^(?:my|the) ", "", words)
+    if media.plain(words) in media.SITES:
+        return words
+    return nickname(words) or next((n for n, _ in apps() if n.casefold() == words), None)
+
+
+def app_volume_phrase(words):
+    """(tool, input) for set phrases about the volume of one app, or of each."""
+    match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
+    call = lambda app=None, level=None, change=None, muted=None: (
+        "app_volume", {"app": app, "level": level, "change": change, "muted": muted})
+    if match(r"(?:(?:show|open)(?: me)? )?(?:the |my )?(?:volume mixer|app volumes)|"
+             r"(?:show(?: me)?|what's) (?:the )?volume of (?:each|every) app|"
+             r"what(?:'s| is) making (?:that |the |all that )?(?:noise|sound)|"
+             r"(?:what|which) apps are (?:playing|making|using) (?:sound|audio|noise)"):
+        return call()
+    m = match(r"(mute|unmute) (.+)")
+    if m and (app := _known_app(m[2])):
+        return call(app, muted=m[1] == "mute")
+    m = match(r"(?:set )?(.+?)(?:'s)? volume (?:to |at )?(\d{1,3})(?: ?%| percent)?") or \
+        match(r"turn (.+?) (?:up|down) to (\d{1,3})(?: ?%| percent)?")
+    if m and (app := _known_app(m[1])):
+        return call(app, level=int(m[2]))
+    m = match(r"turn (up|down) (.+)")
+    app, way = (m[2], m[1]) if m else (None, None)
+    m = match(r"turn (.+) (up|down)")
+    app, way = (m[1], m[2]) if m else (app, way)
+    if app and (app := _known_app(app)):
+        return call(app, change=STEP if way == "up" else -STEP)
+    return None
+
+# ---------------------------------------------------------------- brightness
+
+SCREENS = ["left", "right", "main", "second", "other", "laptop"]
+
+
+def _screens(which, front):
+    """The monitors meant, left to right. None is all of them."""
+    import windows
+    if which == "laptop":
+        own = brightness.built_in()
+        if own is None:
+            raise ValueError("The laptop's own screen isn't on")
+        return [own]
+    if which in SCREENS:
+        return [windows.screen_named(which, front or 0)]
+    return sorted((int(m[0]) for m in win32api.EnumDisplayMonitors()),
+                  key=lambda s: win32api.GetMonitorInfo(s)["Monitor"][:2])
+
+
+def set_brightness(level=None, change=None, screen=None, front=None):
+    """Set or move the brightness of one screen, or all of them. With neither, show it."""
+    try:
+        screens = _screens(screen, front)
+    except ValueError as e:
+        return Result(str(e), ok=False)
+    own = brightness.built_in()
+    others = [s for s in _screens(None, front) if s != own]
+    names = {s: "Laptop screen" if s == own else f"Monitor {others.index(s) + 1}" if len(others) > 1 else "Monitor"
+             for s in screens}
+    before = {s: brightness.get(s) for s in screens}
+    stuck = [f"{names[s]} can't be controlled from Windows" for s in screens if before[s] is None]
+    before = {s: now for s, now in before.items() if now is not None}
+    if not before:
+        return Result("Couldn't reach the brightness", stuck, ok=False)
+    if level is None and change is None:
+        return Result("Brightness", [f"{names[s]} {now}%" for s, now in before.items()] + stuck, seconds=8)
+    wanted = {s: max(0, min(100, round(float(level) if level is not None else now + float(change))))
+              for s, now in before.items()}
+    stuck += [f"{names[s]} didn't change" for s, to in wanted.items() if not brightness.set(s, to)]
+
+    def undo():
+        for s, was in before.items():
+            brightness.set(s, was)
+        return Result("Brightness put back", shows_itself=True)
+    title = "Brightness " + ", ".join(f"{to}%" for to in dict.fromkeys(wanted.values()))
+    # A monitor that never answers would fail every "brightness 40", so only say so if it was the one asked for
+    return Result(title, stuck, ok=not (stuck and screen), seconds=3, shows_itself=not stuck, undo=undo,
+                  changed=f"“{title}” was already done")
+
+
+def brightness_phrase(words):
+    """(tool, input) for set phrases about brightness."""
+    match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
+    which = rf"(?:(?:the |my )?(?P<screen>{'|'.join(SCREENS)})(?: (?:screen|monitor))?(?:'s)?)"
+    number = r"(?P<level>\d{1,3})(?: ?%| percent)?"
+
+    def call(m, change=None):
+        parts = m.groupdict()
+        level = parts.get("level")
+        return "set_brightness", {"level": int(level) if level else None, "change": None if level else change,
+                                  "screen": parts.get("screen")}
+    m = match(rf"(?:(?:what's|what is|check|show(?: me)?) )?(?:my |the )?(?:current )?(?:screen )?brightness"
+              rf"(?: (?:of|on) {which})?")
+    if m:
+        return call(m)
+    m = match(rf"(?:set |turn |change )?(?:the |my )?(?:screen )?brightness (?:to |at |up to |down to )?{number}"
+              rf"(?: on {which})?") or \
+        match(rf"(?:set |turn |change )?(?:the |my )?(?:screen )?brightness (?:of|on) {which} (?:to |at )?{number}") or \
+        match(rf"(?:set |turn )?{which} brightness (?:to |at )?{number}") or \
+        match(rf"(?:dim|brighten) (?:{which}|(?:the |my )?screens?) to {number}") or \
+        match(rf"set {which} to {number} brightness")
+    if m:
+        return call(m)
+    screens = rf"(?:{which}|(?:the |my |both )?(?:screens?|monitors?)|it)"
+    for change, verb, more, way in ((STEP, "brighten", "brighter", "up"), (-STEP, "dim", "dimmer", "down")):
+        m = match(rf"{verb} {screens}") or match(rf"{more}|make {screens} {more}") or \
+            match(rf"(?:turn )?(?:the |my )?(?:screen )?brightness {way}(?: on {which})?") or \
+            match(rf"turn {way} (?:the |my )?(?:screen )?brightness(?: on {which})?")
+        if m:
+            return call(m, change)
+    return None
+
+# ---------------------------------------------------------------- how the PC is doing
+
+PC_INFO = ["usage", "memory", "cpu", "battery", "storage", "specs"]
+
+
+def pc_info(show="usage"):
+    """How busy the PC is, which apps take the memory or CPU, or what is in the PC."""
+    gb = lambda n: f"{n / pcstats.GB:.1f} GB"
+    if show == "specs":
+        return Result("This PC", items=pcstats.specs(), seconds=30, icon="list")
+    if show == "battery":
+        level = pcstats.battery()
+        return Result(f"Battery {level}" if level else "This PC has no battery", seconds=6)
+    if show == "storage":
+        free, total = pcstats.disk()
+        return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=6)
+    refresh = lambda label, what: (label, lambda: pc_info(what))
+    if show == "memory":
+        used, total, percent = pcstats.memory()
+        return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
+                      items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
+                             for app, n in pcstats.memory_by_app()],
+                      seconds=30, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
+    percent, top = pcstats.cpu()
+    if show == "cpu":
+        return Result(f"CPU {percent:.0f}%", icon="list", items=[(app, f"{n:.1f}%") for app, n in top if n >= 0.05],
+                      seconds=30, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
+    used, total, ram = pcstats.memory()
+    free, size = pcstats.disk()
+    items = [("CPU", f"{percent:.0f}%"), ("RAM", f"{ram:.0f}%, {used / pcstats.GB:.1f} of {gb(total)}"),
+             ("Storage", f"{gb(free)} free")]
+    level = pcstats.battery()
+    if level:
+        items.append(("Battery", level))
+    return Result("PC usage", items=items, icon="list", seconds=30, row=True,
+                  buttons=[refresh("Refresh", "usage"), refresh("RAM by app", "memory"), refresh("CPU by app", "cpu")])
+
+
+def pc_info_phrase(words):
+    """(tool, input) for set phrases about how the PC is doing."""
+    match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
+    pc, ask = r"(?:pc|computer|laptop)", r"(?:(?:what's|what is|what are|check|show(?: me)?) )?(?:my |the )?"
+    call = lambda show: ("pc_info", {"show": show})
+    for show, thing in (("memory", "(?:ram|memory)"), ("cpu", "(?:cpu|processor)")):
+        if match(rf"{ask}(?:{pc} )?{thing}(?: usage| use)?") or \
+                match(rf"how much {thing} (?:am i using|is (?:being )?used|is in use|do i have left|is left)") or \
+                match(rf"what(?:'s| is) (?:using|eating|hogging|taking)(?: up)?(?: all)?(?: of)?(?: my| the)? {thing}"):
+            return call(show)
+    if match(rf"{ask}(?:{pc}|system) (?:usage|stats|performance)|how(?:'s| is) my {pc}(?: doing)?|"
+             rf"{ask}(?:ram and cpu|cpu and ram)(?: usage)?"):
+        return call("usage")
+    if match(rf"{ask}(?:{pc}(?:'s)? |system )?specs|what are the specs of (?:my|this) {pc}"):
+        return call("specs")
+    if match(rf"{ask}battery(?: level| percentage| life)?|how much battery (?:do i have(?: left)?|is left)"):
+        return call("battery")
+    if match(rf"{ask}(?:storage|disk space|free space)|"
+             r"how much (?:storage|disk space|space) (?:do i have(?: left)?|is left)"):
+        return call("storage")
+    return None
+
+# ---------------------------------------------------------------- what is playing
+
+def _clock(seconds):
+    seconds = int(seconds)
+    hours = f"{seconds // 3600}:" if seconds >= 3600 else ""
+    return hours + (f"{seconds % 3600 // 60:02d}" if hours else f"{seconds // 60}") + f":{seconds % 60:02d}"
+
+
+def _player(app_id):
+    """The app's name from the id Windows has for it: "Spotify.exe", or a Start menu id."""
+    known = next((n for n, i in apps(wait=False) if i.casefold() == app_id.casefold()), None)
+    return known or re.sub(r"\.exe$", "", app_id.split("!")[-1].split("\\")[-1], flags=re.I).split(".")[0]
+
+
+def _nothing_playing(app):
+    return Result(f"Nothing playing in {app}" if app else "Nothing is playing",
+                  ["Or the app doesn't tell Windows about it"], ok=False)
+
+
+def control_media(action="info", app=None, seconds=None):
+    """action: "info" shows what is playing. "skip" moves by seconds, back if below 0, and "go_to" goes to a time."""
+    if action in media.ACTIONS:
+        took = media.do(action, app)
+        if took is None:
+            return _nothing_playing(app)
+        title = {"play": "Playing", "pause": "Paused", "next": "Next track", "previous": "Previous track"}[action]
+        if not took:
+            return Result(f"{app or 'The player'} didn't take that", ok=False)
+        back = {"play": "pause", "pause": "play", "next": "previous", "previous": "next"}[action]
+        return Result(title, seconds=2, changed=f"“{title}” was already done",
+                      undo=lambda: control_media(back, app))
+    if action in ("skip", "go_to"):
+        if seconds is None:
+            return Result("Say how far, like “go back 30 seconds”", ok=False)
+        was, to = media.seek(float(seconds), app, by=action == "skip")
+        if not was:
+            return _nothing_playing(app)
+        if to is None:
+            return Result(f"{_player(was.app_id)} doesn't allow skipping in this", [was.title] if was.title else [],
+                          ok=False)
+        return Result(f"At {_clock(to)}", [f"of {_clock(was.length)}"], seconds=2,
+                      changed=f"It skipped to {_clock(to)}", undo=lambda: control_media("go_to", app, was.position))
+    now = media.now(app)
+    if not now:
+        return _nothing_playing(app)
+
+    def press(do, *more):
+        def act():
+            done = control_media(do, now.app_id, *more)
+            if not done.ok:
+                return done
+            time.sleep(0.4)     # the player needs a moment to say what it is on now
+            card = control_media("info", now.app_id)
+            card.undo, card.changed = done.undo, done.changed
+            return card
+        return act
+    where = f"{_clock(now.position)} of {_clock(now.length)}" if now.length else ""
+    state = " · ".join(filter(None, (_player(now.app_id), "" if now.playing else "paused", where)))
+    skips = [("−30 s", press("skip", -30)), ("+30 s", press("skip", 30))] if now.can_seek else []
+    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20, row=True,
+                  buttons=[("Prev", press("previous")), *skips[:1],
+                           ("Pause", press("pause")) if now.playing else ("Play", press("play")),
+                           *skips[1:], ("Next", press("next"))])
+
+
+def media_phrase(words):
+    """(tool, input) for set phrases about what is playing."""
+    match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
+    call = lambda action, app=None, seconds=None: ("control_media", {"action": action, "app": app, "seconds": seconds})
+    if match(r"(?:what's|what is|show(?: me)? what's) (?:currently )?playing(?: right now)?|now playing|"
+             r"what (?:song|track|video) is (?:this|playing)|what(?:'s| is) this (?:song|track)|"
+             r"what am i listening to"):
+        return call("info")
+    length = r"(\d+|a|an) ?(s|secs?|seconds?|m|mins?|minutes?)"
+    back = match(rf"(?:go|skip|jump) back(?: by)? {length}|rewind(?: by)? {length}")
+    m = back or match(rf"(?:skip|jump|go)(?: ahead| forward)(?: by)? {length}|fast forward(?: by)? {length}|"
+                      rf"skip {length}")
+    if m:
+        amount, unit = [g for g in m.groups() if g]
+        size = (int(amount) if amount.isdigit() else 1) * (60 if unit.startswith("m") else 1)
+        return call("skip", seconds=-size if back else size)
+    m = match(r"(?:go|skip|jump) to (?:(\d+):)?(\d{1,2}):(\d\d)(?: in the (?:video|song))?")
+    if m:
+        return call("go_to", seconds=int(m[1] or 0) * 3600 + int(m[2]) * 60 + int(m[3]))
+    if match(r"(?:restart|replay) (?:the|this) (?:song|track|video)|start (?:the|this) (?:song|track|video) over"):
+        return call("go_to", seconds=0)
+    m = match(r"(pause|resume|unpause) (.+)")
+    if m and (app := _known_app(m[2])):
+        return call("pause" if m[1] == "pause" else "play", app)
+    return None
+
+
 def set_night_light(on=None, strength=None):
     """A strength turns it on too, unless they said off."""
     if strength is not None:
@@ -1097,6 +1476,62 @@ def fill_clipboard(args, said):
         fill = lambda v: v.replace(CLIPBOARD, value)
         filled[key] = [fill(v) for v in args[key]] if isinstance(args[key], list) else fill(args[key])
     return filled, None
+
+def _clipboard_items():
+    """What you copied, newest first, or None if Windows doesn't keep a history. Password managers can leave
+    theirs out of it."""
+    from winrt.windows.applicationmodel.datatransfer import Clipboard, ClipboardHistoryItemsResultStatus as Status
+    from winrt.windows.applicationmodel.datatransfer import SetHistoryItemAsContentStatus as Copied
+    from winrt.windows.applicationmodel.datatransfer import StandardDataFormats as Formats
+
+    async def read():
+        got = await Clipboard.get_history_items_async()
+        if got.status != Status.SUCCESS:
+            return None
+        items = []
+        for item in list(got.items):
+            if len(items) == MAX_LINES:
+                break
+            if item.content.contains(Formats.text):
+                text = await item.content.get_text_async()
+                if text.strip():
+                    items.append((" ".join(text[:500].split()), lambda text=text: set_clipboard(text)))
+            elif item.content.contains(Formats.bitmap):
+                items.append((f"Picture, copied at {item.timestamp.astimezone():%H:%M}", lambda item=item:
+                              Clipboard.set_history_item_as_content(item) == Copied.SUCCESS))
+        return items
+    return asyncio.run(read())
+
+
+def show_clipboard():
+    """The last things you copied, each a button that copies it again. What they say isn't logged or sent."""
+    items = _clipboard_items()
+    if items is None:
+        text, problem = clipboard_text()
+        return Result("What you copied" if text else problem,
+                      ([text[:PREVIEW]] if text else []) + ["Press Win+V once to have Windows keep older ones"],
+                      ok=bool(text), seconds=20)
+    if not items:
+        return Result("Nothing copied yet", ok=False)
+
+    def again(copy):
+        if not copy():
+            return Result("The clipboard is busy. Ask again", ok=False)
+        return Result("Copied again", ["Paste it with Ctrl+V"], seconds=3)
+    label = lambda text: text if len(text) <= 55 else text[:54] + "…"
+    return Result("What you copied", ["Click one to copy it again"], private=True, seconds=30,
+                  buttons=[(label(text), lambda copy=copy: again(copy)) for text, copy in items])
+
+
+def clipboard_history_phrase(words):
+    """(tool, input) for set phrases about what you copied before."""
+    if re.fullmatch(r"(?:(?:show|open)(?: me)? )?(?:my |the )?clipboard history|(?:show(?: me)? )?(?:my |the )?clipboard|"
+                    r"what(?:['’]s| is) (?:on|in) (?:my |the )?clipboard|"
+                    r"(?:show(?: me)? )?what (?:did i copy|(?:have )?i(?:['’]ve)? copied)"
+                    r"(?: before(?: this| that)?| earlier| last| recently)?", words):
+        return "show_clipboard", {}
+    return None
+
 
 def set_clipboard(text):
     """Put the text on the clipboard. False if another app is holding it."""

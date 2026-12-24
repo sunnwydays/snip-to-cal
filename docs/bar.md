@@ -39,6 +39,12 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
 | "what's my output device", "what mics do I have", "check my mic volume", "am I muted?" | Shows the [audio device](#audio-devices), its volume or the connected ones | No for these forms |
+| "volume mixer", "what's making noise" | Lists [each app's volume](#app-volumes); click one to mute it | No for these forms |
+| "mute Discord", "Brave volume 30", "turn Spotify down" | Changes [that app only](#app-volumes) | No for an app's name |
+| "brightness 40", "dim my left monitor", "what's my brightness" | Sets or shows [screen brightness](#brightness) | No for these forms |
+| "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
+| "PC stats", "what's using my RAM", "CPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
+| "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |
 | "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
 | "mute my mic", "unmute my mic", "mic volume 70" | Mutes the mic or sets its level | No for these forms |
 | "night light on", "turn off night light", "night light 40%" | Turns Windows Night light on or off, or sets its strength (which turns it on, with a short blink if it was already on) | No for these forms |
@@ -67,7 +73,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 
 Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**, **What can I say?** and **Start with Windows**.
 
-**Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, shutting down, and brightness. The bar says so and logs the request.
+**Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, and shutting down. The bar says so and logs the request.
 
 ## What can you do?
 
@@ -106,7 +112,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 100 ms. There is no loading wheel for these controls.
 
-**No card** for successful web searches, opening a website, setting the volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+**No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
@@ -129,6 +135,32 @@ Moving a window from another virtual desktop to a side or screen brings it to th
 Switching ("use my headphones", "switch output to the monitor", "use the webcam as my mic") makes the device the default for everything, calls included. Name it by a word in its Windows name, or by headphones, headset, earbuds, webcam, monitor, TV or laptop. If several fit, the card asks which. If Windows had a different device for calls, cards show it too.
 
 "Mute" alone is still the speakers. "Mute my mic" mutes the default mic and the one calls use. It's Windows' mute: an app such as Zoom has its own button, which this doesn't see or change. Setting a mic level above 0 unmutes it.
+
+## App volumes
+
+This is Windows' volume mixer. An app is listed while it has sound open, with **(playing)** on the ones making sound now. Clicking one mutes or unmutes it.
+
+Muting Discord means you stop hearing it. Your mic stays on. "Mute YouTube" mutes the whole browser, because Windows only knows the browser. "Up" and "down" move by 20. Windows remembers an app's level after it closes.
+
+## Brightness
+
+With no screen named, it changes all of them. Name one with left, right, main, second, other or laptop. "Dim" and "brighter" move by 20.
+
+The laptop's own screen always works. Other monitors are told over the video cable (DDC/CI), which can be turned off in the monitor's own menu; the card says when one doesn't answer.
+
+## What is playing
+
+This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has Prev, Pause and Next, and 30 second skips when the app allows them. Live streams and some sites don't.
+
+Plain "pause", "next" and "previous" still press the media key, so they're instant.
+
+## PC stats
+
+RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. CPU is measured over 0.7 seconds, as a share of the whole processor. Storage is the drive Windows is on.
+
+## Clipboard history
+
+This is the same list as Win+V: the last ten texts and pictures. The text shows on the card but isn't logged or sent to Haiku. A password you copied can show up there, unless your password manager keeps it out of the history.
 
 ## Virtual desktops
 
@@ -158,7 +190,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -294,6 +326,9 @@ For the first minute or so after starting, requests can be slow while the app li
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
+| `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
+| `media.py` | Reads and controls what is playing, in any app |
+| `pcstats.py` | CPU, RAM, battery, storage and specs |
 | `reminders.py` | Saved popup reminders |
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |
@@ -306,7 +341,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 

@@ -1375,7 +1375,7 @@ class Bar:
             def work():
                 row = {}
                 res = router._safely(row, fn)
-                clicked(label, ok=res is None or res.ok, **row)
+                clicked("(private)" if result.private else label, ok=res is None or res.ok, **row)
                 if res is None:     # nothing to report, e.g. "Open"
                     return
                 router.pressed(res)
