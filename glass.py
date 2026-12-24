@@ -24,7 +24,8 @@ PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
 COLLAPSE_MS = 160
-GLIDE_MS = 220     # a card moving to the corner, or changing size there
+GLIDE_MS = 220     # a card moving to the corner
+RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
@@ -1046,7 +1047,7 @@ class LayeredWindow:
 
     def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None,
                 morph=None):
-        """morph is (image, x, y): what to move and reshape from, e.g. a card in the middle going to the corner."""
+        """morph is (image, x, y, ms): what to move and reshape from, e.g. a card in the middle going to the corner."""
         opening = show and not self.shown
         if self._leaving:
             self._cancel_frame()
@@ -1081,7 +1082,7 @@ class LayeredWindow:
 
             self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True)
         elif morph:
-            old, old_x, old_y = morph
+            old, old_x, old_y, ms = morph
 
             def glide(t):
                 new = self.last_img
@@ -1093,7 +1094,7 @@ class LayeredWindow:
                 self._paint(a if old is new else Image.blend(a, b, t), round(old_x + (x - old_x) * t),
                             round(old_y + (y - old_y) * t), spin=False)
 
-            self._animate(GLIDE_MS, glide, ease_in_out=True)
+            self._animate(ms, glide, ease_in_out=True)
         elif animate:
             def enter(t):
                 # Use the latest text, even if the user typed during the fade.
@@ -1681,9 +1682,9 @@ class Card:
 
         glide = None
         if isinstance(glide_from, Card):
-            glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2])
+            glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2], GLIDE_MS)
         elif glide_from:
-            glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad)
+            glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad, GLIDE_MS)
         self._present(img, None if glide else from_size, collapse=collapse, glide=glide)
         if not (collapse and self._quick):
             start_timer()
@@ -1701,7 +1702,7 @@ class Card:
         img = self._measure_and_render(backdrop=self._live.blurred)
         self._pos = self._place[2:]
         if glide:
-            self._present(img, None, glide=old)
+            self._present(img, None, glide=(*old, RESHAPE_MS))
         elif self.lw.animating() and self._place == before:
             self.lw.last_img = img      # the move under way ends on it
         else:
@@ -1713,7 +1714,7 @@ class Card:
         self.spot = None
         self._locate()
         self._live.grab()
-        self._present(self._measure_and_render(backdrop=self._live.blurred), glide=old)
+        self._present(self._measure_and_render(backdrop=self._live.blurred), glide=(*old, GLIDE_MS))
 
     def _present(self, img, from_size=None, collapse=None, glide=None):
         self._pos = x, y = self._place[2:]
