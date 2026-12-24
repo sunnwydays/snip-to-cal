@@ -2140,9 +2140,18 @@ def dash_link(category=None):
     return DASH_URL + (f"/#list/{quote(category)}" if category else "")
 
 
+def open_page(link):
+    """Open a Dash page and go to it: the browser may put the tab in a window on another desktop."""
+    import windows
+    title = r"\b(Dash|Week planner)\b.*- Brave$"
+    before = windows.titled(title)
+    webbrowser.open(link)
+    windows.bring_up_titled(title, before)
+
+
 def open_dash(category=None):
     link = dash_link(category) if category else _shown_list
-    webbrowser.open(link)
+    open_page(link)
     return Result(f"Opened {category or 'Dash'}", shows_itself=True)
 
 

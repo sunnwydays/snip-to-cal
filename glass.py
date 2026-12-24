@@ -1670,10 +1670,6 @@ class Card:
                 self._pin_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
                 tips[("pin",)] = ("Unpin" if self.pinned else "Pin", self._pin_hit)
             tips[("close",)] = ("Close", self._close_hit)
-            for key, (name, box) in list(tips.items()):
-                what = self._tools[key[1]][0] if key[0] == "tool" else key[0]
-                if self.voice_tips and what in self.voice_tips:
-                    tips[key] = (self.voice_tips[what][self.pinned], box)     # the words say what it does
             for i, (icon, name, _) in reversed(list(enumerate(self._tools))):
                 cx0 -= csz + px(6)
                 hov = self._hover_key == ("tool", i)
@@ -1687,6 +1683,10 @@ class Card:
                 box = (cx0, cy0, cx0 + csz, cy0 + csz)
                 self._tool_hits.append((i, box))
                 tips[("tool", i)] = (name, box)
+            for key, (name, box) in list(tips.items()):
+                what = self._tools[key[1]][0] if key[0] == "tool" else key[0]
+                if self.voice_tips and what in self.voice_tips:
+                    tips[key] = (self.voice_tips[what][self.pinned], box)     # the words say what it does
 
         for op in ops:
             kind = op[0]

@@ -1576,7 +1576,7 @@ class Bar:
             if not card.pinned:
                 card.close()
             clicked("Open in Dash")
-            actions.webbrowser.open(result.link)
+            threading.Thread(target=actions.open_page, args=(result.link,), daemon=True).start()
 
         def redraw():
             if card.shown:

@@ -65,18 +65,11 @@ _tab = None     # the tab of the last answer
 
 
 def raise_window():
-    """Bring Brave's Muse window to the front, which the extension alone can't always do. False if none is found."""
-    import win32gui
-
+    """Go to Brave's Muse window, on any desktop, which the extension alone can't do. False if none is found."""
     import windows
 
-    found = []
-    win32gui.EnumWindows(lambda hwnd, _: found.append(hwnd) if win32gui.IsWindowVisible(hwnd) else None, None)
-    for hwnd in found:
-        title = win32gui.GetWindowText(hwnd).lower()
-        if title.endswith("brave") and "muse" in title:
-            return windows.bring_up(hwnd)
-    return False
+    # the window takes the tab's title, such as "Chat — Arlo - Brave"
+    return windows.bring_up_titled(rf"\b{ADDRESS}\b.*- Brave$", wait=1)
 
 
 def open_chat(tab=None):
@@ -88,7 +81,7 @@ def open_chat(tab=None):
         opened = exchange(openTab=tab)
         if "error" in opened:
             return Result("Check Muse", [opened["error"]], ok=False)
-        time.sleep(0.2)     # the window takes the tab's title
+        time.sleep(0.2)     # for the tab to take over the window's title
     if not raise_window() and tab is None:
         webbrowser.open("https://muse.ai/")
 

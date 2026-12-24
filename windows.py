@@ -162,6 +162,29 @@ def bring_up(hwnd):
     return False
 
 
+def titled(pattern):
+    """The visible windows whose title matches, on any desktop."""
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append(h) if win32gui.IsWindowVisible(h)
+                         and re.search(pattern, win32gui.GetWindowText(h), re.I) else None, None)
+    return found
+
+
+def bring_up_titled(pattern, before=(), wait=3):
+    """Go to the window that comes to match, switching desktop if need be. One not in `before` wins; after half the
+    wait, any match will do. False if there is none."""
+    pythoncom.CoInitialize()
+    start = time.time()
+    while True:
+        found = titled(pattern)
+        new = [h for h in found if h not in before]
+        if new or (found and time.time() - start > wait / 2):
+            return bring_up((new or found)[0])
+        if time.time() - start > wait:
+            return False
+        time.sleep(0.1)
+
+
 # ---------------------------------------------------------------- whichever window
 
 front = None    # the window you were in when the bar opened; bar.py sets it
