@@ -4,7 +4,8 @@ so what it finds and says comes from how things are now. Built from the rows of 
 import re
 
 # Haiku writes the reply itself, works out a date, or picks what a later version may do better
-NEVER = {"cant_do", "tell_joke", "add_event", "remind", "undo", "again", "ask_agent"}
+NEVER = {"cant_do", "tell_joke", "add_event", "remind", "undo", "again", "ask_agent",
+         "send_discord", "check_discord"}
 REJECTED = {"Undo", "Reopen", "Wrong"}      # card buttons that say the result wasn't wanted
 MONTHS = re.compile(r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b")
 

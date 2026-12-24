@@ -21,6 +21,7 @@ from PIL import Image
 
 import actions
 import corrections
+import discord_chats
 import discord_link
 import shortcuts
 from bar import Bar
@@ -89,6 +90,7 @@ def main():
         pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
         pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
         pystray.MenuItem("Edit shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),
+        pystray.MenuItem("Edit Discord names", lambda: edit(discord_chats.FILE, "{}")),
         pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
         pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
         pystray.MenuItem("Start with Windows", lambda: toggle_startup(), checked=lambda item: STARTUP.exists()),

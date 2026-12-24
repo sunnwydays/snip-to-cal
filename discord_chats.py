@@ -25,6 +25,8 @@ MAX_MESSAGES = 10   # of one person
 PREVIEW = 160       # characters of a message when several chats are listed
 CLOSE = 0.75        # how alike a name must look to be asked about, 1 being the same
 
+TOOLS = ("send_discord", "check_discord")     # what Haiku can pick, for words parse() doesn't know
+
 NOT_PEOPLE = r"(?!(?:me|us|claude|codex|gemini|muse|arlo|haiku|jarvis)\b)"
 PLEASE = r"(?:please\s+|can you\s+|could you\s+)?(?:on discord,?\s+)?"
 KIND = r"(?:discord\s+)?(?:message|dm|text)"
@@ -83,6 +85,16 @@ def run(asked):
         result = trouble(e, asked["do"])
     result.unlogged = True
     return result
+
+
+def uses(calls):
+    return any(name in TOOLS for name, _ in calls)
+
+
+def run_tool(name, args):
+    if name == "check_discord":
+        return run({"do": "check", "name": args.get("who") or None})
+    return run({"do": "send", "name": args.get("to") or "", "text": (args.get("message") or "").strip()})
 
 
 def trouble(e, do="send"):

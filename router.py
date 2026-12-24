@@ -207,6 +207,12 @@ TOOLS = [
     _tool("start_timer", "Start a countdown timer.", strict=False,
           minutes={"type": "number", "description": "e.g. 10, or 0.5 for 30 seconds"},
           label={**STR, "description": "What it is for, if said. Else ''"}),
+    _tool("send_discord", "Send one Discord message now to a person or chat they name. Never for 'remind me to message' "
+                          "someone, for email, or to draft a reply to what is on screen.", strict=False,
+          to={**STR, "description": "The person or chat, as they said it"},
+          message={**STR, "description": "Only what to send, in their own words, unchanged: \"I'm running late\""}),
+    _tool("check_discord", "Show new Discord messages, from one person or chat or from everyone.", strict=False,
+          who={**OPT, "description": "The person or chat, as they said it. null for everyone"}),
     _tool("show_help", "Show what this app can do, with examples to try. For 'what are you able to do' or 'how do I "
                        "use this'.", strict=False),
     _tool("undo", "Take back the last thing done, e.g. 'reverse that' or 'reopen it'.", strict=False),
@@ -291,6 +297,8 @@ Examples:
 - "stop the YouTube video" -> control_media action "pause", app "YouTube", seconds null
 - "I missed that, back it up half a minute" -> control_media action "skip", app null, seconds -30
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
+- "let Alex know I'm running late" -> send_discord to "Alex", message "I'm running late"
+- "see if Alex wrote back" -> check_discord who "Alex"
 - "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
 - "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
 - "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"
@@ -414,6 +422,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         if args["needs"] == "email":
             return Result("Start with “Ask Muse” for email", ok=False)
         return Result("I can’t do that yet", ok=False)
+    if name in discord_chats.TOOLS:
+        return discord_chats.run_tool(name, args)
     if name == "ask_agent":
         return agents.ask_agent(**args)
     if name == "ask_screen":
@@ -756,6 +766,10 @@ def handle(text, call=None, shot=None, wrong=None):
         if shot and calls[0][0] == "ask_agent" and agents.wants_screen(calls[0][1]["question"]):
             calls[0][1]["image"] = _save_shot(shot, row["ts"])
         row.update(calls=calls, haiku=by_haiku)
+        if discord_chats.uses(calls):
+            if len(calls) > 1:      # one popup, for one message
+                return Result("Ask for the Discord part on its own", ["Nothing was done."], ok=False)
+            fix = None      # not saved as a correction either: that would keep the message
         if fix:     # the saved pair, if any, has just been called wrong
             corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
@@ -787,6 +801,10 @@ def handle(text, call=None, shot=None, wrong=None):
     result = _safely(row, go)
     if not (result.quiet or result.phrases):     # looking at the examples leaves "undo" as it was
         _undo = result.undo     # only the latest request can be taken back
+    if discord_chats.uses(row.get("calls", [])):
+        unlogged("discord")
+        result.unlogged = True
+        return result
     row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
     result.request = row
     log(row)

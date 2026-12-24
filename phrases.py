@@ -85,6 +85,11 @@ BANK = {
         ("remind me Friday at 3 to pay rent",),
         ("what reminders do I have", "show my reminders"),
     ],
+    "Discord": [
+        ("tell Alex I'm running late", "message Alex I'm on my way"),
+        ("any new Discord messages?", "did anyone message me?"),
+        ("did Alex message me?", "what did Alex say?"),
+    ],
     "Other assistants": [
         ("ask Claude why this test is failing", "ask Codex what this function does"),
         ("ask Muse when the next GO train leaves for Union",),
