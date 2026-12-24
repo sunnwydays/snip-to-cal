@@ -1237,6 +1237,7 @@ class Card:
         self.working = threading.Lock()     # held while one of its buttons does its job
         self._thumbs = {}       # (picture, width, height) -> it at that size with round corners
         self._pin_hit = None    # (x0, y0, x1, y1)
+        self.pin_tips = None    # (unpinned, pinned): what to add to the pin's hover label
         make_dpi_aware()
         if not parent:
             load_fonts()
@@ -1662,7 +1663,8 @@ class Card:
                 draw_icon(canvas, "pinned" if self.pinned else "pin", cx0 + csz // 2, cy0 + csz // 2, px(13),
                           color=(255, 255, 255, 255 if hov or self.pinned else 185))
                 self._pin_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
-                tips[("pin",)] = ("Unpin" if self.pinned else "Pin", self._pin_hit)
+                say = f" · {self.pin_tips[self.pinned]}" if self.pin_tips else ""
+                tips[("pin",)] = (("Unpin" if self.pinned else "Pin") + say, self._pin_hit)
             for i, (icon, name, _) in reversed(list(enumerate(self._tools))):
                 cx0 -= csz + px(6)
                 hov = self._hover_key == ("tool", i)
