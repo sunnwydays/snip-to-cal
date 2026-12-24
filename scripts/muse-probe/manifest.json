@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Jarvis Muse",
+  "version": "1.0",
+  "description": "Answer explicit Ask Muse requests from the Jarvis bar.",
+  "permissions": ["scripting", "nativeMessaging"],
+  "host_permissions": ["https://muse.ai/*"],
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_title": "Connect Jarvis to Muse" }
+}

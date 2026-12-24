@@ -8,6 +8,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 
 | Say or type | What happens | Uses Haiku? |
 | --- | --- | --- |
+| "Ask Muse when the next GO train leaves for Union" | Sends the question to [Muse](#asking-muse) and shows the reply with Copy and Open Muse | No |
 | "notepad" | Switches to Notepad if it's open, otherwise opens it | No |
 | "open notepad in a new window" | Opens another window | Yes |
 | "close notepad" | Closes the Notepad window you used last. Notepad may ask to save | Yes |
@@ -131,6 +132,14 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
 
+## Asking Muse
+
+Start with "Ask Muse", "Muse" or "m", followed by a space and your question. For example, "m when is the next train?" works. Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. An inactive tab can work while loaded, though Brave may suspend it. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
+
+Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
+
+One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, **Check reply** reads the same chat without sending again. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup and troubleshooting](../scripts/muse-probe/README.md).
+
 ## Asking an agent
 
 "Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into the chat that agent has open in VS Code and never sends it. If there is already a draft, the card offers Replace, Append or Cancel. "Ask new Claude ..." starts a new chat, and so does asking Claude when no chat is on screen. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
@@ -237,6 +246,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
+| `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
@@ -250,7 +260,7 @@ For the first minute or so after starting, requests can be slow while the app li
 
 The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
 
-`bar.jsonl` logs every request: what you said, what ran and how long it took. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 

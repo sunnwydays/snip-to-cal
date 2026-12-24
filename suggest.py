@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import actions
 import agents
 import corrections
+import muse
 import reminders
 import router
 import shortcuts
@@ -117,6 +118,8 @@ def shortcut_rows(shortcut, text, typed=""):
 
 def typed_rows(text):
     """What to show for the text so far. The first row is what Enter does."""
+    if (question := muse.parse(text)) is not None:
+        return [Row(ASK, question or "…", "Ask Muse", ask=text)]
     meant = corrections.is_correction(text)
     asked = agents.parse(corrections.without_meant(text))
     if asked:

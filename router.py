@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import corrections
+import muse
 import shortcuts
 import windows
 from actions import Result
@@ -327,7 +328,7 @@ def run_tool(name, args, words="", shot=None, front=None):
         if args["needs"] == "calendar":
             return Result("I can only add calendar events", ["I can’t read or change existing events."], ok=False)
         if args["needs"] == "email":
-            return Result("I can’t search or send email yet", ok=False)
+            return Result("Start with “Ask Muse” for email", ok=False)
         return Result("I can’t do that yet", ok=False)
     if name == "ask_agent":
         return agents.ask_agent(**args)
@@ -589,6 +590,9 @@ def handle(text, call=None, shot=None, wrong=None):
     """Do the request and return a Result. Never raises. With call, run that tool instead of working it out.
     shot is the screen as an image; it is saved only if the request uses it.
     wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request."""
+    # Only explicit handoffs go to Muse. Skip history, replay and screen/clipboard expansion.
+    if not call and not wrong and (question := muse.parse(text)) is not None:
+        return _safely({}, lambda: muse.ask(question))
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
     front = windows.front      # as it was when this was asked, whatever you do while it runs
     if not wrong and not call and corrections.is_correction(text):

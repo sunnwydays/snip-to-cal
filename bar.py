@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw
 import actions
 import agents
 import corrections
+import muse
 import reminders
 import router
 import shortcuts
@@ -933,7 +934,7 @@ class Bar:
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         elif text:
             self.show_rows(suggest.typed_rows(text), 0)
-            if self.quick.words(text) and not self.asked and not actions.web_query(text) \
+            if self.quick.words(text) and not self.asked and muse.parse(text) is None and not actions.web_query(text) \
                     and not corrections.is_correction(text):
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
@@ -1165,16 +1166,19 @@ class Bar:
         self.sent = text
         # Keep the text in place for local media keys. Don't flash a loading card or
         # run the full router on the Tk thread just to decide whether to show one.
-        if call:
+        asking_muse = not call and not wrong and muse.parse(text) is not None
+        if asking_muse:
+            control = None
+        elif call:
             control = call[1].get("action") if call[0] == "control_pc" else None
         else:
             control = None if wrong else router.known_control(text)
         self._quick_control = control in actions.KEYS
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
-        stay = stay or self._quick_control
+        stay = not asking_muse and (stay or self._quick_control)
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
-        corner = bool(wrong) or router.needs_haiku(text, call)
+        corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
         self.sent_at, self.sent_middle = time.time(), not corner
         if stay:
             self.request += 1
@@ -1189,9 +1193,11 @@ class Bar:
             else:
                 self.show_rows([], -1)
         else:
-            snipping = actions.snip_phrase(text)
+            snipping = not asking_muse and actions.snip_phrase(text)
             fold_to = None
-            if not snipping and (wrong or not router.shows_itself(text, call)):
+            if asking_muse:
+                self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True)
+            elif not snipping and (wrong or not router.shows_itself(text, call)):
                 fold_to = self.show_card(actions.Result(text, seconds=30), pending=True,
                                          spot=None if corner else self.spot(), from_bar=True)
                 waiting = self.card

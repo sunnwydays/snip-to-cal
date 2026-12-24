@@ -38,9 +38,9 @@ result → card + short tone
 | Copying text from the screen | Windows' own text recognition | The picture never leaves the PC |
 | Agents in VS Code | Windows UI Automation | Finds boxes by name, so layout and screen size don't matter. See [ask-agents.md](docs/ask-agents.md) |
 
-## Not built yet
+## Muse
 
-**Muse**, for email, web tasks and anything without its own tool. It already has those integrations, so this app would only save opening its window. The planned connection is a browser extension on a background tab, because there is no known way to send to Muse from Windows. It is unproven, so test it first.
+"Ask Muse", "Muse" and "m" go directly to [the Muse bridge](scripts/muse-probe/README.md). Brave starts the Python host through Native Messaging. The tray talks to it over an authenticated local Windows pipe, which keeps the browser connection independent of tray restarts. The extension only accesses muse.ai. The extension targets one loaded tab regardless of window focus or Windows desktop. It changes focus only on an explicit Open Muse click. Brave may suspend inactive tabs.
 
 ## Later
 
