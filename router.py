@@ -127,6 +127,11 @@ TOOLS = [
               "screen": {"type": ["string", "null"], "enum": [*windows.SCREENS, None],
                          "description": "Only if they say which screen or monitor, else null. Said once for several "
                                         "windows, give it to each. 'other' for 'the other screen'"}}}}),
+    _tool("pin_window", "Keep a window on top of the others, e.g. a video or notes, or stop doing that.",
+          strict=False,
+          on={"type": "boolean", "description": "false to unpin"},
+          name={**OPT, "description": "The app as written in the app list, else the words they used for the window. "
+                                      "null for 'this' or 'it'"}),
     _tool("go_back", "Switch to the window they were in before this one.", strict=False),
     _tool("list_windows", "Show which windows are open.", strict=False,
           app={**OPT, "description": "The app as written in the app list, or null for every window"}),
@@ -190,6 +195,7 @@ Examples:
 - "put VS Code on my left monitor" -> move_windows place null, screen "left"
 - "move Brave to the left of my main monitor" -> move_windows place "left", screen "main"
 - "put VS Code on the right of my main monitor and Brave on the left" -> two moves, both screen "main"
+- "keep my notes above everything" -> pin_window on true, name "notes"
 - "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
@@ -329,7 +335,7 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.remind(**args, said=words)
     if name == "answer":
         return actions.answer(**args, said=words)
-    if name in ("close_app", "move_windows", "go_back", "close_tabs"):
+    if name in ("close_app", "move_windows", "pin_window", "go_back", "close_tabs"):
         return getattr(actions, name)(**args, front=front)
     if name == "undo":
         return undo_last()
@@ -431,6 +437,10 @@ def phrase_call(text):
     m = match(rf"(minimi[sz]e|maximi[sz]e) {THIS}") or match(r"(minimi[sz]e|maximi[sz]e)")
     if m:
         return "move_windows", {"moves": [{"place": "minimize" if m[1].startswith("min") else "maximize"}]}
+    if match(rf"(?:keep {THIS} (?:on top|in front)|pin {THIS}(?: on top)?|pin (?:on|to) top|always on top)"):
+        return "pin_window", {"on": True, "name": None}
+    if match(rf"unpin(?: {THIS})?|stop keeping {THIS} on top"):
+        return "pin_window", {"on": False, "name": None}
     screen = r"(left|right|main|second|other) (?:screen|monitor)"
     m = match(rf"(?:put|move|snap) {THIS} (?:on|to)(?: the| my)? (left|right|top|bottom)(?: half| side)?"
               rf"(?: of (?:the |my )?{screen})?")

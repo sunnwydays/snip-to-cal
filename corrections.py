@@ -22,7 +22,7 @@ DATED = re.compile(r"\d|\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|
 # Text inputs that only ever name something fixed. Any other text in a call, for new tools too, keeps it from
 # being replayed.
 NAMES = {("open_app", "name"), ("close_app", "name"), ("read_notes", "category"), ("list_windows", "app"),
-         ("close_tabs", "match"), ("open_project", "name")}
+         ("close_tabs", "match"), ("open_project", "name"), ("pin_window", "name")}
 
 
 def is_correction(text):

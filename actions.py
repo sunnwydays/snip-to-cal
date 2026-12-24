@@ -205,6 +205,9 @@ def close_app(name=None, all_windows=False, window=None, front=None):
     return shut(found if all_windows else found[:1])
 
 
+_pinned = set()     # windows kept on top from here
+
+
 def move_windows(moves, front=None):
     """Move, size, minimize or maximize windows. moves is [{name, window, place, screen}]; with no name or window it
     is the one you were in. Without a screen each stays on its own, except that two or more being tiled together
@@ -269,6 +272,42 @@ def move_windows(moves, front=None):
         result.lines, result.seconds = problems, 20
         result.buttons = [(text, lambda h=h, p=p, s=s: finish([apply(h, p, s)])) for text, h, p, s in asking]
     return result
+
+
+def pin_window(on=True, name=None, front=None):
+    """Keep a window on top of the others, or stop. With no name it is the one you were in. Unpinning from some
+    other window lets go of the ones pinned from here, since a pinned video is rarely the one you are in."""
+    import win32gui
+    import windows
+    if name:
+        hwnds = _named(name)[0][:1]
+    else:
+        here = windows.current(front)
+        hwnds = [here] if here else []
+        if not on and not (here and windows.on_top(here)):
+            hwnds = [h for h in _pinned if win32gui.IsWindow(h) and windows.on_top(h)]
+    if not hwnds:
+        return Result(f"No window called “{name}”" if name else "No window is pinned" if not on else
+                      "There is no window to pin", ok=False)
+
+    def put(state):
+        for hwnd, top in state:
+            if win32gui.IsWindow(hwnd):
+                windows.set_on_top(hwnd, top)
+                (_pinned.add if top else _pinned.discard)(hwnd)
+
+    before = [(h, windows.on_top(h)) for h in hwnds]
+    try:
+        put([(h, on) for h in hwnds])
+    except win32gui.error:
+        return Result("Windows wouldn't let me", ["It may be running as administrator."], ok=False)
+
+    def undo():
+        put(before)
+        return Result("Put back")
+    title = "Pinned on top" if on else "Unpinned"
+    lines = [windows.title(h) for h in hwnds]
+    return Result(title, lines, seconds=3, undo=undo, changed=f"“{lines[0]}” was {'pinned' if on else 'unpinned'}")
 
 
 def go_back(front=None):

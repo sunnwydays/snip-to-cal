@@ -219,6 +219,19 @@ def send_keys(hwnd, *chords):
     return True
 
 
+# ---------------------------------------------------------------- on top
+
+
+def on_top(hwnd):
+    return bool(win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST)
+
+
+def set_on_top(hwnd, on):
+    """Keep a window above the others, or stop. Raises win32gui.error if Windows refuses."""
+    win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST if on else win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
+                          win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
+
+
 # ---------------------------------------------------------------- moving
 
 # place: where in the screen's work area, as fractions (left, top, width, height)
