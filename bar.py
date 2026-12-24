@@ -47,7 +47,7 @@ CHIP_H = 34                 # idle quick-action pill height
 KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
-QUICK_CARD_S = 0.5          # time on screen, starting with the first result frame
+QUICK_CARD_S = 1            # time fully visible after the entrance animation
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
@@ -1394,12 +1394,13 @@ class Bar:
             if fixes:
                 card.buttons(fixes, correction=True)
         seconds = result.seconds
-        if spot and not pending and not by_haiku and only_confirms(result):
+        quick = bool(spot and not pending and not by_haiku and only_confirms(result))
+        if quick:
             seconds = QUICK_CARD_S
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
-        card.dismissible = not pending and (not seconds or seconds > QUICK_CARD_S)
+        card.dismissible = not pending and not quick
         glide = None
         if not spot:    # whatever was in the middle moves to the corner
             if previous and previous.shown and previous.spot:
@@ -1410,7 +1411,7 @@ class Bar:
         strip = self._live.blurred if replacing_bar else None
         pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
         fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill,
-                            glide_from=glide)
+                            glide_from=glide, quick=quick)
         if previous:
             previous.close(fade=False)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it

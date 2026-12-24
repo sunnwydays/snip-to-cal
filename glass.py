@@ -1015,7 +1015,8 @@ class LayeredWindow:
     def animating(self):
         return self._frame is not None
 
-    def _animate(self, ms, draw, *, first_frame_visible=False, ease_in_out=False, after_setup=False):
+    def _animate(self, ms, draw, *, first_frame_visible=False, ease_in_out=False, after_setup=False,
+                 on_done=None):
         """One clock per window. Drop late frames instead of queuing work behind input."""
         self._cancel_frame()
         start = time.perf_counter()
@@ -1029,6 +1030,8 @@ class LayeredWindow:
             if t < 1:
                 cost = (time.perf_counter() - began) * 1000
                 self._frame = self.win.after(max(1, round(16 - cost)), tick)
+            elif on_done:
+                on_done()
 
         def begin():
             # Withdrawing the old Tk window can block. Don't skip ahead on the first tick.
@@ -1069,7 +1072,7 @@ class LayeredWindow:
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
 
     def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None,
-                morph=None):
+                morph=None, on_presented=None):
         """morph is (image, x, y, ms): what to move and reshape from, e.g. a card in the middle going to the corner."""
         opening = show and not self.shown
         if self._leaving:
@@ -1094,16 +1097,14 @@ class LayeredWindow:
             grow_y = max(0, h - 2 * SHADOW_PAD - from_size[1])
             animate = grow_x or grow_y
         if collapse:
-            source, clear, on_visible = collapse
+            source, clear = collapse
             self._paint(source, x + w // 2 - source.width // 2, y, spin=False)
 
             def shrink(t):
                 frame = _collapse_frame(source, clear, img_rgba, t)
                 self._paint(frame, x + w // 2 - frame.width // 2, y, spin=t > QUERY_FADE)
-                if t > QUERY_FADE:
-                    on_visible()
 
-            self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True)
+            self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True, on_done=on_presented)
         elif morph:
             old, old_x, old_y, ms = morph
 
@@ -1117,7 +1118,7 @@ class LayeredWindow:
                 self._paint(a if old is new else Image.blend(a, b, t), round(old_x + (x - old_x) * t),
                             round(old_y + (y - old_y) * t), spin=False)
 
-            self._animate(ms, glide, ease_in_out=True)
+            self._animate(ms, glide, ease_in_out=True, on_done=on_presented)
         elif animate:
             def enter(t):
                 # Use the latest text, even if the user typed during the fade.
@@ -1131,11 +1132,13 @@ class LayeredWindow:
                 self._paint(img, x + dx, y + dy, self._opacity)
 
             if from_size:
-                self._animate(176, enter, ease_in_out=True)
+                self._animate(176, enter, ease_in_out=True, on_done=on_presented)
             else:
-                self._animate(110, enter)
+                self._animate(110, enter, on_done=on_presented)
         else:
             self._paint(img_rgba, x, y, self._opacity)
+            if on_presented:
+                on_presented()
 
     def hide(self, fade=False, destroy=False, fold_to=None):
         self._cancel_frame()
@@ -1215,7 +1218,7 @@ class Card:
         self._scroll_max = 0
         self._page = 1
         self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
-        self._quick = False       # up for half a second or less
+        self._quick = False
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self.dismissible = False
         self._close_hit = None    # (x0, y0, x1, y1)
@@ -1679,7 +1682,8 @@ class Card:
             x, y = self.spot[0] - w // 2, self.spot[1]
         self._place = (w, h, x, y)
 
-    def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None, glide_from=None):
+    def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None, glide_from=None,
+             quick=False):
         """Show the card. Return its window rectangle if the results sheet should fold into it.
         glide_from is where it moves here from: a card that is up, or a (centre x, top) spot."""
         if self.shown and self._icon == "busy":
@@ -1707,7 +1711,7 @@ class Card:
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
-        self._quick = bool(close_after and close_after <= 0.5)
+        self._quick = quick
 
         def start_timer():
             if self.timer or not close_after:
@@ -1724,15 +1728,16 @@ class Card:
                 # Match the card's larger shadow margin without scaling the search bar.
                 margin = self.pad - pad
                 box = (-margin, -margin, source.width + margin, source.height + margin)
-                collapse = source.crop(box), clear.crop(box), start_timer
+                collapse = source.crop(box), clear.crop(box)
 
         glide = None
         if isinstance(glide_from, Card):
             glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2], GLIDE_MS)
         elif glide_from:
             glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad, GLIDE_MS)
-        self._present(img, None if glide else from_size, collapse=collapse, glide=glide)
-        if not (collapse and self._quick):
+        self._present(img, None if glide else from_size, collapse=collapse, glide=glide,
+                      on_presented=start_timer if quick else None)
+        if not quick:
             start_timer()
         return self.lw.rect if collapse else None
 
@@ -1764,13 +1769,13 @@ class Card:
         self._live.grab()
         self._present(self._measure_and_render(backdrop=self._live.blurred), glide=(*old, GLIDE_MS))
 
-    def _present(self, img, from_size=None, collapse=None, glide=None):
+    def _present(self, img, from_size=None, collapse=None, glide=None, on_presented=None):
         self._pos = x, y = self._place[2:]
         rise = self.px(12) if not (self.spot or self.shown or glide) and from_size is None else 0
         self.shown = True
         self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
-                        anchor_bottom=not self.spot, collapse=collapse, morph=glide)
-        if not self._quick:  # a capture on the Tk thread can delay a half-second timeout
+                        anchor_bottom=not self.spot, collapse=collapse, morph=glide, on_presented=on_presented)
+        if not self._quick:  # a capture on the Tk thread can delay a short timeout
             self._live.start()
 
     def _tick(self):
