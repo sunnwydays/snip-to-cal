@@ -1,4 +1,4 @@
-"""One short, local Windows speech session per dismissible result."""
+"""Short, local Windows speech sessions for the newest result card: each hears one thing to do with it."""
 import logging
 import time
 
@@ -6,11 +6,14 @@ import pythoncom
 import win32com.client as com
 
 OKAY = ("okay", "ok", "kay", "k", "oh kay", "o k", "oh k", "okay okay")
-PHRASES = OKAY + ("close", "close it", "close that", "dismiss", "dismiss it", "got it", "thanks")
+CLOSE = ("close", "close it", "close that", "dismiss", "dismiss it", "got it", "thanks")
+PIN = ("pin that", "pin it")        # never just "pin", which is too easy to hear by mistake
+UNPIN = ("unpin that", "unpin it")
+PHRASES = OKAY + CLOSE + PIN + UNPIN
 
 
 def listen(seconds, stop, heard):
-    """Run on a worker. Only the UI thread decides which card can close."""
+    """Run on a worker. The words go in heard, a list, and only the UI thread decides what they do."""
     deadline = time.monotonic() + seconds
     pythoncom.CoInitialize()
     try:
@@ -29,10 +32,10 @@ def _recognize(deadline, stop, heard):
             # Accept a tentative "okay" even if Windows later rejects the short utterance.
             words = com.Dispatch(result).PhraseInfo.GetText().strip().casefold()
             if words in OKAY:
-                heard.set()
+                heard.append(words)
 
         def OnRecognition(self, stream, position, kind, result):
-            heard.set()
+            heard.append(com.Dispatch(result).PhraseInfo.GetText().strip().casefold())
 
     recognizer = com.gencache.EnsureDispatch("SAPI.SpInprocRecognizer")
     sapi = com.constants
@@ -53,7 +56,7 @@ def _recognize(deadline, stop, heard):
         recognizer.State = sapi.SRSActive
         while time.monotonic() < deadline and not stop.is_set():
             pythoncom.PumpWaitingMessages()
-            if heard.is_set() or stop.wait(0.03):
+            if heard or stop.wait(0.03):
                 break
     finally:
         recognizer.State = sapi.SRSInactiveWithPurge

@@ -170,6 +170,7 @@ class Bar:
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
+        self.voice_card = None
         self.pins = []          # cards you pinned, bottom of the corner first; unpinned ones stay until they close
         self.found = None       # the result whose files are listed in the bar, for their pin
         self.pin_hit = None     # that pin, in the sheet
@@ -1447,6 +1448,8 @@ class Bar:
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
             from_size = previous._card_size
         card = into or Card(self.root, spot)
+        if not into:
+            self.voice_card = card      # the newest answer, which you can talk to
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
         if into:
             pass
@@ -1715,19 +1718,30 @@ class Bar:
             card.dock()
 
     def _listen_for_dismissal(self, card):
+        """Listen a while for "dismiss", "pin that" or "unpin that". Pinning or unpinning starts the while again."""
         def eligible():
-            return (self.card is card and card.shown and card.dismissible
+            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable)
                     and not self.pill_lw.shown and self.dictating is None)
+
+        def act(words):
+            if words in voice_dismiss.PIN + voice_dismiss.UNPIN:
+                if card.pinnable and card.pinned != (words in voice_dismiss.PIN):
+                    self.toggle_pin(card)
+            elif not (card.pinned and words in voice_dismiss.OKAY):     # too loose to close one you kept
+                card.close()
+                return
+            self._listen_for_dismissal(card)
 
         if not VOICE_DISMISS_S or not eligible():
             return
-        stop, heard = threading.Event(), threading.Event()
+        stop, heard = threading.Event(), []
 
         def check():
             if not eligible():
                 stop.set()
-            elif heard.is_set():
-                card.close()
+            elif heard:
+                stop.set()
+                act(heard[0])
             elif not stop.is_set():
                 self.root.after(40, check)
 
