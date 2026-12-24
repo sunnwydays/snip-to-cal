@@ -169,8 +169,10 @@ module.exports = class JarvisLink {
 
   unreadIn(channel) {
     const reads = this.store('ReadStateStore');
-    const count = reads.getMentionCount(channel); // in a DM or group, every message counts as a mention
-    if (count) return count;
+    // In a DM or group every new message counts as a mention, which is the badge Discord shows. Old chats can still be
+    // flagged as unread with no badge, so the flag only matters in a server channel.
+    const count = reads.getMentionCount(channel);
+    if (count || [DM, GROUP].includes(this.store('ChannelStore').getChannel(channel)?.type)) return count;
     if (this.store('UserGuildSettingsStore').isChannelMuted(null, channel)) return 0;
     return reads.hasUnread(channel) ? Math.max(1, reads.getUnreadCount(channel)) : 0;
   }
