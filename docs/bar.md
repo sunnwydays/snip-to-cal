@@ -93,7 +93,7 @@ Buttons, chips and rows light up under the pointer. Press and release on the sam
 
 **Choosing several.** On the lists for closing tabs or windows, ticking off notes and moving windows, a click on a row still does just that one. To take several, click their checkboxes, Ctrl+click the rows, or Shift+click for a range. While anything is ticked, a click on a row ticks it too, and the blue **All** button becomes **Close 2 selected** (or **Tick off**, or **Move**). Past five matches, only closing tabs takes all of them with **All**; the others take the ones listed. The timers card's **Hide all** is blue too.
 
-Use **×** at the top right to dismiss a result without choosing anything. A file card shows **parent folder › filename** on each button. Long names shorten in the middle to keep the extension visible. Click anywhere on the row to open that file. The amber **Wrong** link below the divider lets you correct the request.
+Use **×** at the top right to dismiss a result without choosing anything. A file card shows **parent folder › filename** on each button. Long names shorten in the middle to keep the extension visible. Click anywhere on the row to open that file. Small buttons beside the pin appear when they apply, and hovering one shows its name: the **flag** (Wrong) lets you correct the request, the **curved arrow** (Undo) takes it back, and the **window** (Wrong app) picks another app.
 
 **Lists.** What was just ticked off, added, closed or removed has a green check beside each. When one request does different things, each has its own small heading, as does each day of a schedule.
 
@@ -178,7 +178,7 @@ Desktops aren't created, closed or picked by their names. A window you've set to
 
 Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only by title: the address of a background tab can't be seen. Each tab's own close button is pressed, so your window doesn't change. Pinned tabs have no button, so the card says they were left open.
 
-"Close this tab" presses Ctrl+W, also in VS Code, Notepad, Explorer and Terminal. "Close all tabs" closes the browser window, or every editor in VS Code. **Reopen** and "undo" press Ctrl+Shift+T.
+"Close this tab" presses Ctrl+W, also in VS Code, Notepad, Explorer and Terminal. "Close all tabs" closes the browser window, or every editor in VS Code. The card's undo arrow and "undo" press Ctrl+Shift+T.
 
 ## Answers
 
@@ -194,7 +194,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -266,13 +266,13 @@ On a "Modern Standby" PC, "sleep" turns the screen off, which puts it into stand
 2. The app opens, and `vscode → Visual Studio Code` is saved in `nicknames.json`.
 3. From then on "vscode" opens it right away, without Haiku.
 
-If the guess is wrong, click **Wrong app** on the card and choose the right one. Esc forgets the guess without saving another. Choosing a lower app from the list also teaches it: that app comes first for those words next time.
+If the guess is wrong, click the **Wrong app** button at the top of the card and choose the right one. Esc forgets the guess without saving another. Choosing a lower app from the list also teaches it: that app comes first for those words next time.
 
 To see or change everything it learned, right-click the tray icon and choose **Edit app nicknames**.
 
 ## When it gets one wrong
 
-Say "no, I meant my to-dos", press **Wrong** on the card, or click **Fix** beside a recent request and say what you meant. **Wrong** and **Wrong app** only show when Haiku picked the action; for anything that ran without it, use **Fix**. Haiku picks again. Something unrelated just runs, and Esc drops it.
+Say "no, I meant my to-dos", press the **flag** on the card, or click **Fix** beside a recent request and say what you meant. **Wrong** and **Wrong app** only show when Haiku picked the action; for anything that ran without it, use **Fix**. Haiku picks again. Something unrelated just runs, and Esc drops it.
 
 - When the new action works, the card says it saved what you meant, with **Undo save**.
 - The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.

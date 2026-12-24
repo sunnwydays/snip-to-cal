@@ -2058,6 +2058,19 @@ def _text(note):
     return re.sub(r"^\s*-\s+", "", note["text"])
 
 
+def _taking_back(action, notes, title, changed):
+    """An undo for notes just ticked off ("restore") or added ("remove")."""
+    def undo():
+        errors = []
+        for i in range(0, len(notes), 5):       # the most Dash takes at once
+            out = _dash("POST", f"/api/notes/{action}", json={"ids": [n["id"] for n in notes[i:i + 5]]})
+            errors += out.get("errors") or []
+        if errors:
+            return Result("Couldn't undo it all", [errors[0]["error"]], ok=False)
+        return Result(title, items=[Done(_text(n)) for n in notes], undid=changed)
+    return undo
+
+
 def add_note(text, category, force=False):
     body = {"text": text, "force": force}
     if category:
@@ -2074,6 +2087,7 @@ def add_note(text, category, force=False):
         res.seconds = 6     # long enough to read what was already there
     if added:
         res.changed = f"“{', '.join(_text(n) for n in added)}” was added to {where} in Dash"
+        res.undo = _taking_back("remove", added, f"Removed from {where}", res.changed)
     if similar:
         again = "\n".join(s["input"] for s in similar)
         res.buttons = [("Add anyway", lambda: add_note(again, where, True))]
@@ -2114,10 +2128,13 @@ def complete_note(search, category):
         errors = out.get("errors") or []
         names = ", ".join(f"“{_text(n)}”" for n in chosen)
         changed = f"{names} {'is' if len(chosen) == 1 else 'are'} ticked off in Dash"
+        failed = {e.get("id") for e in errors}
+        ticked = [n for n in chosen if n["id"] not in failed]
+        undo = _taking_back("restore", ticked, "Back on the list", changed) if ticked else None
         if errors:
             return Result("Couldn't tick it off" if len(chosen) == 1 else f"Couldn't tick off {len(errors)}",
-                          [errors[0]["error"]], ok=False, changed=changed if len(errors) < len(chosen) else "")
-        return Result("Ticked off", items=[Done(_text(n)) for n in chosen], changed=changed)
+                          [errors[0]["error"]], ok=False, changed=changed if ticked else "", undo=undo)
+        return Result("Ticked off", items=[Done(_text(n)) for n in chosen], changed=changed, undo=undo)
     if len(notes) == 1:
         return tick(notes)
     return _choose("Which one?", [(f"{_text(n)[:60]} · {n['category']}", n) for n in notes[:MAX_FILES]],

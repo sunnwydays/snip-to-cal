@@ -378,6 +378,13 @@ def _last_done():
     return "", []
 
 
+def forget_undo(fn):
+    """Its card's arrow was used, so saying "undo" mustn't run it again."""
+    global _undo
+    if _undo is fn:
+        _undo = None
+
+
 def undo_last():
     global _undo
     if not _undo:
@@ -450,7 +457,10 @@ def merge(results):
                     max(r.seconds for r in results), any(r.took_focus for r in results))
     undos = [r.undo for r in results if r.undo]
     if undos:
-        merged.undo = lambda: [fn() for fn in reversed(undos)] and None
+        def undo_all():
+            done = [x for x in (fn() for fn in reversed(undos)) if x]
+            return merge(done) if done else None
+        merged.undo = undo_all
     merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
     merged.private = any(r.private for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)

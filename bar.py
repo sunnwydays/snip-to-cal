@@ -75,7 +75,8 @@ def only_confirms(result):
     """A success with nothing to read or press, so a glance is enough. Answers ask for more than 5 seconds."""
     return (result.ok and 0 < result.seconds <= 5
             and not (result.buttons or result.entries
-                     or not all(isinstance(it, actions.Done) for it in result.items) or result.body or result.files
+                     or not all(isinstance(it, actions.Done) for it in result.items)
+                     or (result.items and result.undo)      # time to reach the undo arrow or result.body or result.files
                      or result.copy or result.notes or result.saved or result.guess))
 
 
@@ -1460,7 +1461,8 @@ class Bar:
         def clicked(label, **more):
             router.log_click(label, result.request, on=result.title, **more)
 
-        def press(fn, label):
+        def press(fn, label, whole=False):
+            """whole: it takes back everything the request did."""
             if not card.pinned:
                 card.close()
 
@@ -1471,6 +1473,8 @@ class Bar:
                 if res is None:     # nothing to report, e.g. "Open"
                     return
                 router.pressed(res)
+                if whole and res.ok and result.request is not None:
+                    result.request.pop("left", None)
                 res.request = result.request
                 if res.changed and res.request is not None:
                     res.request.setdefault("left", []).append(res.changed)
@@ -1483,6 +1487,14 @@ class Bar:
                     self.show_card(res, spot=card.spot, pin=card if over else False)
                 self.root.after(0, show)
             threading.Thread(target=work, daemon=True).start()
+
+        def undo():
+            fn, result.undo = result.undo, None     # once is enough
+            router.forget_undo(fn)
+            if card.pinned:
+                card.update(build)
+                self.restack()
+            press(lambda: fn() or actions.Result("Undone"), "Undo", whole=True)
 
         def undo_save():
             card.close()
@@ -1498,6 +1510,7 @@ class Bar:
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
         copied = []
+        quick = bool(spot and not pending and not by_haiku and only_confirms(result))
 
         def copy():
             ok = actions.set_clipboard(result.copy)
@@ -1570,7 +1583,9 @@ class Bar:
             for path in result.files:
                 card.file_button(path, lambda p=path: (card.pinned or card.close(), clicked("open file", path=p),
                                                        self.open_path(p)))
-            specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons]
+            # "Undo" and "Reopen" are the arrow at the top
+            specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons
+                     if fn is not result.undo and not (text in ("Undo", "Reopen") and result.undo is None)]
             if result.phrases:
                 card.buttons([("Shuffle", shuffle)] + specs)
             elif result.many:
@@ -1591,16 +1606,16 @@ class Bar:
                 feedback.append(("Undo save", undo_save))
             if feedback:
                 card.buttons(feedback)
-            fixes = []
+            if quick:       # gone before you could reach them
+                return
             if result.guess:
-                fixes.append(("Wrong app", lambda: (card.close(), clicked("Wrong app"),
-                                                    self.wrong_app(result.guess))))
+                card.tool("app", "Wrong app", lambda: (card.close(), clicked("Wrong app"),
+                                                       self.wrong_app(result.guess)))
             if by_haiku:
-                fixes.append(("Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request))))
-            if fixes:
-                card.buttons(fixes, correction=True)
+                card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
+            if result.undo:
+                card.tool("undo", "Undo", undo)
         seconds = result.seconds
-        quick = bool(spot and not pending and not by_haiku and only_confirms(result))
         if quick:
             seconds = QUICK_CARD_S
         elif not pending and seconds and (by_haiku or result.notes):

@@ -763,11 +763,15 @@ def _render_icon(name, size, color):
     if name == "search":
         d.ellipse((p(4.0), p(4.0), p(17.5), p(17.5)), outline=color, width=sw)
         line(16.0, 16.0, 20.4, 20.4, w=sw)
-    elif name == "correct":
-        poly([(9, 4), (3, 10), (9, 16)])
-        line(3, 10, 14, 10)
-        d.arc((p(8), p(10), p(21), p(22)), 270, 360, fill=color, width=sw)
-        line(21, 16, 21, 19)
+    elif name == "undo":    # from the bottom, round the right, pointing left at the top
+        poly([(9, 3.5), (4, 8.5), (9, 13.5)])
+        line(4, 8.5, 14, 8.5)
+        inset = 12 * sw / N     # an arc is drawn inside its box, so grow it to meet the lines
+        d.arc((p(8 - inset), p(8.5 - inset), p(20 + inset), p(20.5 + inset)), 270, 90, fill=color, width=sw)
+        line(14, 20.5, 9, 20.5)
+    elif name == "flag":
+        line(6, 3.5, 6, 21)
+        poly([(6, 4.5), (18, 4.5), (15, 9), (18, 13.5), (6, 13.5)])
     elif name == "chevron_down":
         poly([(5, 9), (12, 16), (19, 9)], w=sw_bold)
     elif name == "chevron_up":
@@ -1238,6 +1242,8 @@ class Card:
         self.timer = None
         self.shown = False
         self._items = []          # recorded layout ops from build()
+        self._tools = []          # (icon, name, function) for the small buttons beside the pin
+        self._tool_hits = []
         self._checked = set()     # numbers of the ticked options
         self._anchor = None       # where a Shift+click range starts
         self._scroll = 0          # first line of a long body shown
@@ -1361,9 +1367,13 @@ class Card:
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
 
-    def buttons(self, specs, *, correction=False, every=False):
+    def tool(self, icon, name, fn):
+        """A small button at the top right. Its name shows under it on hover."""
+        self._tools.append((icon, name, fn))
+
+    def buttons(self, specs, *, every=False):
         """every marks an "all of them" button, so it stands apart from the single ones above it."""
-        self._items.append(("buttons", list(specs), "correction" if correction else "all" if every else ""))
+        self._items.append(("buttons", list(specs), "all" if every else ""))
 
     def choices(self, options, every, verb, on_picked):
         """A list to take one, several or all of. A click takes one. Its checkbox, Ctrl+click or Shift+click
@@ -1406,7 +1416,8 @@ class Card:
         if measure_only:
             return None
         canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=self.pad)
-        self._btn_hits, self._close_hit, self._pin_hit, self._track, self.lw.spinner = [], None, None, None, None
+        self._btn_hits, self._tool_hits, self.lw.spinner = [], [], None
+        self._close_hit = self._pin_hit = self._track = None
         x, y = pad + (w - wide) // 2, pad + (h - fnt.height) // 2
         return render_gdi_texts(canvas, steady_ops(x, y, text, fnt, PRIMARY) + [(x + clock, y, more, fnt, PRIMARY)])
 
@@ -1429,9 +1440,8 @@ class Card:
         ops = []
         y = pad_y
         content_w = min_w - pad_x * 2 - icon_col
-        close_reserve = px(32) if self._has_list or self.dismissible or self.pinnable else 0
-        if self.pinnable:
-            close_reserve += px(28)
+        close_reserve = px(32) if self._has_list or self.dismissible or self.pinnable or self._tools else 0
+        close_reserve += px(28) * (len(self._tools) + self.pinnable)
 
         for item in self._items:
             kind = item[0]
@@ -1532,19 +1542,15 @@ class Card:
                         fn = lambda picked=picked, label=label: on_picked(picked, label)
                         style = "chosen"
                     specs = [(label, fn)]
-                correction = style == "correction"
                 # more room under text than between two rows of buttons
                 after = ops[-1][0] if ops else ""
-                lead = px(6) if correction or after == "buttons" else 0 if after == "divider" else px(12)
+                lead = px(6) if after == "buttons" else 0 if after == "divider" else px(12)
                 if style in ("all", "chosen") and after == "buttons":
                     lead = px(12)
-                if correction:
-                    ops.append(("divider", y + px(5)))
-                    y += px(8)
                 bh, gap = px(30), px(CONTROL_GAP)
                 btn_infos = []
                 bx = 0
-                padding = px(40 if correction else 28)
+                padding = px(28)
                 for label, fn in specs:
                     prefix = None
                     if isinstance(label, Path):
@@ -1617,6 +1623,8 @@ class Card:
         text_ops = []
         self._btn_hits = []
         self._close_hit = self._pin_hit = self._track = None
+        self._tool_hits = []
+        tips = {}       # hover key -> (name, box) of the small buttons
         btn_global_idx = 0
         if close_reserve:
             csz = px(22)
@@ -1644,6 +1652,20 @@ class Card:
                 draw_icon(canvas, "pinned" if self.pinned else "pin", cx0 + csz // 2, cy0 + csz // 2, px(13),
                           color=(255, 255, 255, 255 if hov or self.pinned else 185))
                 self._pin_hit = (cx0, cy0, cx0 + csz, cy0 + csz)
+                tips[("pin",)] = ("Unpin" if self.pinned else "Pin", self._pin_hit)
+            for i, (icon, name, _) in reversed(list(enumerate(self._tools))):
+                cx0 -= csz + px(6)
+                hov = self._hover_key == ("tool", i)
+                down = hov and self._pressed == self._hover_key
+                draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
+                                fill=(255, 255, 255, 82 if down else 48 if hov else 22),
+                                border=(255, 255, 255, 76 if hov else 40))
+                amber = hov and icon != "undo"      # saying it was wrong
+                draw_icon(canvas, icon, cx0 + csz // 2, cy0 + csz // 2, px(13),
+                          color=(255, 205, 130, 255) if amber else (255, 255, 255, 245 if hov else 185))
+                box = (cx0, cy0, cx0 + csz, cy0 + csz)
+                self._tool_hits.append((i, box))
+                tips[("tool", i)] = (name, box)
 
         for op in ops:
             kind = op[0]
@@ -1725,21 +1747,13 @@ class Card:
                 btn_global_idx += 1
             elif kind == "buttons":
                 _, oy, btn_infos, bh, style = op
-                correction = style == "correction"
                 for bx_rel, bw, bh, prefix, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
                     is_primary = prefix is None and label in ("Open", "Add anyway", "Copy")
                     hov = self._hover_key == ("btn", btn_global_idx)
                     down = hov and self._pressed == self._hover_key
-                    if correction:
-                        # A text link under the choices, with a return arrow and no glass outline.
-                        tcol = (255, 217, 159, 255)
-                        if hov:
-                            draw_glass_pill(canvas, bx0, by0, bw, bh, px(9),
-                                            fill=(255, 188, 90, 58 if down else 30))
-                        draw_icon(canvas, "correct", bx0 + px(14), by0 + bh // 2, px(15), color=tcol)
-                    elif is_primary:
+                    if is_primary:
                         fill = (255, 255, 255, 190 if down else 250 if hov else 230)
                         bdr = (255, 255, 255, 255)
                         tcol = (14, 16, 24, 255)
@@ -1758,27 +1772,36 @@ class Card:
                             fill = (255, 255, 255, 82 if down else 50 if hov else 28)
                         bdr = (255, 255, 255, 120 if style == "on" else 88 if hov else 52)
                         tcol = (255, 255, 255, 248)
-                    if not correction:
-                        draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
-                                        fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
-                        draw = ImageDraw.Draw(canvas)
+                    draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
+                                    fill=fill, border=bdr, top_sheen=(255, 255, 255, 92 if not is_primary else 0))
+                    draw = ImageDraw.Draw(canvas)
                     if prefix is not None:
                         tx = bx0 + px(14)
                         text_ops.append((tx, by0 + (bh - f_sub.height) // 2, prefix, f_sub, SECONDARY))
                         tx += f_sub.measure(prefix)
                     else:
-                        tx = bx0 + (px(28) if correction else (bw - f_btn.measure(label)) // 2)
+                        tx = bx0 + (bw - f_btn.measure(label)) // 2
                     text_ops.append((tx, by0 + (bh - f_btn.height) // 2,
                                      label, f_btn, tcol))
                     self._btn_hits.append((bx0, by0, bx0 + bw, by0 + bh, fn))
                     btn_global_idx += 1
 
-        return render_gdi_texts(canvas, text_ops)
+        img = render_gdi_texts(canvas, text_ops)
+        if self._hover_key in tips:     # over the text, so drawn after it
+            name, (x0, _, x1, y1) = tips[self._hover_key]
+            w, h = f_footer.measure(name) + px(16), f_footer.height + px(8)
+            x, y = min((x0 + x1 - w) // 2, pad + card_w - px(6) - w), y1 + px(5)
+            draw_glass_pill(img, x, y, w, h, h // 2, fill=(22, 24, 34, 248), border=(255, 255, 255, 60))
+            img = render_gdi_texts(img, [(x + px(8), y + px(4), name, f_footer, PRIMARY)])
+        return img
 
     def _hit_at(self, x, y):
         for name, box in (("close", self._close_hit), ("pin", self._pin_hit)):
             if box and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
                 return (name,)
+        for i, box in self._tool_hits:
+            if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                return ("tool", i)
         for i, (x0, y0, x1, y1, _) in enumerate(self._btn_hits):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return ("btn", i)
@@ -1830,6 +1853,8 @@ class Card:
             self.close()
         elif key == ("pin",):
             self.on_pin(self)
+        elif key and key[0] == "tool":
+            self._tools[key[1]][2]()
         elif key and key[0] == "btn":
             fn = self._btn_hits[key[1]][4]
             fn()
@@ -1852,7 +1877,7 @@ class Card:
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
-        self._items = []
+        self._items, self._tools = [], []
         self._track = None
         self._has_list = False
         self._icon = icon
@@ -1909,7 +1934,7 @@ class Card:
     def update(self, build, glide=False):
         """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""
         old, before = (self.lw.last_img, *self.lw.rect[:2]), self._place
-        self._items, self._has_list = [], False
+        self._items, self._tools, self._has_list = [], [], False
         if glide:
             self._hover_key = self._pressed = None
         build()
