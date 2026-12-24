@@ -86,6 +86,8 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
 
+**Say “okay”, “close”, “got it” or “dismiss”** to close a result in the corner. Windows listens locally for up to 10 seconds when the result appears there or moves there. Closing or replacing the card or opening the bar ends that session. The app saves no audio. Speech can only close that result. It can't click a button, dismiss a due reminder or cancel a timer. This uses the Windows English (US) speech recognizer and the default microphone.
+
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 160 ms. There is no loading wheel for these controls.
 
 **No card** for successful web searches, opening a website, volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
@@ -228,6 +230,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | --- | --- |
 | Hotkeys and mouse button | `HOTKEYS` and `MOUSE_BUTTON` in `bar.py` |
 | Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
+| Seconds to listen for dismissal, or 0 to turn it off | `VOICE_DISMISS_S` in `bar.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
@@ -249,6 +252,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | --- | --- |
 | `tray.py` | The always-running app: tray icon and menu |
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
+| `voice_dismiss.py` | Local Windows speech recognition for closing corner results |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |

@@ -30,6 +30,7 @@ import reminders
 import router
 import shortcuts
 import suggest
+import voice_dismiss
 import windows
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
@@ -62,6 +63,7 @@ TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
 DICTATED_MS = 150           # dictated text shows this long before it is sent
+VOICE_DISMISS_S = 10        # seconds to listen after a result reaches the corner, 0 disables it
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -1473,6 +1475,8 @@ class Bar:
                             glide_from=glide, quick=quick)
         if previous:
             previous.close(fade=False)
+        if not spot and card.dismissible:
+            self.root.after_idle(self._listen_for_dismissal, card)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
             if spot:
@@ -1513,6 +1517,27 @@ class Bar:
             self.root.after(DOCK_MS, self._dock_unless_hovered, card)
         else:
             card.dock()
+            self._listen_for_dismissal(card)
+
+    def _listen_for_dismissal(self, card):
+        def eligible():
+            return (self.card is card and card.shown and card.dismissible and not card.spot
+                    and not self.pill_lw.shown and self.dictating is None)
+
+        if not VOICE_DISMISS_S or not eligible():
+            return
+        stop, heard = threading.Event(), threading.Event()
+
+        def check():
+            if not eligible():
+                stop.set()
+            elif heard.is_set():
+                card.close()
+            elif not stop.is_set():
+                self.root.after(40, check)
+
+        threading.Thread(target=voice_dismiss.listen, args=(VOICE_DISMISS_S, stop, heard), daemon=True).start()
+        check()
 
     # ---- reminders
 
