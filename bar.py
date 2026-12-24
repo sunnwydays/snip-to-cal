@@ -103,6 +103,28 @@ def held(*keys):
     return any(win32api.GetAsyncKeyState(key) & 0x8000 for key in keys)
 
 
+def press_unseen(key):
+    """Press a key that keyboard hooks such as Wispr Flow's see, but the window in front doesn't. False if it's taken.
+
+    For a moment it is our hotkey: hooks get a key first, then Windows gives it to
+    the hotkey's owner. The window still sees the key go up, which almost nothing reacts to.
+    Call it from a short-lived thread: it waits for the key to arrive, and tkinter drops hotkey messages.
+    """
+    user32 = ctypes.windll.user32
+    if not user32.RegisterHotKey(None, 1, MOD_NOREPEAT, key):
+        return False
+    try:
+        press_keys(key)
+        msg, end = wintypes.MSG(), time.time() + 1      # letting go of it too early would let the key through
+        while time.time() < end:
+            if user32.PeekMessageW(ctypes.byref(msg), None, win32con.WM_HOTKEY, win32con.WM_HOTKEY, win32con.PM_REMOVE):
+                break
+            time.sleep(0.002)
+    finally:
+        user32.UnregisterHotKey(None, 1)
+    return True
+
+
 def hook_button(button):
     """Post WM_BUTTON to this thread when a side button is pressed, and keep the click from other apps.
 
@@ -892,14 +914,19 @@ class Bar:
             self.listening = not self.listening
 
     def stop_dictation(self):
-        """Press the shortcut again once you've left the bar. Esc would reach the window you went to."""
+        """Make Wispr Flow drop what it heard once you've left the bar, without the window you went to getting the Esc."""
         if not self.listening:
             return
-        if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL):   # still Alt+Tabbing
-            self.root.after(15, self.stop_dictation)
-        else:
-            self.listening = False
-            press_keys(*DICTATE)
+        if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL, win32con.VK_LWIN, win32con.VK_RWIN):
+            self.root.after(15, self.stop_dictation)    # still Alt+Tabbing, and Alt+Esc is another shortcut
+            return
+        self.listening = False
+        self.escaped_at = time.time()       # a card must leave this Esc alone
+
+        def work():
+            if not press_unseen(win32con.VK_ESCAPE):    # another app has Esc: stop it with its shortcut, which pastes
+                press_keys(*DICTATE)
+        threading.Thread(target=work, daemon=True).start()
 
     def heard(self):
         """Send the text if this edit was Wispr Flow's: a paste of something copied since it was started."""
