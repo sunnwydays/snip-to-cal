@@ -17,6 +17,7 @@ TIMER = "timer"
 MAX_APPS = 3
 MAX_TYPED_FILES = 3
 MAX_RECENT = 3
+MAX_COMING = 4      # timers and reminders still to come
 NOISE = re.compile(r"uninstall|help|documentation|readme|release notes|website|manual|faq|eula|sample|license", re.I)
 FILLER = {"find", "open", "show", "me", "my", "the", "a", "for", "where", "is", "search", "look", "locate", "file",
           "files", "folder", "folders"}
@@ -34,7 +35,7 @@ class Row:
     past: dict = None       # the log row of a recent request, for its "Fix"
     sub: str = None         # a second line
     note: bool = False      # only to read
-    timer: str = None       # a running timer's id
+    timer: str = None       # the id of a timer or reminder still to come
     shortcut: shortcuts.Shortcut = None     # to turn on
 
 
@@ -47,8 +48,8 @@ START = [
 
 def start_rows():
     try:
-        timers = [Row(TIMER, r["text"], f"{left} left", timer=r["id"])
-                  for r, left in reminders.running()]
+        timers = [Row(TIMER, r["text"], f"{when} left" if r.get("timer") else when, timer=r["id"])
+                  for r, when in reminders.upcoming()[:MAX_COMING]]
     except RuntimeError:    # the file can't be read: asking about reminders says so
         timers = []
     rows, seen = list(START) + timers, {r.title.lower() for r in START}

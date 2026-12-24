@@ -41,16 +41,26 @@ def pending():
         return sorted(_read(), key=lambda r: r["due"])
 
 
-def running(now=None):
-    """[(timer, time left as "4:59")] for the timers still counting down, soonest first."""
+def upcoming(now=None):
+    """[(reminder, when)] for those not yet due, soonest first. when is a timer's time left, "4:59", or a
+    reminder's time, "3:00 PM"."""
     now = now or dt.datetime.now()
     found = []
     for r in pending():
         left = math.ceil((dt.datetime.fromisoformat(r["due"]) - now).total_seconds())
-        if r.get("timer") and left > 0:
-            hours, minutes, seconds = left // 3600, left // 60 % 60, left % 60
-            found.append((r, f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"))
+        if left <= 0:
+            continue
+        hours, minutes, seconds = left // 3600, left // 60 % 60, left % 60
+        clock = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+        found.append((r, clock if r.get("timer") else time_text(r["due"])))
     return found
+
+
+def soon(r, now=None):
+    """Whether it belongs in the corner: today, or within 12 hours. Later ones only show on the tray icon and bar."""
+    now = now or dt.datetime.now()
+    due = dt.datetime.fromisoformat(r["due"])
+    return bool(r.get("timer")) or due.date() == now.date() or due - now <= dt.timedelta(hours=12)
 
 
 def due(now=None):

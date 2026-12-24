@@ -51,9 +51,9 @@ QUICK_CARD_S = 0.5          # time on screen, starting with the first result fra
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
-TIMER_MS = 150          # how often the countdown looks at the clock and the mouse
-TIMER_CARD_S = 5        # a new timer's card shows this long, then shrinks to a pill
-TIMER_LINGER_S = 0.8    # it stays open this long after the mouse leaves
+TIMER_MS = 60           # how often the countdown looks at the clock and the mouse
+TIMER_CARD_S = 5        # a new timer or reminder's card shows this long, then shrinks to a pill
+TIMER_LINGER_S = 0.35   # it stays open this long after the mouse leaves
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
@@ -136,13 +136,14 @@ class Bar:
         self.popup = None       # the card for reminders that are due
         self.popup_rows = []    # [(id, due)] on it
         self.late = {}          # id -> whether it was late when it first showed
-        self.countdown = None   # the card for running timers, or their pill
+        self.countdown = None   # the card for timers and reminders still to come, or their pill
         self.counting = None    # what is on it, to know when to redraw
         self.small = False      # it is the pill
-        self.hidden = set()     # timers you hid from the screen; they still go off
+        self.hidden = set()     # ones you hid from the screen; they still go off
         self.seen_timers = set()
-        self.open_until = 0     # the timers' card is full size until then
-        self.running = []       # [(id, time left)] of every running timer
+        self.open_until = 0     # that card is full size until then
+        self.running = []       # [(id, time left or time)] of everything still to come
+        self.made = {}          # id -> the request that set it, for "Wrong"
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
         self.tooltip = ""
         self.sent_at, self.sent_middle = 0, False
@@ -442,7 +443,7 @@ class Bar:
                     cx += cw + gap_x
                 y += chip_h + (px(10) if rest or timers else 0)
             if timers:
-                ops.append(("section", "TIMERS", y))
+                ops.append(("section", "COMING UP", y))
                 y += px(SECTION_H)
                 for i, row in timers:
                     ops.append(("row", i, row, y, px(ROW)))
@@ -1231,6 +1232,8 @@ class Bar:
         took = time.time() - start
         in_bar = stay and request == self.request
         left = self.left_at >= start      # you clicked away, so it all goes to the corner
+        if result.reminder and result.request:
+            self.made[result.reminder] = result.request
         if result.quiet:
             if in_bar:
                 self.close()
@@ -1457,10 +1460,10 @@ class Bar:
         self.update_timers()
 
     def update_timers(self):
-        """Keep the countdown, the tray icon's hover text and the bar's rows up to date. It never takes focus.
-        A new timer gets a card, which shrinks to a pill; pointing at the pill opens it again."""
+        """Keep the corner card, the tray icon's hover text and the bar's rows up to date. It never takes focus.
+        A new timer or reminder gets a card, which shrinks to a pill; pointing at the pill opens it again."""
         try:
-            running = reminders.running()
+            running = reminders.upcoming()
         except RuntimeError:
             return
         tooltip = "\n".join(["Jarvis"] + [f"{left}  {r['text']}" for r, left in running])[:127]
@@ -1475,7 +1478,12 @@ class Bar:
         if new:
             self.seen_timers |= new
             self.open_until = time.time() + TIMER_CARD_S
-        shown = [(r["id"], r["text"], left) for r, left in running if r["id"] not in self.hidden][:MAX_POPUP]
+        visible = [(r["id"], r["text"], left) for r, left in running
+                   if r["id"] not in self.hidden and reminders.soon(r)]
+        shown, more = visible[:MAX_POPUP], max(0, len(visible) - MAX_POPUP)
+        kinds = {r["id"]: "timer" if r.get("timer") else "reminder" for r, _ in running}
+        # Haiku picked it, so the card offers "Wrong"
+        doubtful = {rid for rid, request in self.made.items() if request.get("haiku")}
         card = self.countdown if self.countdown and self.countdown.shown else None
         if not shown:
             if card:
@@ -1488,7 +1496,7 @@ class Bar:
             if x <= mx <= x + w and y <= my <= y + h:
                 self.open_until = max(self.open_until, time.time() + TIMER_LINGER_S)
         small = time.time() >= self.open_until
-        state = (small, shown[0][2], len(shown)) if small else (small, shown)
+        state = (small, shown[0][2], len(visible)) if small else (small, shown, more, doubtful)
         if card and state == self.counting:
             return
         reshape = small != self.small
@@ -1496,15 +1504,19 @@ class Bar:
 
         def build():
             if small:
-                card.pill(shown[0][2] + (f"  +{len(shown) - 1}" if len(shown) > 1 else ""))
+                card.pill(shown[0][2] + (f"  +{len(visible) - 1}" if len(visible) > 1 else ""))
                 return
             for rid, text, left in shown:
                 card.label(left, bold=True, size=22)
                 card.label(text, fg=DIM, size=CAPTION_SIZE)
-                buttons = [("Cancel", lambda i=rid: self.cancel_timer(i))]
+                buttons = [("Cancel", lambda i=rid, k=kinds[rid]: self.cancel_timer(i, k))]
                 if len(shown) == 1:
                     buttons.append(("Hide", self.hide_timers))
                 card.buttons(buttons)
+                if rid in doubtful:
+                    card.buttons([("Wrong", lambda i=rid: self.wrong_timer(i))], correction=True)
+            if more:
+                card.label(f"+ {more} more", fg=DIM)
             if len(shown) > 1:
                 card.buttons([("Hide all", self.hide_timers)])
 
@@ -1526,9 +1538,14 @@ class Bar:
         self.hidden.clear()
         self.open_until = time.time() + TIMER_CARD_S
 
-    def cancel_timer(self, rid):
-        router.log_click("cancel timer")
+    def cancel_timer(self, rid, kind="timer"):
+        router.log_click("cancel " + kind, self.made.get(rid))
         reminders.cancel(rid)
+
+    def wrong_timer(self, rid):
+        request = self.made.pop(rid)
+        router.log_click("Wrong", request)
+        self.correct(request)
 
     def _refresh_timer_rows(self):
         """Count down in the open bar too, while nothing is typed."""

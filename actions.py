@@ -69,6 +69,7 @@ class Result:
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
     undo: object = None         # a function that takes it back, for "undo"
+    reminder: str = None        # id of the timer or reminder just set
 
 # ---------------------------------------------------------------- apps
 
@@ -1134,8 +1135,9 @@ def remind(text, in_minutes, date, time, said=""):
     def undo():
         reminders.cancel(reminder["id"])
         return Result("Reminder cancelled", [text], undid=changed)
-    return Result(f"Reminder at {reminders.time_text(due)}", [text], buttons=[("Undo", undo)], changed=changed,
-                  seconds=6, undo=undo)
+    # like a timer, its card is the one in the corner
+    return Result(f"Reminder at {reminders.time_text(due)}", [text], changed=changed, undo=undo, shows_itself=True,
+                  reminder=reminder["id"])
 
 
 def start_timer(minutes, label=""):
@@ -1156,7 +1158,8 @@ def start_timer(minutes, label=""):
         return Result("Timer cancelled", [text], undid=changed)
     changed = f"A timer “{text}” was started"
     # no card of its own: the countdown in the corner is the answer
-    return Result(f"Started a {length} timer", seconds=3, changed=changed, undo=undo, shows_itself=True)
+    return Result(f"Started a {length} timer", seconds=3, changed=changed, undo=undo, shows_itself=True,
+                  reminder=timer["id"])
 
 
 def list_reminders(cancelled=None):

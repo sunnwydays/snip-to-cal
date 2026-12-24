@@ -33,7 +33,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
-| "set a 10 minute timer" | A [countdown](#timers) in the corner, then a popup | No for this form |
+| "set a 10 minute timer" | A [countdown](#timers-and-reminders) in the corner, then a popup | No for this form |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -113,11 +113,11 @@ Plain sums and unit conversions ("what's 1,200 divided by 8", "square root of 14
 
 Haiku chooses between answering and searching: a fact that doesn't change is answered, anything current or local (weather, prices, news) opens a browser search, and "search ..." or "google ..." always searches without asking it. Facts can be wrong: press **Search** to check.
 
-## Timers
+## Timers and reminders
 
-A new timer's card shows in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left (and "+1" for each further timer). Point at the pill to open the card again, with **Cancel** for each timer and one **Hide** (or **Hide all**).
+A new timer or reminder shows as a card in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left or the reminder's time (and "+1" for each further one). Point at the pill to open the card again, with **Cancel** for each and one **Hide** (or **Hide all**). If Haiku set it, the card also has **Wrong**.
 
-Hidden timers leave the screen but still go off. Hovering the tray icon lists every running timer, and the bar shows them above your recent requests, counting down, with **Cancel**; click one to put the timers back on screen. Timers survive a restart, like reminders.
+Hidden ones leave the screen but still go off. Hovering the tray icon lists everything still to come, and the bar shows the next four above your recent requests, with **Cancel**; click one to put them back on screen. A reminder more than 12 hours off, on another day, shows only there. Timers survive a restart, like reminders.
 
 ## Undo and again
 
