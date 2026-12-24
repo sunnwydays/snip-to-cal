@@ -106,20 +106,14 @@ def ask(question):
 def result_card(response):
     from actions import ANSWER_S, Result
 
-    buttons = []
-    if "tag" in response:
-        def check():
-            return result_card(exchange(checkTab=response["tab"], tag=response["tag"]))
-        buttons.append(("Check reply", check))
     chat = None
     if "tab" in response:
         global _tab
         _tab = response["tab"]
         chat = lambda tab=_tab: open_chat(tab)
     if "reply" in response:
-        return Result("Muse replied", body=response["reply"], copy=response["reply"], buttons=buttons, chat=chat,
-                      seconds=ANSWER_S)
-    return Result("Muse needs attention", [response["error"]], ok=False, buttons=buttons, chat=chat,
+        return Result("Muse replied", body=response["reply"], copy=response["reply"], chat=chat, seconds=ANSWER_S)
+    return Result("Muse needs attention", [response["error"]], ok=False, chat=chat,
                   seconds=60 if "tag" in response else 20)
 
 

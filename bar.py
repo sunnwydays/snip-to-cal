@@ -1461,7 +1461,7 @@ class Bar:
         if VOICE_DISMISS_S:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
                                "undo": ("Say “Undo”", "Say “Undo”"),
-                               "open": ("Say “Show me in browser”",) * 2,
+                               "open": ("Say “open in Dash”",) * 2,
                                "flag": ("Say “Wrong”", "Say “Wrong”"),
                                "close": ("Say “ok”, “close”, or “dismiss”", "Say “close” or “dismiss”")}
         if into:
@@ -1704,7 +1704,7 @@ class Bar:
             if result.chat:
                 card.tool("open", "Open Muse", lambda: press(result.chat, "Open Muse"))
                 if card.voice_tips:
-                    card.voice_tips["open"] = ("Say “Open in Muse”",) * 2
+                    card.voice_tips["open"] = ("Say “open in Muse”",) * 2
             if result.undo:
                 card.tool("undo", "Undo", undo)
         seconds = result.seconds

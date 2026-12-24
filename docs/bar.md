@@ -216,7 +216,7 @@ Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on a
 
 Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
 
-One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, **Check reply** reads the same chat without sending again. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
+One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, open Muse to check for it. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
 
 ## Discord
 
