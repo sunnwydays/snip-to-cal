@@ -198,7 +198,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-**Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "show me in the browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
+**Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
 
 "Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 

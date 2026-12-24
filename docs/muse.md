@@ -35,7 +35,7 @@ The tab can be focused, behind another tab, or on another Windows desktop. If it
 ## What the card tells you
 
 - **Asking Muse** means Jarvis is waiting. One request runs at a time.
-- **Muse replied** means Jarvis extracted an answer. **Copy** copies the answer. The arrow button at the top, or saying "open in Muse" or "open in browser" while the card is listening, selects the original tab and brings its window forward. Verify any email, booking or other external action in the relevant service.
+- **Muse replied** means Jarvis extracted an answer. **Copy** copies the answer. The arrow button at the top, or saying "open in browser" or "open in Muse" while the card is listening, selects the original tab and brings its window forward. Verify any email, booking or other external action in the relevant service.
 - **Muse needs attention** includes the reason. If a message may already have gone out, open Muse and inspect the chat before trying again.
 
 A click on Send, a message appearing in the chat and a reply from Muse are three different events. A message can appear while Muse still says “Still sending”. Jarvis never retries automatically because a second send could repeat an action.
