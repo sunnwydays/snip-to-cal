@@ -19,6 +19,7 @@ DEFAULTS = {
     "yt": {"name": "YouTube", "url": "https://www.youtube.com/results?search_query=%s"},
     "f": {"name": "Files", "find": True},
     "m": {"name": "Muse", "muse": True, "words": ["ask muse", "arlo", "ask arlo"]},
+    "d": {"name": "Discord", "discord": True, "words": ["dm"]},
 }
 GOOGLE = DEFAULTS["s"]["url"]
 FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
@@ -28,24 +29,30 @@ FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
 class Shortcut:
     key: str
     name: str
-    kind: str       # "add_to", "url", "find" or "muse"
+    kind: str       # "add_to", "url", "find", "muse" or "discord"
     target: str     # the Dash category, or the address with %s where the words go
     words: tuple = ()   # whole words that turn it on too, besides its name
+    chat: dict = None   # for Discord, the person or group you picked
 
     @property
     def label(self):
+        if self.chat:
+            return self.chat["title"]
         return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "find": "Find files",
-                "muse": "Ask Muse"}[self.kind]
+                "muse": "Ask Muse", "discord": "Discord"}[self.kind]
 
     @property
     def hint(self):
+        if self.chat:
+            return "Your message, or Enter to see what’s new"
         return {"add_to": "Type or say what to add", "url": "Type or say what to search for",
-                "find": "Type or say part of the name", "muse": "Type or say your question"}[self.kind]
+                "find": "Type or say part of the name", "muse": "Type or say your question",
+                "discord": "A name, then your message"}[self.kind]
 
     @property
     def icon(self):
         return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "find": "file",
-                "muse": "ask"}[self.kind]
+                "muse": "ask", "discord": "person"}[self.kind]
 
     def title(self, text):
         """The row that says what Enter does."""
@@ -100,7 +107,7 @@ def _parse(data):
         return [], "It should be a list of shortcuts in { }"
     found, problem = [], None
     for key, item in data.items():
-        kinds = [k for k in ("add_to", "url", "find", "muse") if isinstance(item, dict) and item.get(k)]
+        kinds = [k for k in ("add_to", "url", "find", "muse", "discord") if isinstance(item, dict) and item.get(k)]
         name = item.get("name") if isinstance(item, dict) else None
         words = item.get("words", []) if isinstance(item, dict) else []
         if not key or key.split() != [key]:
@@ -110,7 +117,7 @@ def _parse(data):
         elif not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
             problem = f"“{key}”: words should look like [\"search\", \"look up\"]"
         elif len(kinds) != 1:
-            problem = f"“{key}” needs one of add_to, url, find or muse"
+            problem = f"“{key}” needs one of add_to, url, find, muse or discord"
         elif kinds[0] in ("add_to", "url") and not isinstance(item[kinds[0]], str):
             problem = f"“{key}”: {kinds[0]} should be text in quotes"
         elif kinds[0] == "url" and ("%s" not in item["url"] or not actions.web_link(item["url"])):

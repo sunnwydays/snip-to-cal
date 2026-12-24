@@ -231,6 +231,8 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 **Checking.** One person or group shows what's new, up to 10 messages. "Is there anything new?" covers everyone, showing the 5 latest DMs and group chats with something new. Servers, bots and muted chats are left out. You can still ask for one by name. Nothing is marked as read. "Nothing new" means it looked; if it couldn't, the card says so. Messages already opened on your phone or in Discord don't count as new.
 
+**Typing it.** `d` then Space lists the people and groups you talked to last, and matches as you type a name. Tab puts the selected one in the bar, so everything after that is the message. Enter with no message shows what's new from them, and Backspace at the start goes back to the list. When a name could be several people, Enter only picks the selected one and keeps your message, so you can check before pressing Enter again.
+
 **Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
 
 ```json
@@ -267,6 +269,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `s` | "search", "google" | Searches Google. "search youtube " moves on to YouTube |
 | `yt` | "youtube" | Searches YouTube |
 | `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
+| `d` | "discord", "dm" | [Discord](#discord): Enter shows anything new. A name shows what's new from them, and a name and a message sends it, with the same popup |
 | `f` | "files" | Finds files by name, listing matches as you type |
 
 - Clicking a shortcut before you type turns it on too, and you can then speak the rest.
@@ -283,6 +286,7 @@ To change them, right-click the tray icon and choose **Edit shortcuts** (`shortc
 | `"url": "https://www.amazon.ca/s?k=%s"` | A website's search page, with `%s` where the words go |
 | `"find": true` | File search |
 | `"muse": true` | Ask Muse |
+| `"discord": true` | Send and check Discord messages |
 
 The name turns the shortcut on as a whole word. Add more with `"words": ["look up"]`.
 

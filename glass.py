@@ -812,6 +812,10 @@ def _render_icon(name, size, color):
         d.polygon([(p(x), p(y)) for x, y in star], outline=color, width=max(1, sw - 1))
         line(18.5, 15.0, 18.5, 20.0, w=max(2, sw - 1))
         line(16.0, 17.5, 21.0, 17.5, w=max(2, sw - 1))
+    elif name == "person":
+        d.ellipse((p(8.0), p(3.6), p(16.0), p(11.6)), outline=color, width=sw)
+        d.arc((p(4.0), p(14.0), p(20.0), p(28.0)), 180, 360, fill=color, width=sw)
+        line(4.0, 20.6, 20.0, 20.6)
     elif name == "file":
         pts = [(7.4, 3.5), (14.2, 3.5), (18.4, 7.8), (18.4, 18.8), (16.8, 20.4), (7.4, 20.4), (5.6, 18.8), (5.6, 5.2)]
         d.polygon([(p(x), p(y)) for x, y in pts], outline=color, width=sw)

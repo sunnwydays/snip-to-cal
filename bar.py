@@ -4,6 +4,7 @@ Runs inside tray.py. tkinter stays on the main thread; the hotkey and requests u
 """
 import array
 import ctypes
+import dataclasses
 import datetime as dt
 import io
 import math
@@ -164,6 +165,8 @@ class Bar:
         self.correcting = None  # the log row being corrected, after "Wrong" or "Fix"
         self.dictating = None   # the clipboard's number when Wispr Flow was started, until its text arrives
         self.shortcut = None    # the one that is on, e.g. after "yt" and Space
+        self.people = None      # your Discord chats while that shortcut is on: a list, or why there is none
+        self.picked = ""        # what was typed when one was picked, which Backspace brings back
         self.shortcut_typed = ""    # what was typed to turn it on, which Backspace brings back
         self.before = ""        # the text before the latest edit
         self.length = 0         # of the text before the latest edit
@@ -248,7 +251,7 @@ class Bar:
         self.entry.bind("<Control-BackSpace>", lambda e: self.delete_word(-1))
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<space>", lambda e: self.shortcut_key())
-        self.entry.bind("<Tab>", lambda e: self.shortcut_key() or "break")
+        self.entry.bind("<Tab>", lambda e: self.pick_person() or self.shortcut_key() or "break")
         self.entry.bind("<BackSpace>", lambda e: self.shortcut_off())
         self.entry.bind("<Down>", lambda e: self.move(1))
         self.entry.bind("<Up>", lambda e: self.move(-1))
@@ -1013,6 +1016,9 @@ class Bar:
         elif self.correcting:
             rows = suggest.correction_rows(self.correcting, text)
             self.show_rows(rows, len(rows) - 1 if text else -1)
+        elif self.shortcut and self.shortcut.kind == "discord":
+            rows = suggest.discord_rows(self.shortcut, text, self.shortcut_typed, self.people)
+            self.show_rows(rows, -1 if rows[0].note else 0)
         elif self.shortcut:
             self.show_rows(suggest.shortcut_rows(self.shortcut, text, self.shortcut_typed), 0)
             if self.shortcut.kind == "find" and self.quick.words(text):
@@ -1075,17 +1081,58 @@ class Bar:
         self.entry.delete(0, "end")
         self.before, self.length = rest, len(rest)
         self.entry.insert(0, rest)
+        if shortcut.kind == "discord" and not shortcut.chat:
+            self.load_people()
         self.edited()       # a chip is clicked with no text, so nothing else says so
         self.entry.focus_force()
+
+    def load_people(self):
+        """Get your Discord chats for the list. The ones from last time show until then."""
+        if isinstance(self.people, Exception):
+            self.people = None
+
+        def work():
+            try:
+                found = discord_chats.load_chats()
+            except Exception as e:
+                found = e
+
+            def show():
+                self.people = found
+                if self.shortcut and self.shortcut.kind == "discord" and not self.shortcut.chat and not self.waiting:
+                    self.stale = True
+                    self.refresh()
+            self.root.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
+
+    def pick_person(self, row=None):
+        """Put a person from the list in the chip, so the rest is the message. Tab takes the selected one, else the first."""
+        if not row:
+            if not self.shortcut or self.shortcut.kind != "discord" or self.shortcut.chat or self.waiting:
+                return None
+            self.refresh()
+            rows = [*self.rows[max(0, self.pick):], *self.rows]
+            row = next((r for r in rows if r.chat), None)
+            if not row:
+                return None
+        text = self.request_text()
+        self.picked = text[:len(text) - len(row.rest)].strip()
+        self.shortcut_on(dataclasses.replace(self.shortcut, chat=row.chat), "", row.rest)
+        self.entry.icursor("end")
+        return "break"
 
     def shortcut_off(self):
         """Backspace at the very start gives back what was typed, as plain text."""
         if not self.shortcut or self.waiting or self.entry.selection_present() or self.entry.index("insert"):
             return None
-        self.shortcut = None
-        self.before = self.shortcut_typed + self.text.get()     # so it isn't taken for dictated text
+        back = self.shortcut_typed
+        if self.shortcut.chat:      # back to the list, with the name as it was typed
+            back, self.shortcut = self.picked + " " * bool(self.picked and self.text.get()), dataclasses.replace(self.shortcut, chat=None)
+        else:
+            self.shortcut = None
+        self.before = back + self.text.get()     # so it isn't taken for dictated text
         self.length = len(self.before)
-        self.entry.insert(0, self.shortcut_typed)
+        self.entry.insert(0, back)
         self.edited()
         return "break"
 
@@ -1235,6 +1282,11 @@ class Bar:
             self.hover_idx = -1
             self.show_rows(rows, toggle)
             return
+        if self.rows[self.pick].note:
+            return
+        if self.rows[self.pick].chat and self.rows[self.pick].shortcut:
+            self.pick_person(self.rows[self.pick])
+            return
         if self.rows[self.pick].shortcut:
             self.shortcut_on(self.rows[self.pick].shortcut)     # Wispr Flow carries on, so you can say the rest
             return
@@ -1257,7 +1309,8 @@ class Bar:
         elif row.app and self.pick > 0 and not self.shortcut:     # with one on, the text is only part of it
             actions.learn(actions.app_phrase(text), row.app, replace=True)
             corrections.forget(text)
-        if row.call and text and text != (row.ask or row.title):    # a row picked instead of the typed words
+        discord = self.shortcut and self.shortcut.kind == "discord"     # what you type there isn't logged
+        if row.call and text and text != (row.ask or row.title) and not discord:    # a row picked instead of the typed words
             router.log_click("row", typed=text, picked=row.title)
         self.send(row.ask or row.title, row.call)
 

@@ -94,9 +94,11 @@ def uses(calls):
 
 
 def run_tool(name, args):
+    """chat is one picked in the bar, which needs no matching."""
     if name == "check_discord":
-        return run({"do": "check", "name": args.get("who") or None})
-    return run({"do": "send", "name": args.get("to") or "", "text": (args.get("message") or "").strip()})
+        return run({"do": "check", "name": args.get("who") or None, "chat": args.get("chat")})
+    return run({"do": "send", "name": args.get("to") or "", "text": (args.get("message") or "").strip(),
+                "chat": args.get("chat")})
 
 
 def trouble(e, do="send"):
@@ -181,6 +183,18 @@ def like(name, chats):
         if best >= CLOSE:
             out.append((best, chat))
     return sorted(out, key=lambda pair: -pair[0])      # stable, so the newest chat is first among equals
+
+
+def starting(text, chats):
+    """Chats with a name, or a word in one, that starts with what is typed so far. The newest are first among equals."""
+    want, out = norm(text), []
+    for chat in chats if want else []:
+        names = [*chat["names"], norm(chat["title"])]
+        if any(squash(n).startswith(squash(want)) for n in names):
+            out.append((squash(want) not in map(squash, names), chat))      # someone called just that comes first
+        elif any(word.startswith(want) for n in names for word in re.split(r"[\W_]+", n)):
+            out.append((2, chat))
+    return [c for _, c in sorted(out, key=lambda pair: pair[0])]
 
 
 def split(rest, chats):
@@ -280,14 +294,18 @@ class Outgoing:
 
 def confirm(chat, text):
     """The popup. The chat is settled here: what it shows is where it goes."""
+    if len(text) > LONGEST:
+        return Result("That’s too long for Discord", [f"It takes up to {LONGEST:,} characters."], ok=False, seconds=8, unlogged=True)
     if not chat["id"]:      # a friend you have no chat with yet
         chat = {**chat, "id": discord_link.ask("open", user=chat["user"])}
     outgoing = Outgoing(chat, text)
     return Result(f"To {who(chat)}", body=text, outgoing=outgoing, unlogged=True)
 
 
-def send(rest=None, name=None, text=""):
+def send(rest=None, name=None, text="", chat=None):
     """rest is a name and a message run together. name and text when they came apart already."""
+    if chat:
+        return confirm(chat, text)
     chats = load_chats()
     if name is not None:
         hits = called(name, chats)
@@ -302,8 +320,6 @@ def send(rest=None, name=None, text=""):
     if not text:
         return Result(f"What should I tell {hits[0]['title'] if exact and len(hits) == 1 else name}?",
                       ["Say it all at once, like “tell Alex I’m running late”."], ok=False, seconds=8)
-    if len(text) > LONGEST:
-        return Result("That’s too long for Discord", [f"It takes up to {LONGEST:,} characters."], ok=False, seconds=8)
     if exact and len(hits) == 1:
         return confirm(hits[0], text)
     says = {c["id"] or c["user"]: t for c, t in found}      # where the name ends depends on who it is
@@ -338,8 +354,10 @@ def short(text):
     return text if len(text) <= PREVIEW else text[:PREVIEW].rstrip() + "…"
 
 
-def check(name=None):
+def check(name=None, chat=None):
     """What is new from one chat, or from everyone. It leaves everything unread."""
+    if chat:
+        return check_chat(chat)
     if name is None:
         return check_all()
     chats = load_chats()

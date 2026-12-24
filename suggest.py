@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import actions
 import agents
@@ -16,6 +16,8 @@ import shortcuts
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 TIMER = "timer"
+PERSON = "person"
+MAX_PEOPLE = 5
 MAX_APPS = 3
 MAX_TYPED_FILES = 3
 RECENT_PREVIEW = 3
@@ -41,6 +43,8 @@ class Row:
     note: bool = False      # only to read
     timer: str = None       # the id of a timer or reminder still to come
     shortcut: shortcuts.Shortcut = None     # to turn on
+    chat: dict = None       # the Discord chat it is about, which Tab picks
+    rest: str = ""          # the message typed after that name
 
 
 # Shown before anything is typed. Change these freely.
@@ -121,6 +125,44 @@ def shortcut_rows(shortcut, text, typed=""):
     apps = app_rows(full)
     exact = [a for a in apps if a.app.casefold() == phrase or a.app == actions.nickname(phrase)]
     return exact + [row] + [a for a in apps if a not in exact] + [ask]
+
+
+def discord_rows(shortcut, text, typed, people):
+    """The rows while the Discord shortcut is on. people is every chat, None while they load, or why they can't.
+    Enter on a clear name sends or checks. With any doubt it only picks the person, and keeps the message."""
+    def check(chat):
+        return Row(ASK, f"What’s new from {chat['title']}", chat["handle"], call=("check_discord", {"chat": chat}), chat=chat)
+
+    def message(chat, words):
+        return Row(ASK, f"To {chat['title']}: {words}", chat["handle"], call=("send_discord", {"chat": chat, "message": words}),
+                   chat=chat, rest=words)
+
+    def person(chat, words=""):
+        return Row(PERSON, chat["title"], chat["handle"], shortcut=replace(shortcut, chat=chat), chat=chat, rest=words)
+    if shortcut.chat:
+        return [message(shortcut.chat, text) if text else check(shortcut.chat)]
+    full = typed + text
+    if text and shortcuts.find_word(typed.strip()) and router.phrase_call(full):     # "discord volume 30"
+        return [Row(ASK, full, "Ask", ask=full)]
+    if isinstance(people, discord_chats.Failed):
+        return [Row(ASK, str(people), note=True)]
+    if isinstance(people, Exception):
+        return [Row(APP, "Open Discord", "Can’t reach it", call=("open_app", {"name": "Discord"}))]
+    everyone = [] if text else [Row(ASK, "Show anything new", call=("check_discord", {"who": None}))]
+    if people is None:
+        return everyone + [Row(PERSON, "Looking up your chats…", note=True)]
+    if not text:
+        return everyone + [person(c) for c in people if not c.get("bot")][:MAX_PEOPLE]
+    named = discord_chats.starting(text, people)[:MAX_PEOPLE]
+    found, exact, _ = discord_chats.split(text, people)
+    words = found[0][1] if found else ""
+    if exact and len(found) == 1:
+        chat = found[0][0]
+        # all of it is a name so far, or the start of a longer one
+        return [check(chat)] * (not words) + [person(c) for c in named] + ([message(chat, words)] if words else [])
+    if named:
+        return [person(c) for c in named]
+    return [person(c, w) for c, w in found[:MAX_PEOPLE]] or [Row(PERSON, "No chat with that name", note=True)]
 
 
 def typed_rows(text):
