@@ -248,6 +248,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | `glass.py` | The frosted glass look and the result card |
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
 
+The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
+
 `bar.jsonl` logs every request: what you said, what ran and how long it took. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it

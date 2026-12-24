@@ -272,7 +272,7 @@ def ask_haiku(text, fix=None, examples=True):
     """[(tool name, input)] for the request. With fix, text corrects the request described there."""
     now = dt.datetime.now(ZoneInfo(TZ))
     cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
-    system = (f"{SYSTEM}\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
+    changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
               f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
               f"Now: {now:%A %Y-%m-%d %H:%M}\nComing days: "
@@ -280,7 +280,10 @@ def ask_haiku(text, fix=None, examples=True):
               + corrections.prompt(examples))
     told = [a["joke"] for row in history for n, a in row.get("calls", []) if n == "tell_joke"]
     if told:    # or it tells the same one every time
-        system += "\nJokes already told, so tell a different one: " + " / ".join(told[-10:])
+        changing += "\nJokes already told, so tell a different one: " + " / ".join(told[-10:])
+    # The tools and SYSTEM are the same every time, so they are cached (docs/caching.md). Keep what changes after them.
+    system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+              {"type": "text", "text": changing}]
     msg = client().messages.create(
         model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
@@ -607,6 +610,7 @@ def handle(text, call=None, shot=None, wrong=None):
                 calls = ask_haiku(words)
         if by_haiku:
             row["haiku_s"] = round(time.time() - t0, 1)
+            row["caching"] = True   # rows with haiku_s but not this are from before caching
         # the same event or reminder twice is Haiku repeating itself
         calls = [c for i, c in enumerate(calls) if c[0] not in ("add_event", "remind") or c not in calls[:i]]
         if shot and calls[0][0] == "ask_agent" and agents.wants_screen(calls[0][1]["question"]):
