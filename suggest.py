@@ -58,7 +58,7 @@ START = [
 
 
 def hint_rows():
-    """The line of shortcuts under the buttons. Buy works when typed but isn't listed."""
+    """The line of shortcuts at the bottom. Buy works when typed but isn't listed."""
     return [Row(s.icon, "Add todo" if (s.kind, s.target) == ("add_to", "Todo") else s.name, shortcut=s)
             for s in shortcuts.load() if (s.kind, s.target) != ("add_to", "Buy")]
 
@@ -69,7 +69,7 @@ def start_rows(expanded=False):
                   for r, when in reminders.upcoming()[:MAX_COMING]]
     except RuntimeError:    # the file can't be read: asking about reminders says so
         timers = []
-    rows, seen = list(START) + hint_rows() + timers, {r.title.lower() for r in START}
+    rows, seen = list(START) + timers, {r.title.lower() for r in START}
     limit = MAX_RECENT if expanded else RECENT_PREVIEW
     recent = []
     for past in reversed(router.history):
@@ -82,7 +82,7 @@ def start_rows(expanded=False):
     rows.extend(recent[:limit])
     if len(recent) > RECENT_PREVIEW:
         rows.append(Row(RECENT_TOGGLE, "Show less" if expanded else "Show more"))
-    return rows
+    return rows + hint_rows()
 
 
 def app_row(name, detail=""):

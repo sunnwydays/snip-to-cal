@@ -89,7 +89,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 **To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. If you type and press Enter instead, Wispr Flow is cancelled. Clicking another window leaves it running, so its text goes there. When Wispr Flow isn't running, the bar just opens.
 
-**Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing) and **Copy text** buttons, a line of your [shortcuts](#shortcuts) under them (**Buy** works but isn't listed), and your last three distinct successful requests. When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
+**Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
 You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card expands to fit a wider or taller answer. These animations run even when Windows animation effects are off.
 
