@@ -195,7 +195,8 @@ Examples:
 - "put VS Code on my left monitor" -> move_windows place null, screen "left"
 - "move Brave to the left of my main monitor" -> move_windows place "left", screen "main"
 - "put VS Code on the right of my main monitor and Brave on the left" -> two moves, both screen "main"
-- "keep my notes above everything" -> pin_window on true, name "notes"
+- "put notepad on top" or "keep my notes above everything" -> pin_window on true
+- "move notepad to the top" or "put notepad on the top half" -> move_windows place "top"
 - "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
@@ -440,7 +441,8 @@ def phrase_call(text):
     m = match(rf"(minimi[sz]e|maximi[sz]e) {THIS}") or match(r"(minimi[sz]e|maximi[sz]e)")
     if m:
         return "move_windows", {"moves": [{"place": "minimize" if m[1].startswith("min") else "maximize"}]}
-    if match(rf"(?:keep {THIS} (?:on top|in front)|pin {THIS}(?: on top)?|pin (?:on|to) top|always on top)"):
+    if match(rf"(?:keep {THIS} (?:on top|in front)|pin {THIS}(?: on top)?|pin (?:on|to) top|always on top|"
+             rf"(?:put|keep) {THIS} on top)"):   # "on the top" and "top half" move it instead
         return "pin_window", {"on": True, "name": None}
     if match(rf"unpin(?: {THIS})?|stop keeping {THIS} on top"):
         return "pin_window", {"on": False, "name": None}

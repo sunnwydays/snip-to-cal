@@ -16,7 +16,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "put this on the left" (or right, top, bottom), "put this on my left monitor", "minimize this", "maximize" | Moves that window | No |
 | "put paper on my left and VS Code on my right", "minimize Discord" | Moves [windows you name](#windows) | Yes |
 | "what VS Code windows do I have open" | A card with a button per window, which switches to it | Yes |
-| "keep this window on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "unpin" from another window unpins what you pinned | No for these forms |
+| "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
 | "open the snip to cal project", "open my snip to cal in VS Code" | Opens that folder in VS Code, or switches to its window | No, unless the name is misheard |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
