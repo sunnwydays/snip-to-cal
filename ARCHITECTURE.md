@@ -49,3 +49,4 @@ result → card + short tone
 - **Learning tasks:** a browser agent (Playwright + Claude) that saves its steps so a repeated task can be replayed or turned into a direct tool. GO train times are the first test. Muse can't do this part because it returns an answer, not its steps.
 - **Mouse and keyboard control:** try OpenAI Skydive before building any.
 - **Spoken replies:** one short sentence, result first.
+- **Mail** — Check unread mail on request or ask "When did my professor say the report is due?" Start with read-only access and link answers to the original messages. Decide what email content can go to a model before adding summaries.
