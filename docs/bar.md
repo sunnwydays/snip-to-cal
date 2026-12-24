@@ -223,12 +223,12 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 **Sending.** "Tell Alex I'm running late" shows a card with the real chat, such as **To Alex (@alex99)**, and the exact words. It sends after 5 seconds. **Cancel**, the **×** or saying "undo" in the bar stops it. The card has its own place in the corner, so asking for something else doesn't replace it.
 
-- A name has to match a nickname, display name, username or group name exactly. If several do, or one is only close, the card asks and nothing is sent until you click one.
+- A name has to match a nickname, display name, username or group name. Spaces, dots and underscores don't matter, so "tell Eric Rosen hi" reaches `eric_rosen`, and the longest name wins. If several match, or one is only close, the card asks and nothing is sent until you click one.
 - The arrow on the **Sent** card, or "undo", deletes the message from Discord. They may have seen it already.
 - "Again" never resends. If the connection drops while sending, the card says it may have gone through. Check Discord before trying again.
 - One message to one chat per request.
 
-**Checking.** One person or group shows what's new, up to 10 messages. Everyone shows the 5 latest chats with something new. Muted chats and ordinary server channels are left out. Nothing is marked as read. "Nothing new" means it looked; if it couldn't, the card says so. Messages already opened on your phone or in Discord don't count as new.
+**Checking.** One person or group shows what's new, up to 10 messages. "Is there anything new?" covers everyone, showing the 5 latest DMs and group chats with something new. Servers, bots and muted chats are left out. You can still ask for one by name. Nothing is marked as read. "Nothing new" means it looked; if it couldn't, the card says so. Messages already opened on your phone or in Discord don't count as new.
 
 **Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
 

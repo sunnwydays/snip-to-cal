@@ -27,6 +27,8 @@ CLOSE = 0.75        # how alike a name must look to be asked about, 1 being the 
 
 TOOLS = ("send_discord", "check_discord")     # what Haiku can pick, for words parse() doesn't know
 
+VERY_CLOSE = 0.85   # the same, for a longer name when a shorter one is someone too
+
 NOT_PEOPLE = r"(?!(?:me|us|claude|codex|gemini|muse|arlo|haiku|jarvis)\b)"
 PLEASE = r"(?:please\s+|can you\s+|could you\s+)?(?:on discord,?\s+)?"
 KIND = r"(?:discord\s+)?(?:message|dm|text)"
@@ -49,7 +51,7 @@ CHECK = [re.compile(p) for p in (
     rf"(?:any|(?:are there|is there|do i have|have i got|did i get) (?:any|a))(?: new| unread)? (?:discord )?(?:messages?|dms?)"
     r"(?: from (?P<who>.+))?",                                                   # any new messages from Alex
     rf"(?:check|check for|show|show me|read|read me|see){MINE} (?:discord )?(?:messages?|dms?)(?: from (?P<who>.+))?",
-    r"check(?: my)? discord|what's new|who (?:has )?(?:messaged|dmed|dm'd|texted) me",
+    r"check(?: my)? discord|what's new|(?:is there |do i have )?anything new(?: for me)?|who (?:has )?(?:messaged|dmed|dm'd|texted) me",
     rf"what did (?P<who>.+?) (?:just )?(?:say|send|write|message|text|dm|reply)(?: (?:to )?me)?",
     rf"(?:new|unread) (?:discord )?(?:messages?|dms?)(?: from (?P<who>.+))?")]
 ENDS = re.compile(r"[.,:;!?]$")
@@ -149,7 +151,7 @@ def load_chats():
         chat["names"] = [norm(n) for n in chat["names"] if norm(n)]
     for name, (number, username) in mine.items():
         for chat in chats:      # your own name for a chat wins over anyone else's
-            chat["names"] = [n for n in chat["names"] if n != name]
+            chat["names"] = [n for n in chat["names"] if squash(n) != squash(name)]
         for chat in chats:
             if number and number in (chat["id"], chat["user"]) or not number and chat["handle"].casefold() == "@" + username:
                 chat["names"].append(name)
@@ -157,39 +159,64 @@ def load_chats():
     return chats
 
 
+def squash(text):
+    """The name without spaces, dots or underscores, so "Eric Rosen" is also "eric_rosen" and "ericrosen"."""
+    return re.sub(r"[\W_]+", "", norm(text)) or norm(text)
+
+
 def called(name, chats):
-    return [c for c in chats if norm(name) in c["names"]]
+    return [c for c in chats if squash(name) in map(squash, c["names"])]
+
+
+def _ratio(name, chat):
+    name = squash(name)
+    return max((difflib.SequenceMatcher(None, name, squash(n)).ratio() for n in chat["names"]), default=0)
 
 
 def like(name, chats):
     """Chats whose name starts with this one or sounds close: [(how close, chat)]. Only ever to ask about."""
-    name, out = norm(name), []
-    for chat in chats if len(name) > 1 else []:
-        best = max((1 if n.startswith(name + " ") else difflib.SequenceMatcher(None, name, n).ratio()
-                    for n in chat["names"]), default=0)
+    out = []
+    for chat in chats if len(norm(name)) > 1 else []:
+        best = 1 if any(n.startswith(norm(name) + " ") for n in chat["names"]) else _ratio(name, chat)
         if best >= CLOSE:
             out.append((best, chat))
     return sorted(out, key=lambda pair: -pair[0])      # stable, so the newest chat is first among equals
 
 
 def split(rest, chats):
-    """(chats, whether the name is exactly theirs, name, message) from "Alex I'm late"."""
+    """([(chat, message)], whether the name is exactly theirs, name) from "Alex I'm late". The longest name wins."""
     words = list(re.finditer(r"\S+", rest))
     tries = []
     for n in range(min(MAX_WORDS, len(words)), 0, -1):
         if any(ENDS.search(w[0]) for w in words[:n - 1]):       # in "test. Hey are", the name ends at the full stop
             continue
+        if n > 1 and not re.search(r"\w", words[n - 1][0]):      # a dash or ":)" is no part of a name
+            continue
         end = words[n - 1].end()
         tries.append((rest[:end], rest[end:]))
-    for name, text in tries:
+
+    def wordy(name):        # every word after the first could be part of a name, unlike "I" or "is"
+        return all(len(squash(w)) > 2 for w in name.split()[1:])
+    for i, (name, text) in enumerate(tries):
         hits = called(name, chats)
-        if hits:
-            return hits, True, name, _message(text)
+        if not hits:
+            continue
+        found = [(c, _message(text)) for c in hits]
+        # "Sam I am late" joins up to "sami": if Sam is someone too, ask
+        if not wordy(name) and not any(norm(name) in c["names"] for c in hits):
+            shorter = next(((called(n, chats), t) for n, t in tries[i + 1:] if called(n, chats)), ([], ""))
+            found = [(c, _message(shorter[1])) for c in shorter[0]] + found
+        # "Eric Rosan" is close to "ericrosen", even if there is an Eric: ask
+        for longer, after in reversed(tries[:i]):
+            if wordy(longer):
+                found += [(c, _message(after)) for c in chats if c not in [f[0] for f in found]
+                          and _ratio(longer, c) >= VERY_CLOSE and _ratio(longer, c) > _ratio(name, c)]
+        return found, True, name
     best = max(((close[0][0], close, name, text) for name, text in tries if (close := like(name, chats))),
                key=lambda t: t[0], default=None)
     if best:
-        return [c for _, c in best[1]], False, best[2], _message(best[3])
-    return [], False, words[0][0] if words else "", ""
+        return [(c, _message(best[3])) for _, c in best[1]], False, best[2]
+    return [], False, words[0][0] if words else ""
 
 
 def _message(text):
@@ -265,9 +292,10 @@ def send(rest=None, name=None, text=""):
     if name is not None:
         hits = called(name, chats)
         exact = bool(hits)
-        hits = hits or [c for _, c in like(name, chats)]
+        found = [(c, text) for c in hits or [c for _, c in like(name, chats)]]
     else:
-        hits, exact, name, text = split(rest, chats)
+        found, exact, name = split(rest, chats)
+    hits, text = [c for c, _ in found], found[0][1] if found else ""
     name = re.sub(r"[\s.,:;!?]+$", "", name)
     if not hits:
         return Result(f"No Discord chat called “{name}”", ["Nothing was sent."], ok=False, seconds=8)
@@ -278,10 +306,13 @@ def send(rest=None, name=None, text=""):
         return Result("That’s too long for Discord", [f"It takes up to {LONGEST:,} characters."], ok=False, seconds=8)
     if exact and len(hits) == 1:
         return confirm(hits[0], text)
-    return which(hits, exact, name, lambda chat: confirm(chat, text), text)
+    says = {c["id"] or c["user"]: t for c, t in found}      # where the name ends depends on who it is
+    same = len(set(says.values())) == 1
+    return which(hits, exact, name, lambda chat: confirm(chat, says[chat["id"] or chat["user"]]), text if same else "",
+                 title="" if same else "Who is this for?")
 
 
-def which(hits, exact, name, act, quote="", do="send"):
+def which(hits, exact, name, act, quote="", do="send", title=""):
     """Ask which chat was meant. Nothing happens until one is clicked."""
     def picked(chat):
         try:
@@ -292,7 +323,7 @@ def which(hits, exact, name, act, quote="", do="send"):
     lines = [f"“{quote}”"] if quote else []
     if more > 0:
         lines.append(f"{more} more match. Say more of the name, or the username.")
-    return Result(f"Which {name}?" if exact else f"Nobody is called exactly “{name}”. Did you mean…", lines, seconds=30, ok=exact,
+    return Result(title or f"Which {name}?" if exact else f"Nobody is called exactly “{name}”. Did you mean…", lines, seconds=30, ok=exact,
                   buttons=[(who(c), lambda c=c: picked(c)) for c in hits[:MAX_CHOICES]], unlogged=True)
 
 
@@ -342,8 +373,8 @@ def check_chat(chat):
 
 
 def check_all():
-    channels = [number for number, _ in short_names().values() if number]
-    got = discord_link.ask("unread", timeout=15, limit=MAX_CHATS, channels=channels)
+    """New DMs and group messages from people. Servers and their bots are left out; ask for one by name instead."""
+    got = discord_link.ask("unread", timeout=15, limit=MAX_CHATS)
     if not got["total"]:
         return Result("No new Discord messages", seconds=5, unlogged=True)
     entries = []

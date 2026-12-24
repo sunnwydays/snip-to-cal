@@ -93,7 +93,7 @@ module.exports = class JarvisLink {
     const nick = this.store('RelationshipStore').getNickname(userId);
     return {
       id: channelId || null, user: userId, kind: 'dm', title: nick || u.globalName || u.username,
-      handle: `@${u.username}`, names: [nick, u.globalName, u.username].filter(Boolean),
+      handle: `@${u.username}`, names: [nick, u.globalName, u.username].filter(Boolean), bot: !!(u.bot || u.system),
     };
   }
 
@@ -209,10 +209,11 @@ module.exports = class JarvisLink {
     return { unread: this.unreadIn(channel), messages: await this.latest(channel, limit) };
   }
 
-  // Chats with something new, the latest first, and the last message of the first few. "limit" is how many.
-  async unread({ limit, channels = [] }) {
+  // DMs and groups with something new, the latest first, and the last message of the first few. "limit" is how many.
+  // Bots are left out: their DMs are mostly news from servers.
+  async unread({ limit }) {
     this.online();
-    const all = this.chats({ channels }).filter((c) => c.id).map((c) => ({ ...c, unread: this.unreadIn(c.id) })).filter((c) => c.unread);
+    const all = this.chats({}).filter((c) => c.id && !c.bot).map((c) => ({ ...c, unread: this.unreadIn(c.id) })).filter((c) => c.unread);
     const at = (id) => Number(BigInt(this.store('ReadStateStore').lastMessageId(id) || 0) >> 22n) + EPOCH;
     all.sort((a, b) => at(b.id) - at(a.id));
     const shown = await Promise.all(all.slice(0, limit).map(async (c) => {
