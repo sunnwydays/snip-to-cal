@@ -214,7 +214,7 @@ class Bar:
         self.pill_h = self.px(PILL_H)
         self.pad = 20    # the pill's tighter shadow keeps each keystroke bitmap small
 
-        # 2x-supersampled gamma-lifted Inter fonts matching V2 Liquid Glass typography
+        # Gamma-lifted Inter fonts matching V2 Liquid Glass typography
         self.f_input = gdi_font("display", self.px(20))
         self.f_name = gdi_font("regular", self.px(BODY_SIZE))
         self.f_name_sel = gdi_font("semibold", self.px(BODY_SIZE))
@@ -912,7 +912,7 @@ class Bar:
         thumb = self.shot.resize((tw, th), Image.BILINEAR, reducing_gap=2).convert("RGBA")
         mask = Image.new("L", (tw * 4, th * 4), 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, tw * 4 - 1, th * 4 - 1), self.px(7) * 4, fill=255)
-        thumb.putalpha(mask.resize((tw, th), Image.LANCZOS))
+        thumb.putalpha(mask.resize((tw, th), Image.BOX))
         self._thumb = thumb
 
     def fit(self, show=False):

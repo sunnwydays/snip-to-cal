@@ -84,7 +84,7 @@ def font_of(family="regular", size=14):
     return f
 
 
-# ---------------------------------------------------------------- 2x-supersampled gamma-lifted Inter text
+# ---------------------------------------------------------------- gamma-lifted Inter text
 
 _LUT_LIGHT = [min(255, int(round(((i / 255.0) ** 0.72) * 255))) for i in range(256)]
 _LUT_DARK = list(range(256))
@@ -92,11 +92,12 @@ _GDI_FONT_CACHE = {}
 
 
 class GdiFont:
-    """2x-supersampled FreeType Inter font with subpixel-accurate metrics."""
+    """Inter at one size, measured at 2x so widths are accurate to half a pixel."""
 
     def __init__(self, style, px_size):
         self.style = style
         self.px_size = max(8, int(round(px_size)))
+        self.font = font_of(style, self.px_size)
         self.font2x = font_of(style, self.px_size * 2)
         asc, desc = self.font2x.getmetrics()
         self.ascent = int(round(asc / 2.0))
@@ -117,7 +118,7 @@ class GdiFont:
 
 
 def gdi_font(style="regular", px_size=14):
-    """Return a cached 2x-supersampled Inter font."""
+    """Return a cached Inter font."""
     key = (style, max(8, int(round(px_size))))
     f = _GDI_FONT_CACHE.get(key)
     if f is None:
@@ -217,21 +218,22 @@ def wrap_text_gdi(text, gfont, max_w):
 @lru_cache(maxsize=512)
 def _text_mask(text, gfont, color):
     """The text's shape as an alpha mask, 2 px larger on every side. Never draw on it: it's shared."""
-    f2 = gfont.font2x
-    pad2 = 4
-    w2 = max(2, int(round(f2.getlength(text))) + pad2 * 2)
-    asc2, desc2 = f2.getmetrics()
-    h2 = asc2 + desc2 + pad2 * 2
-    w2, h2 = w2 + (w2 & 1), h2 + (h2 & 1)      # even, for a clean 2x -> 1x Lanczos downsample
-    mask2 = Image.new("L", (w2, h2), 0)
-    ImageDraw.Draw(mask2).text((pad2, pad2), text, font=f2, fill=255)
-    mask = mask2.resize((w2 // 2, h2 // 2), Image.LANCZOS).point(_LUT_LIGHT if sum(color[:3]) >= 384 else _LUT_DARK)
+    # Draw at the final size: the font's hinting then puts baselines and crossbars on whole pixel rows.
+    # Shrinking a larger drawing leaves them between rows, and Lanczos adds a faint halo.
+    pad = 2
+    mask = Image.new("L", (gfont.measure(text) + pad * 2 + 1, gfont.height + pad * 2), 0)
+    d = ImageDraw.Draw(mask)
+    x = float(pad)
+    for c in text:      # one at a time, as Pillow rounds each letter's width to a whole pixel at this size
+        d.text((x, pad + gfont.ascent), c, font=gfont.font, fill=255, anchor="ls")
+        x += gfont.font2x.getlength(c) / 2
+    mask = mask.point(_LUT_LIGHT if sum(color[:3]) >= 384 else _LUT_DARK)
     alpha = color[3] if len(color) == 4 else 255
     return mask.point(lambda v: v * alpha // 255) if alpha < 255 else mask
 
 
 def render_gdi_texts(canvas_rgba, ops):
-    """Composite text ops using 2x-supersampled FreeType with gamma lift (smooth curves, zero fringing).
+    """Composite text ops using hinted FreeType with gamma lift (smooth curves, zero fringing).
     Each op is (x, y, text, gfont, color) or (x, y, text, gfont, color, clip_rect).
     """
     if not ops:
@@ -530,7 +532,7 @@ def _prismatic_rim(w, h, rad, k=4):
     w4, h4 = w * k, h * k
     stroke = Image.new("L", (w4, h4), 0)
     ImageDraw.Draw(stroke).rounded_rectangle((0, 0, w4 - 1, h4 - 1), rad * k, outline=255, width=k)
-    stroke = stroke.resize((w, h), Image.LANCZOS)
+    stroke = stroke.resize((w, h), Image.BOX)
 
     # Color + alpha grid (3x3) smoothly interpolated across the rim
     rgb = Image.new("RGB", (3, 2))
@@ -564,7 +566,7 @@ def _prismatic_rim(w, h, rad, k=4):
     inner_r = max(0, rad * k - inset)
     ImageDraw.Draw(inner_stroke).rounded_rectangle(
         (inset, inset, w4 - 1 - inset, h4 - 1 - inset), inner_r, outline=255, width=k)
-    inner_stroke = inner_stroke.resize((w, h), Image.LANCZOS)
+    inner_stroke = inner_stroke.resize((w, h), Image.BOX)
     inner_col = Image.new("L", (1, h), 0)
     ih = max(4, int(h * 0.30))
     for y in range(ih):
@@ -583,7 +585,7 @@ def _cached_mask_and_shadow(w, h, rad, pad):
     cw, ch = w + 2 * pad, h + 2 * pad
     mask4 = Image.new("L", (w * k, h * k), 0)
     ImageDraw.Draw(mask4).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad * k, fill=255)
-    mask = mask4.resize((w, h), Image.LANCZOS)
+    mask = mask4.resize((w, h), Image.BOX)
 
     # The pill sits above the sheet. Keep its shadow clear of the first clickable row.
     pill = rad * 2 >= h - 1
@@ -684,7 +686,7 @@ def _glass_pill_img(w, h, radius, fill, border, top_sheen):
         ts_a = top_sheen[3] if len(top_sheen) > 3 else 180
         ts.putalpha(smask.point(lambda v: v * ts_a // 255))
         layer = Image.alpha_composite(layer, ts)
-    return layer.resize((w, h), Image.LANCZOS)
+    return layer.resize((w, h), Image.BOX)
 
 
 @lru_cache(maxsize=8)
@@ -700,7 +702,7 @@ def _bullet_dot_img(dot_r):
     dr = dot_r * k
     d.ellipse((c - hr, c - hr, c + hr, c + hr), fill=(255, 255, 255, 32))
     d.ellipse((c - dr, c - dr, c + dr, c + dr), fill=(255, 255, 255, 190))
-    return layer.resize((sz, sz), Image.LANCZOS)
+    return layer.resize((sz, sz), Image.BOX)
 
 
 def draw_bullet_dot(canvas, cx, cy, dot_r=3):
@@ -735,7 +737,7 @@ def draw_spinner_arc(canvas, cx, cy, radius, width):
     for a in (math.radians(start), math.radians(end)):
         x, y = center + r * math.cos(a), center + r * math.sin(a)
         d.ellipse((x - cap, y - cap, x + cap, y + cap), fill=color)
-    small = layer.resize((sz, sz), Image.LANCZOS)
+    small = layer.resize((sz, sz), Image.BOX)
     canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
 
 
@@ -835,7 +837,7 @@ def _render_icon(name, size, color):
         r = p(1.35)
         d.ellipse((p(12.0) - r, p(17.4) - r, p(12.0) + r, p(17.4) + r), fill=color)
 
-    return img.resize((s, s), Image.LANCZOS)
+    return img.resize((s, s), Image.BOX)
 
 
 def draw_icon(canvas, name, cx, cy, size, color=(255, 255, 255, 240)):
@@ -1985,7 +1987,7 @@ class Card:
             small = ImageOps.fit(img, (w, h), Image.LANCZOS).convert("RGBA")
             mask = Image.new("L", (w * 4, h * 4))
             ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), self.px(10) * 4, fill=255)
-            small.putalpha(mask.resize((w, h), Image.LANCZOS))
+            small.putalpha(mask.resize((w, h), Image.BOX))
             self._thumbs[key] = small
         return self._thumbs[key]
 

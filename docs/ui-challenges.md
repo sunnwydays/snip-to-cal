@@ -27,10 +27,11 @@ The **Alt+Space** bar should accept the first keystroke immediately. A result ca
 
 ## 5. Text rendering at 100% (96 DPI) scaling
 
-- **Problem:** Three passes were needed to get `Inter` looking clean on dark glass at `96 DPI`:
+- **Problem:** Four passes were needed to get `Inter` looking clean on dark glass at `96 DPI`:
   - Plain `1×` Pillow FreeType (`gamma=1.0`) looked blurry and low-contrast on dark backgrounds.
   - Native Windows GDI ClearType (`CLEARTYPE_NATURAL_QUALITY = 6`) fixed contrast, but lacks vertical antialiasing and adds RGB subpixel stripes, which looked pixelly and lightly fringed on curved white-on-dark glyphs (especially `"What do you need?"`).
-- **Fix:** Switched to **2×-supersampled FreeType `Inter`** (`Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `InterDisplay-Regular.ttf`) downsampled with `Image.LANCZOS`, with a `gamma=0.72` lift for light-on-dark text and `gamma=1.0` for dark text on bright buttons (`Open`, `Add anyway`). That delivers smooth curves, balanced stems, zero RGB fringing, and true alpha compositing over the glass.
+  - Drawing at `2×` and shrinking with `Image.LANCZOS` gave smooth curves, but left baselines and crossbars between pixel rows and put a faint halo around each letter. It looked soft beside other apps.
+- **Fix:** `_text_mask()` draws `Inter` at its final size, so the font's hinting puts baselines and crossbars on whole pixel rows. Letters are placed one at a time from widths measured at `2×`, because Pillow rounds each width to a whole pixel at the final size. A `gamma=0.72` lift thickens light text, and dark text on bright buttons (`Open`, `Add anyway`) stays at `gamma=1.0`. Icons, pills and rims are still drawn at `4×`, but shrink with `Image.BOX`, which adds no halo.
 
 ## 6. Smaller visual and layout fixes
 
