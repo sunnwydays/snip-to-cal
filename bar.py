@@ -1434,9 +1434,15 @@ class Bar:
                 card.file_button(path, lambda p=path: (card.close(), clicked("open file", path=p),
                                                        self.open_path(p)))
             specs = [(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.buttons]
-            for group in ([specs] if result.row else [[spec] for spec in specs]):
-                if group:
-                    card.buttons(group)
+            if result.many:
+                verb, act = result.many
+                *options, every = specs
+                card.choices(options, every, verb,
+                             lambda picked, label: press(lambda: act(picked), label))
+            else:
+                for group in ([specs] if result.row else [[spec] for spec in specs]):
+                    if group:
+                        card.buttons(group)
             for note in result.notes:
                 card.label(note, fg=DIM)
             feedback = []
@@ -1610,7 +1616,7 @@ class Bar:
                 card.label(f"+ {more} more", fg=DIM)
             if len(shown) > 1:
                 card.separator()
-                card.buttons([("Hide all", self.hide_timers)])
+                card.buttons([("Hide all", self.hide_timers)], every=True)
 
         if card:
             card.update(build, glide=reshape)

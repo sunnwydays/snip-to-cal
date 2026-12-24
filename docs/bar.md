@@ -71,6 +71,8 @@ You can type as soon as the bar appears. While a request runs, the white arc spe
 
 Buttons, chips and rows light up under the pointer. Press and release on the same control to use it. Drag away before releasing to cancel. If search results change while you're pressing a row, the click is cancelled.
 
+**Choosing several.** On the lists for closing tabs or windows, ticking off notes and moving windows, a click on a row still does just that one. To take several, click their checkboxes, Ctrl+click the rows, or Shift+click for a range. While anything is ticked, a click on a row ticks it too, and the blue **All** button becomes **Close 2 selected** (or **Tick off**, or **Move**). Past five matches, only closing tabs takes all of them with **All**; the others take the ones listed. The timers card's **Hide all** is blue too.
+
 Use **×** at the top right to dismiss a result without choosing anything. A file card shows **parent folder › filename** on each button. Long names shorten in the middle to keep the extension visible. Click anywhere on the row to open that file. The amber **Wrong** link below the divider lets you correct the request.
 
 **As you type**, it shows matching apps right away and matching files after about 1-2 seconds. The highlighted row is what Enter runs. "Ask" sends your words to be worked out, by Haiku if needed.

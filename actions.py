@@ -70,6 +70,7 @@ class Result:
     events: list = field(default_factory=list)    # calendar events it added: {id, link, ev, minutes}
     undid: str = ""             # the `changed` text this took back
     undo: object = None         # a function that takes it back, for "undo"
+    many: tuple = None          # (verb, function of the ticked buttons' numbers): the last button is "All N"
     reminder: str = None        # id of the timer or reminder just set
 
 # ---------------------------------------------------------------- apps
@@ -171,10 +172,14 @@ def _named(name, window=None):
     return (windows.mentioning(window or name) if window or name else []), False
 
 
-def _pick(title, hwnds, act):
-    """A card with a button for each window."""
-    import windows
-    return Result(title, buttons=[(windows.title(h), lambda h=h: act(h)) for h in hwnds[:MAX_FILES]], seconds=20)
+def _choose(title, choices, act, verb, everything=None):
+    """A list you can take one, several or all of. choices is [(label, item)] and act takes a list of items.
+    "All" means the ones listed, unless everything says otherwise."""
+    items = [item for _, item in choices]
+    whole = items if everything is None else everything
+    buttons = [(label, lambda x=item: act([x])) for label, item in choices]
+    buttons.append((f"All {len(whole)}", lambda: act(whole)))
+    return Result(title, buttons=buttons, many=(verb, lambda picked: act([items[i] for i in picked])), seconds=20)
 
 
 def close_app(name=None, all_windows=False, window=None, front=None):
@@ -193,15 +198,16 @@ def close_app(name=None, all_windows=False, window=None, front=None):
             return Result("There is no window to close", ok=False)
 
     def shut(hwnds):
-        what = name or windows.title(hwnds[0], 40)
+        what = name or (windows.title(hwnds[0], 40) if len(hwnds) == 1 else "")
         left = windows.close(hwnds)
         if not left:
-            return Result(f"Closed {len(hwnds)} {what} windows" if len(hwnds) > 1 else f"Closed {what}", seconds=2)
+            many = f"Closed {len(hwnds)} {what + ' ' if what else ''}windows"
+            return Result(many if len(hwnds) > 1 else f"Closed {what}", seconds=2)
         windows.bring_up(left[0])
         title = f"{len(left)} of {len(hwnds)} windows are still open" if len(hwnds) > 1 else f"{what} is still open"
         return Result(title, ["It may be asking you to save"], ok=False)
     if not all_windows and not one_app and len(found) > 1:
-        return _pick("Which one should I close?", found, lambda h: shut([h]))
+        return _choose("Which one should I close?", [(windows.title(h), h) for h in found[:MAX_FILES]], shut, "Close")
     return shut(found if all_windows else found[:1])
 
 
@@ -258,7 +264,7 @@ def move_windows(moves, front=None):
             problems.append(f"No window for “{window or name}”" if window or name else "There is no window to move")
         elif len(found) > 1 and not one_app:
             where = (place or f"{screen} screen").replace("_", " ").capitalize()
-            asking += [(f"{where}: {windows.title(h, 45)}", h, place, screen) for h in found[:MAX_FILES]]
+            asking += [(f"{where}: {windows.title(h, 45)}", (h, place, screen)) for h in found[:MAX_FILES]]
         else:
             try:
                 done.append(apply(found[0], place, screen))
@@ -270,7 +276,9 @@ def move_windows(moves, front=None):
         result.shows_itself, result.ok = False, bool(done) or bool(asking)
         result.title = "Which one?" if asking else ("Moved some of them" if done else "Couldn't move it")
         result.lines, result.seconds = problems, 20
-        result.buttons = [(text, lambda h=h, p=p, s=s: finish([apply(h, p, s)])) for text, h, p, s in asking]
+        if asking:
+            choice = _choose("", asking, lambda chosen: finish([apply(*c) for c in chosen]), "Move")
+            result.buttons, result.many = choice.buttons, choice.many
     return result
 
 
@@ -422,9 +430,8 @@ def _close_matching(match, every):
                       buttons=[("Reopen", undo)], undo=undo, changed=f"Tabs matching “{match}” were closed")
 
     if len(found) > 1 and not every:
-        buttons = [(tab[0][:55], lambda item=(h, tab): shut([item])) for h, tab in found[:MAX_FILES]]
-        buttons.append((f"All {len(found)}", lambda: shut(found)))
-        return Result("Which tab?", buttons=buttons, seconds=20)
+        return _choose("Which tab?", [(tab[0][:55], (h, tab)) for h, tab in found[:MAX_FILES]], shut, "Close",
+                       everything=found)
     return shut(found)
 
 # ---------------------------------------------------------------- system
@@ -1324,15 +1331,19 @@ def complete_note(search, category):
     if not notes:
         return Result(f'No open note matches "{search}"', ok=False)
 
-    def tick(note):
-        out = _dash("POST", "/api/notes/complete", json={"ids": [note["id"]]})
-        if out.get("errors"):
-            return Result("Couldn't tick it off", [out["errors"][0]["error"]], ok=False)
-        return Result("Done", [_text(note)], changed=f"“{_text(note)}” is ticked off in Dash")
+    def tick(chosen):
+        out = _dash("POST", "/api/notes/complete", json={"ids": [n["id"] for n in chosen]})
+        errors = out.get("errors") or []
+        names = ", ".join(f"“{_text(n)}”" for n in chosen)
+        changed = f"{names} {'is' if len(chosen) == 1 else 'are'} ticked off in Dash"
+        if errors:
+            return Result("Couldn't tick it off" if len(chosen) == 1 else f"Couldn't tick off {len(errors)}",
+                          [errors[0]["error"]], ok=False, changed=changed if len(errors) < len(chosen) else "")
+        return Result("Done", [_text(n) for n in chosen], changed=changed)
     if len(notes) == 1:
-        return tick(notes[0])
-    return Result("Which one?", buttons=[(f"{_text(n)[:60]} · {n['category']}", lambda n=n: tick(n))
-                                         for n in notes[:MAX_FILES]], seconds=20)
+        return tick(notes)
+    return _choose("Which one?", [(f"{_text(n)[:60]} · {n['category']}", n) for n in notes[:MAX_FILES]],
+                   tick, "Tick off")
 
 
 def read_schedule(date, days):

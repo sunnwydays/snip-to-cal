@@ -1218,6 +1218,8 @@ class Card:
         self.timer = None
         self.shown = False
         self._items = []          # recorded layout ops from build()
+        self._checked = set()     # numbers of the ticked options
+        self._anchor = None       # where a Shift+click range starts
         self._scroll = 0          # first line of a long body shown
         self._scroll_max = 0
         self._page = 1
@@ -1307,8 +1309,33 @@ class Card:
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
 
-    def buttons(self, specs, *, correction=False):
-        self._items.append(("buttons", list(specs), correction))
+    def buttons(self, specs, *, correction=False, every=False):
+        """every marks an "all of them" button, so it stands apart from the single ones above it."""
+        self._items.append(("buttons", list(specs), "correction" if correction else "all" if every else ""))
+
+    def choices(self, options, every, verb, on_picked):
+        """A list to take one, several or all of. A click takes one. Its checkbox, Ctrl+click or Shift+click
+        ticks it instead, and the "all" button then does the ticked ones: on_picked(numbers, label)."""
+        for i, (label, fn) in enumerate(options):
+            self._items.append(("option", i, label, fn))
+        self._items.append(("every", *every, verb, len(options), on_picked))
+
+    def _tick_option(self, i, shift):
+        if shift and self._anchor is not None:
+            self._checked.update(range(min(i, self._anchor), max(i, self._anchor) + 1))
+        else:
+            self._checked ^= {i}
+            self._anchor = i
+        if self.timer:      # time to finish choosing
+            self.deadline = max(self.deadline, time.perf_counter() + 20)
+        self._redraw(HOVER_MS)
+
+    def _click_option(self, i, fn):
+        ctrl, shift = (ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in (0x11, 0x10))
+        if ctrl or shift or self._checked:     # once choosing, a stray click must not act
+            self._tick_option(i, shift)
+        else:
+            fn()
 
     def file_button(self, path, fn):
         self._has_list = True
@@ -1427,11 +1454,29 @@ class Card:
                 step = lh + px(3)
                 ops.append(("label", y, lines, fnt, fg, step))
                 y += lh + (len(lines) - 1) * step + px(4)
-            elif kind == "buttons":
-                _, specs, correction = item
+            elif kind in ("buttons", "option", "every"):
+                roomy = ""      # an "all" button keeps one width, whatever it says
+                if kind == "buttons":
+                    _, specs, style = item
+                elif kind == "option":
+                    _, i, label, fn = item
+                    specs = [(label, lambda i=i, fn=fn: self._click_option(i, fn))]
+                    style = "on" if i in self._checked else ""
+                else:
+                    _, label, fn, verb, n, on_picked = item
+                    style, roomy = "all", f"{verb} {n} selected"
+                    if self._checked:
+                        picked = sorted(self._checked)
+                        label = f"{verb} {len(picked)} selected"
+                        fn = lambda picked=picked, label=label: on_picked(picked, label)
+                        style = "chosen"
+                    specs = [(label, fn)]
+                correction = style == "correction"
                 # more room under text than between two rows of buttons
                 after = ops[-1][0] if ops else ""
                 lead = px(6) if correction or after == "buttons" else 0 if after == "divider" else px(12)
+                if style in ("all", "chosen") and after == "buttons":
+                    lead = px(12)
                 if correction:
                     ops.append(("divider", y + px(5)))
                     y += px(8)
@@ -1446,15 +1491,17 @@ class Card:
                         bw = max_body
                     else:
                         label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
-                        bw = f_btn.measure(label) + padding
+                        bw = max(f_btn.measure(label), f_btn.measure(roomy)) + padding
                     if bx and bx + bw > max_body:
-                        ops.append(("buttons", y + lead, btn_infos, bh, correction))
+                        ops.append(("buttons", y + lead, btn_infos, bh, style))
                         y += bh + gap
                         btn_infos, bx = [], 0
                     btn_infos.append((bx, bw, bh, prefix, label, fn))
                     content_w = max(content_w, bx + bw)
                     bx += bw + gap
-                ops.append(("buttons", y + lead, btn_infos, bh, correction))
+                if kind == "option":
+                    ops.append(("check", y + lead, bh, i))
+                ops.append(("buttons", y + lead, btn_infos, bh, style))
                 y += lead + bh + px(4)
 
         card_w = max(min_w, min(max_w, content_w + pad_x * 2 + icon_col))
@@ -1579,8 +1626,25 @@ class Card:
                 col = _hex_rgba(fg, 250 if fg == FG else 240)
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
+            elif kind == "check":
+                _, oy, bh, i = op
+                size = px(18)
+                x0, y0 = ox + (px(BADGE_SIZE) - size) // 2, pad + oy + (bh - size) // 2
+                hov = self._hover_key == ("btn", btn_global_idx)
+                on = i in self._checked
+                draw_glass_pill(canvas, x0, y0, size, size, px(6),
+                                fill=(10, 132, 255, 235) if on else (255, 255, 255, 56 if hov else 22),
+                                border=(150, 205, 255, 255) if on else (255, 255, 255, 170 if hov else 100))
+                if on:
+                    draw_icon(canvas, "check", x0 + size // 2, y0 + size // 2, px(11))
+                draw = ImageDraw.Draw(canvas)
+                self._btn_hits.append((ox - px(6), pad + oy, bx_start - px(4), pad + oy + bh,
+                                       lambda i=i: self._tick_option(
+                                           i, ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000)))
+                btn_global_idx += 1
             elif kind == "buttons":
-                _, oy, btn_infos, bh, correction = op
+                _, oy, btn_infos, bh, style = op
+                correction = style == "correction"
                 for bx_rel, bw, bh, prefix, label, fn in btn_infos:
                     bx0 = bx_start + bx_rel
                     by0 = pad + oy
@@ -1598,9 +1662,20 @@ class Card:
                         fill = (255, 255, 255, 190 if down else 250 if hov else 230)
                         bdr = (255, 255, 255, 255)
                         tcol = (14, 16, 24, 255)
+                    elif style == "chosen":
+                        fill = (10, 132, 255, 255 if down else 245 if hov else 220)
+                        bdr = (150, 205, 255, 255)
+                        tcol = (255, 255, 255, 255)
+                    elif style == "all":
+                        fill = (10, 132, 255, 160 if down else 125 if hov else 85)
+                        bdr = (120, 190, 255, 220 if hov else 170)
+                        tcol = (255, 255, 255, 255)
                     else:
-                        fill = (255, 255, 255, 82 if down else 50 if hov else 28)
-                        bdr = (255, 255, 255, 88 if hov else 52)
+                        if style == "on":
+                            fill = (255, 255, 255, 100 if down else 84 if hov else 66)
+                        else:
+                            fill = (255, 255, 255, 82 if down else 50 if hov else 28)
+                        bdr = (255, 255, 255, 120 if style == "on" else 88 if hov else 52)
                         tcol = (255, 255, 255, 248)
                     if not correction:
                         draw_glass_pill(canvas, bx0, by0, bw, bh, bh // 2,
@@ -1698,6 +1773,7 @@ class Card:
         self._has_list = False
         self._icon = icon
         self._hover_key = self._pressed = None
+        self._checked, self._anchor = set(), None
         build()
 
         # First pass to get dimensions
