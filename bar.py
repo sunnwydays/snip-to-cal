@@ -1243,7 +1243,7 @@ class Bar:
         elif call:
             control = call[1].get("action") if call[0] == "control_pc" else None
         else:
-            control = None if wrong else router.known_control(text)
+            control = None if wrong else actions.system_phrase(text)
         self._quick_control = control in actions.KEYS
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
