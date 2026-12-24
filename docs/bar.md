@@ -88,7 +88,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **Say “okay”, “close”, “got it” or “dismiss”** to close a dismissible result in the center or corner. Windows listens locally for up to 10 seconds from when the result first appears, even as it moves to the corner. For “okay” it accepts tentative matches too, so similar sounds may close the card. Closing or replacing the card or opening the bar ends that session. The app saves no audio. Speech can only close that result. It can't click a button, dismiss a due reminder or cancel a timer. This uses the Windows English (US) speech recognizer and the default microphone.
 
-For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 160 ms. There is no loading wheel for these controls.
+For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 100 ms. There is no loading wheel for these controls.
 
 **No card** for successful web searches, opening a website, volume, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 

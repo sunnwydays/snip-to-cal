@@ -23,7 +23,7 @@ TITLE_SIZE, BODY_SIZE, CAPTION_SIZE = 16, 14, 12
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
-COLLAPSE_MS = 160
+COLLAPSE_MS = 100
 GLIDE_MS = 220     # a card moving to the corner
 RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
@@ -1136,7 +1136,7 @@ class LayeredWindow:
                 self._paint(img, x + dx, y + dy, self._opacity)
 
             if from_size:
-                self._animate(176, enter, ease_in_out=True, on_done=on_presented)
+                self._animate(110, enter, ease_in_out=True, on_done=on_presented)
             else:
                 self._animate(110, enter, on_done=on_presented)
         else:
