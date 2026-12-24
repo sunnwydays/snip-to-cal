@@ -17,9 +17,29 @@ The [Muse bridge](docs/muse.md) already carries a question from Windows to a sig
 | Smarter tab management | Find a tab by content, close duplicates or save a course workspace | Start with URLs and titles. Reading page contents needs more access. Preview the tabs before closing any. |
 | Course updates | List Quercus deadlines, find lecture slides or summarize Piazza changes | Check available APIs and site permissions. Start with one course and link each result to its source. |
 | Watch for changes | “Tell me when my grade is posted” or “when this drops below $100” | Track one value, handle sign-outs and notify only when it changes. Respect site polling limits. |
-| Learn a repeated task | “When’s my next GO train?” | Try recording the station choices and result on one site. Evaluate Playwright and Claude for learning the steps. Replay stable steps directly. Muse currently returns the answer without the steps. |
+| [Learn a repeated task](#teach-jarvis-by-demonstration) | “Find this week’s assignments” or “Download past exams for this course” | Teach the task on two courses, then try a third without writing new code. |
 
 Before expanding browser automation, identify which sites need access and what each can read or change. Prefer the smallest useful permission. Keep purchases, submissions and other consequential actions under explicit user control.
+
+## Teach Jarvis by demonstration
+
+The goal is to teach Jarvis a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
+
+1. **Watch a demonstration.** Say “Record a workflow called find assignments.” Record the relevant page, controls, choices and expected result while recording is on. Use labels and links so moving a button doesn’t break the task. Skip passwords, sign-in codes and unrelated tabs.
+2. **Compare runs.** Demonstrate the same task for another course. Keep the common steps, identify inputs such as course and date range, and flag differences that might be optional. Let the user review the proposed recipe before saving it.
+3. **Replay and verify.** Use ordinary code for predictable steps. Wait for the right page, check the course and verify the result. Distinguish “nothing due” from “the page failed to load.” A routine run should need no model calls.
+4. **Use judgment where needed.** A known decision can be part of every run, such as choosing which of several vaguely named PDFs contains exam questions. Give AI just that decision and the relevant evidence. Continue with ordinary code once the choice is clear.
+5. **Recover from surprises.** If a site changes, pause at the failed step. AI could suggest a replacement control or the user could demonstrate that step again. Verify the fix before saving it. Resume from the last confirmed result to avoid repeating completed actions.
+
+### Workflows worth trying
+
+- **Find assignments.** On Quercus, collect course, assignment, due date and source link for the requested week. Show a single card with any courses that couldn’t be checked. Later, compare with Dash and preview missing tasks or calendar events before adding them.
+- **Download course files.** “Download the last three years of practice exams and solutions for ECE345.” Use materials the account can access and download. Match course, term and document type, flag ambiguous files, save into course folders and verify each download. Skip duplicates on the next run. The same pattern could collect lecture slides and lab handouts.
+- **Check the next GO train.** Learn the station choices and where the departure appears. Change the destination on a later run. This is a useful second site because it tests a different page structure.
+
+**First experiment.** Try the assignment lookup read-only. After two demonstrations, can Jarvis handle a third course, show a source for each deadline and ask for help only at an ambiguous step? If it works, compare the existing extension with Playwright for replay and evaluate Claude for judgment. Muse replies alone don’t reveal the steps it took.
+
+**Access.** A signed-in session supplies the user’s existing access. The extension still needs [site permission](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions) for each origin it operates on. Ask for access as sites are added. Use the [downloads API](https://developer.chrome.com/docs/extensions/reference/api/downloads) with its permission if Jarvis needs to track completion. Hand sign-ins and verification prompts back to the user.
 
 ## Voice and desktop
 
