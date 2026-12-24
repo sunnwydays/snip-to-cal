@@ -1454,6 +1454,7 @@ class Bar:
         if VOICE_DISMISS_S:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
                                "undo": ("Say “Undo”", "Say “Undo”"),
+                               "flag": ("Say “Wrong”", "Say “Wrong”"),
                                "close": ("Say “ok”, “close”, or “dismiss”", "Say “close” or “dismiss”")}
         if into:
             pass
@@ -1642,6 +1643,8 @@ class Bar:
             if result.guess:
                 card.tool("app", "Wrong app", lambda: (card.close(), clicked("Wrong app"),
                                                        self.wrong_app(result.guess)))
+                if card.voice_tips and not by_haiku:    # else "wrong" means the flag
+                    card.voice_tips["app"] = ("Say “Wrong”",) * 2
             if by_haiku:
                 card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
             if result.undo:
@@ -1723,20 +1726,21 @@ class Bar:
 
     def _listen_for_dismissal(self, card):
         """Listen a while for "dismiss", "undo", "pin that" or "unpin". Pinning or unpinning starts the while again."""
-        def undo():     # what the card's undo arrow does, if it has one
-            return next((fn for icon, _, fn in card._tools if icon == "undo"), None)
+        def tool(*icons):   # what the first of these buttons on the card does, if it has one
+            return next((fn for want in icons for icon, _, fn in card._tools if icon == want), None)
 
         def eligible():
-            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable or undo() is not None)
+            return (self.voice_card is card and card.shown and (card.dismissible or card.pinnable or tool("undo", "flag", "app") is not None)
                     and not self.pill_lw.shown and self.dictating is None)
 
         def act(words):
             if words in voice_dismiss.PIN + voice_dismiss.UNPIN:
                 if card.pinnable and card.pinned != (words in voice_dismiss.PIN):
                     self.toggle_pin(card)
-            elif words in voice_dismiss.UNDO:
-                if undo():
-                    undo()()    # its answer is a new card, which listens for itself
+            elif words in voice_dismiss.UNDO + voice_dismiss.WRONG:
+                press = tool("undo") if words in voice_dismiss.UNDO else tool("flag", "app")
+                if press:
+                    press()     # its answer is a new card, which listens for itself, or the bar
                     return
             elif not (card.pinned and words in voice_dismiss.OKAY):     # too loose to close one you kept
                 card.close()
