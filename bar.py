@@ -1,4 +1,4 @@
-"""The bar: Alt+Space or F15 opens a true Liquid Glass pill over any window, Enter sends it, focus goes back, a card shows the result.
+"""The bar: Alt+Space, F15 or the forward mouse button opens a true Liquid Glass pill over any window, Enter sends it, focus goes back, a card shows the result.
 
 Runs inside tray.py. tkinter stays on the main thread; the hotkey and requests use their own threads.
 """
@@ -37,9 +37,12 @@ from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_
                    render_gdi_texts, scale_of, steady_ops, steady_width)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
+MOUSE_BUTTON = 2        # the forward side button does what a hotkey does (1 is back, None is neither)
 DICTATE = (win32con.VK_LWIN, 0xC0)     # Win+`, Wispr Flow's hands-free shortcut. None: opening the bar doesn't start it
 MOD_NOREPEAT = 0x4000
 UNUSED_KEY = 0xE8           # a key code no app reacts to
+WM_BUTTON = win32con.WM_APP     # our own message: the mouse button was pressed
+WM_XBUTTONDOWN, WM_XBUTTONUP = 0x20B, 0x20C     # not in win32con
 WIDTH = 680                 # sizes are at 100% scaling
 PILL_H = 60                 # true semicircular pill (radius = 30)
 GAP = 10                    # gap between the pill and detached results sheet
@@ -90,6 +93,33 @@ def press_keys(*keys):
 
 def held(*keys):
     return any(win32api.GetAsyncKeyState(key) & 0x8000 for key in keys)
+
+
+def hook_button(button):
+    """Post WM_BUTTON to this thread when a side button is pressed, and keep the click from other apps.
+
+    A low-level hook sees all mouse input before any window does. The thread that sets it must run a message loop.
+    """
+    user32 = ctypes.WinDLL("user32")        # our own copy, so the argument types stay here
+    proc_type = ctypes.WINFUNCTYPE(wintypes.LPARAM, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, proc_type, wintypes.HINSTANCE, wintypes.DWORD]
+    user32.SetWindowsHookExW.restype = wintypes.HHOOK
+    user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallNextHookEx.restype = wintypes.LPARAM
+    thread = win32api.GetCurrentThreadId()
+
+    def seen(code, event, data):
+        if code >= 0 and event in (WM_XBUTTONDOWN, WM_XBUTTONUP):
+            # data points at MSLLHOOKSTRUCT: x, y, then mouseData with the button in its high half
+            if ctypes.cast(data, ctypes.POINTER(wintypes.DWORD))[2] >> 16 == button:
+                if event == WM_XBUTTONDOWN:              # only post: a slow hook gets dropped by Windows
+                    user32.PostThreadMessageW(thread, WM_BUTTON, 0, 0)
+                return 1
+        return user32.CallNextHookEx(None, code, event, data)
+
+    proc = proc_type(seen)
+    user32.SetWindowsHookExW(win32con.WH_MOUSE_LL, proc, win32api.GetModuleHandle(None), 0)
+    return proc
 
 
 def tone(ok, notes=None):
@@ -1662,12 +1692,14 @@ class Bar:
         if taken:
             self.root.after(0, lambda: self.show_card(actions.Result(
                 f"{' and '.join(taken)} taken by another app", ["Change HOTKEYS in bar.py"], ok=False, seconds=30)))
+        hook = MOUSE_BUTTON and hook_button(MOUSE_BUTTON)    # kept: the callback must outlive the loop
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            if msg.message == win32con.WM_HOTKEY:
-                if msg.lParam & win32con.MOD_ALT:
-                    win32api.keybd_event(UNUSED_KEY, 0, 0, 0)
-                    win32api.keybd_event(UNUSED_KEY, 0, win32con.KEYEVENTF_KEYUP, 0)
+            button = msg.message == WM_BUTTON
+            if button or msg.message == win32con.WM_HOTKEY:
+                # After Alt, this stops the app in front opening its menu. After the button, it lets us take focus.
+                if button or msg.lParam & win32con.MOD_ALT:
+                    press_keys(UNUSED_KEY)
                 self.root.after(0, self.toggle)
 
     def run(self):

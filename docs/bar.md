@@ -1,6 +1,6 @@
 # The bar
 
-Press **Alt+Space** (or F15) in any window and say what you want, or type it and press Enter. For a visual tour, open [demo.html](demo.html). For how it works inside, open [architecture.html](architecture.html).
+Press **Alt+Space** (or F15, or the forward mouse button) in any window and say what you want, or type it and press Enter. For a visual tour, open [demo.html](demo.html). For how it works inside, open [architecture.html](architecture.html).
 
 Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -225,7 +225,7 @@ For the first minute or so after starting, requests can be slow while the app li
 
 | Setting | Where |
 | --- | --- |
-| Hotkeys | `HOTKEYS` in `bar.py` |
+| Hotkeys and mouse button | `HOTKEYS` and `MOUSE_BUTTON` in `bar.py` |
 | Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |

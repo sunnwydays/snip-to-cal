@@ -1,4 +1,4 @@
-"""Tray app: the Alt+Space / F15 bar (bar.py) and its icon. Click = open the bar; right-click for the menu.
+"""Tray app: the Alt+Space / F15 / forward button bar (bar.py) and its icon. Click = open the bar; right-click for the menu.
 
 pythonw tray.py
 """
