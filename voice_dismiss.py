@@ -1,12 +1,12 @@
-"""One short, local Windows speech session for a corner card."""
+"""One short, local Windows speech session per dismissible result."""
 import logging
 import time
 
 import pythoncom
 import win32com.client as com
 
-PHRASES = ("okay", "ok", "kay", "okay okay", "close", "close it", "close that",
-           "dismiss", "dismiss it", "got it", "thanks")
+OKAY = ("okay", "ok", "kay", "k", "oh kay", "o k", "oh k", "okay okay")
+PHRASES = OKAY + ("close", "close it", "close that", "dismiss", "dismiss it", "got it", "thanks")
 
 
 def listen(seconds, stop, heard):
@@ -25,6 +25,12 @@ def listen(seconds, stop, heard):
 
 def _recognize(deadline, stop, heard):
     class Events:
+        def OnHypothesis(self, stream, position, result):
+            # Accept a tentative "okay" even if Windows later rejects the short utterance.
+            words = com.Dispatch(result).PhraseInfo.GetText().strip().casefold()
+            if words in OKAY:
+                heard.set()
+
         def OnRecognition(self, stream, position, kind, result):
             heard.set()
 

@@ -63,7 +63,7 @@ TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
 DICTATED_MS = 150           # dictated text shows this long before it is sent
-VOICE_DISMISS_S = 10        # seconds to listen after a result reaches the corner, 0 disables it
+VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -1475,7 +1475,7 @@ class Bar:
                             glide_from=glide, quick=quick)
         if previous:
             previous.close(fade=False)
-        if not spot and card.dismissible:
+        if card.dismissible:
             self.root.after_idle(self._listen_for_dismissal, card)
         if not pending and (not seconds or seconds >= actions.ANSWER_S):     # up for long, so Esc closes it
             self._watch_escape(card, held(win32con.VK_ESCAPE))
@@ -1517,11 +1517,10 @@ class Bar:
             self.root.after(DOCK_MS, self._dock_unless_hovered, card)
         else:
             card.dock()
-            self._listen_for_dismissal(card)
 
     def _listen_for_dismissal(self, card):
         def eligible():
-            return (self.card is card and card.shown and card.dismissible and not card.spot
+            return (self.card is card and card.shown and card.dismissible
                     and not self.pill_lw.shown and self.dictating is None)
 
         if not VOICE_DISMISS_S or not eligible():

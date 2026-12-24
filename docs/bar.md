@@ -86,7 +86,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
 
-**Say “okay”, “close”, “got it” or “dismiss”** to close a result in the corner. Windows listens locally for up to 10 seconds when the result appears there or moves there. Closing or replacing the card or opening the bar ends that session. The app saves no audio. Speech can only close that result. It can't click a button, dismiss a due reminder or cancel a timer. This uses the Windows English (US) speech recognizer and the default microphone.
+**Say “okay”, “close”, “got it” or “dismiss”** to close a dismissible result in the center or corner. Windows listens locally for up to 10 seconds from when the result first appears, even as it moves to the corner. For “okay” it accepts tentative matches too, so similar sounds may close the card. Closing or replacing the card or opening the bar ends that session. The app saves no audio. Speech can only close that result. It can't click a button, dismiss a due reminder or cancel a timer. This uses the Windows English (US) speech recognizer and the default microphone.
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 160 ms. There is no loading wheel for these controls.
 
@@ -252,7 +252,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | --- | --- |
 | `tray.py` | The always-running app: tray icon and menu |
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
-| `voice_dismiss.py` | Local Windows speech recognition for closing corner results |
+| `voice_dismiss.py` | Local Windows speech recognition for closing result cards |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
