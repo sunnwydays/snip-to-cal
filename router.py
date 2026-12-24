@@ -44,6 +44,7 @@ def _tool(name, description, /, strict=True, **props):
 STR = {"type": "string"}
 OPT = {"type": ["string", "null"]}
 WORDS = {"type": "array", "items": STR}
+DESKTOPS = [*"123456789", "next", "previous"]
 
 TOOLS = [
     _tool("open_app", "Open an installed app, or switch to it if it is already open. A code project is open_project.",
@@ -117,7 +118,8 @@ TOOLS = [
           query={**STR, "description": "A good search query"}),
     _tool("tell_joke", "Tell the user a joke.",
           joke={**STR, "description": "A short, clean joke, about their topic if they name one"}),
-    _tool("move_windows", "Put windows on a side or corner of the screen, or minimize, maximize or restore them.",
+    _tool("move_windows", "Put windows on a side or corner of the screen, or minimize, maximize or restore them, or "
+                          "send them to a virtual desktop or bring them here.",
           strict=False,
           moves={"type": "array", "items": {"type": "object", "required": ["name", "window", "place", "screen"], "properties": {
               "name": {**OPT, "description": "The app as written in the app list, else the words they used for the "
@@ -127,7 +129,10 @@ TOOLS = [
                         "description": "The side or corner of a screen. null if they only say which screen"},
               "screen": {"type": ["string", "null"], "enum": [*windows.SCREENS, None],
                          "description": "Only if they say which screen or monitor, else null. Said once for several "
-                                        "windows, give it to each. 'other' for 'the other screen'"}}}}),
+                                        "windows, give it to each. 'other' for 'the other screen'"},
+              "desktop": {"type": ["string", "null"], "enum": [*DESKTOPS, "other", "here", None],
+                          "description": "Only for a virtual desktop: its number, 'next', 'previous', 'other', or "
+                                         "'here' for 'bring it here'. Else null"}}}}),
     _tool("pin_window", "Keep a window on top of the others, e.g. a video or notes, or stop doing that.",
           strict=False,
           on={"type": "boolean", "description": "false to unpin"},
@@ -135,7 +140,11 @@ TOOLS = [
                                       "null for 'this' or 'it'"}),
     _tool("go_back", "Switch to the window they were in before this one.", strict=False),
     _tool("list_windows", "Show which windows are open.", strict=False,
-          app={**OPT, "description": "The app as written in the app list, or null for every window"}),
+          app={**OPT, "description": "The app as written in the app list, or null for every window"},
+          desktop={"type": ["string", "null"], "enum": [*DESKTOPS, "other", None],
+                   "description": "Only if they ask about a virtual desktop: its number, or 'other'. Else null"}),
+    _tool("switch_desktop", "Switch to another virtual desktop.", strict=False,
+          to={"type": "string", "enum": DESKTOPS, "description": "Its number from the left, or 'next' or 'previous'"}),
     _tool("close_tabs", "Close browser or editor tabs. Never close_app for tabs.", strict=False,
           which={"type": "string", "enum": ["current", "matching", "all"],
                  "description": "'current' for this tab, 'matching' for tabs named by site or subject, 'all' for "
@@ -210,6 +219,10 @@ Examples:
 - "put notepad on top" or "keep my notes above everything" -> pin_window on true
 - "move notepad to the top" or "put notepad on the top half" -> move_windows place "top"
 - "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
+- "move VS Code snip to cal to my second virtual desktop" -> move_windows moves [name "Visual Studio Code", window "snip-to-cal", place null, screen null, desktop "2"]
+- "bring Spotify here" -> move_windows moves [name "Spotify", place null, screen null, desktop "here"]
+- "what's on my other desktop" -> list_windows app null, desktop "other"
+- "take me to the third desktop" -> switch_desktop to "3"
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
 - "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"
@@ -431,6 +444,38 @@ def known_control(text):
     return None
 
 
+_NUMBERS = {word: str(n) for n, words in enumerate(
+    ("1 one first 1st", "2 two second 2nd", "3 three third 3rd", "4 four fourth 4th", "5 five fifth 5th",
+     "6 six sixth 6th", "7 seven seventh 7th", "8 eight eighth 8th", "9 nine ninth 9th"), 1) for word in words.split()}
+_NUMBERS.update(next="next", previous="previous", other="other")
+
+
+def _desktop_phrase(words):
+    """(tool, input) for set phrases about virtual desktops, else None."""
+    which = "|".join(_NUMBERS)
+    desktop = (rf"(?:(?:the |my )?(?:virtual )?desktop(?: number)? (?P<a>{which})|"
+               rf"(?:the |my )?(?P<b>{which}) (?:virtual )?desktop)")
+    match = lambda pattern: re.fullmatch(pattern, words)
+    number = lambda m: _NUMBERS[m["a"] or m["b"]]
+    move = lambda name, to: ("move_windows", {"moves": [{"name": name, "place": None, "screen": None, "desktop": to}]})
+    m = match(rf"(?:(?:switch|go|change)(?: over)? to|take me to) {desktop}") or \
+        match(r"(?:the )?(?P<a>next|previous) (?:virtual )?desktop(?P<b>)")
+    if m:
+        return "switch_desktop", {"to": number(m)}
+    m = match(rf"(?:put|move|send) {THIS} (?:on|to|onto) {desktop}")
+    if m:
+        return move(None, number(m))
+    m = match(rf"(?:what(?:['’]?s| is)|show(?: me)? what(?:['’]?s| is)) on {desktop}")
+    if m and number(m) not in ("next", "previous"):
+        return "list_windows", {"app": None, "desktop": number(m)}
+    if match(r"what(?:['’]?s| is) on (?:my |the )?other (?:virtual )?desktops"):
+        return "list_windows", {"app": None, "desktop": "other"}
+    m = match(r"bring (?:my |the )?(.+?) (?:over )?(?:here|to (?:this|my current|the current) desktop)")
+    if m and (actions._app_id(m[1]) or actions.nickname(m[1])):    # anything else is Haiku's to work out
+        return move(m[1], "here")
+    return None
+
+
 UNITS = {"second": 1 / 60, "minute": 1, "hour": 60}
 THIS = r"(?:this|it|this window|the window)"
 
@@ -444,6 +489,9 @@ def phrase_call(text):
     words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
     words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
     match = lambda pattern: re.fullmatch(pattern, words)
+    desktop = _desktop_phrase(words)
+    if desktop:
+        return desktop
     if match(r"undo(?: that| it)?|reopen (?:that|it)"):
         return "undo", {}
     if match(r"(?:do (?:that|it) )?again|repeat that"):
@@ -548,7 +596,7 @@ def shows_itself(text, call=None):
         return False
     return bool(calls) and len(calls) == 1 and (
         calls[0][0] in ("search_web", "open_url", "set_volume", "set_night_light", "go_back", "move_windows",
-                        "start_timer")
+                        "switch_desktop", "start_timer")
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 

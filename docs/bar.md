@@ -17,6 +17,10 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "put this on the left" (or right, top, bottom), "put this on my left monitor", "minimize this", "maximize" | Moves that window | No |
 | "put paper on my left and VS Code on my right", "minimize Discord" | Moves [windows you name](#windows) | Yes |
 | "what VS Code windows do I have open" | A card with a button per window, which switches to it | Yes |
+| "move VS Code recipes to my second virtual desktop", "move this to the next desktop" | Sends the window to that [virtual desktop](#virtual-desktops) | Yes, but not for "this" |
+| "bring Spotify here" | Brings a window over from another desktop | No for an app's name |
+| "switch to desktop 2", "next desktop", "previous desktop" | Switches [virtual desktops](#virtual-desktops) | No for these forms |
+| "what's on my other desktop?", "what's on desktop 2" | Lists those windows, each a button that goes to it | No for these forms |
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
 | "open the snip to cal project", "open my snip to cal in VS Code" | Opens that folder in VS Code, or switches to its window | No, unless the name is misheard |
@@ -107,7 +111,7 @@ A name is matched to an app first (using your nicknames), then to window titles,
 
 "This" is the window you were in when you pressed the hotkey. A window moves on the screen it is already on, unless you name one: **left**, **right**, **main**, **second** or **other** monitor ("Brave on the left of my main monitor"). A screen said once covers the other windows in the request. Two or more windows tiled together with no screen named go to the screen you are on. Sent to another screen with no side, a window keeps its shape there: full screen stays full screen, a half stays a half.
 
-Windows on another virtual desktop are brought to the current one. Windows run as administrator can't be moved.
+Moving a window from another virtual desktop to a side or screen brings it to the current one. Windows run as administrator can't be moved.
 
 "Close" presses the window's X, so an app such as Wispr Flow goes to the tray and keeps running.
 
@@ -118,6 +122,14 @@ Windows on another virtual desktop are brought to the current one. Windows run a
 Switching ("use my headphones", "switch output to the monitor", "use the webcam as my mic") makes the device the default for everything, calls included. Name it by a word in its Windows name, or by headphones, headset, earbuds, webcam, monitor, TV or laptop. If several fit, the card asks which. If Windows had a different device for calls, cards show it too.
 
 "Mute" alone is still the speakers. "Mute my mic" mutes the default mic and the one calls use. It's Windows' mute: an app such as Zoom has its own button, which this doesn't see or change. Setting a mic level above 0 unmutes it.
+
+## Virtual desktops
+
+Desktops are numbered from the left, as in Task View: "desktop 2", "my second desktop", "next", "previous". "The other desktop" works for moving and switching when there are exactly two; for "what's on my other desktop" it means all but yours.
+
+Moving a window away doesn't follow it: a card says where it went. With several windows of an app, name one ("VS Code recipes"), or it takes the one you used last that isn't there already. "Undo" moves it back, or switches back. Switching to a window on another desktop, from any card or by saying the app's name, goes to that desktop.
+
+Desktops aren't created, closed or picked by their names. A window you've set to show on all desktops isn't moved. Windows has no public way to do any of this, so it relies on `pyvda`, which a Windows update can break; the card then says Windows wouldn't do it.
 
 ## Tabs
 
@@ -139,7 +151,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## Undo and again
 
-"Undo" covers only the latest request: window moves, pinning, volume and media keys, the mic, switching audio devices, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, Night light, closed tabs, added events, reminders and timers. Closed windows and Dash notes can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 

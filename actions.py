@@ -215,9 +215,9 @@ _pinned = set()     # windows kept on top from here
 
 
 def move_windows(moves, front=None):
-    """Move, size, minimize or maximize windows. moves is [{name, window, place, screen}]; with no name or window it
-    is the one you were in. Without a screen each stays on its own, except that two or more being tiled together
-    go to the screen you are on."""
+    """Move, size, minimize or maximize windows. moves is [{name, window, place, screen, desktop}]; with no name or
+    window it is the one you were in. Without a screen each stays on its own, except that two or more being tiled
+    together go to the screen you are on. desktop sends it to another virtual desktop, or "here" brings it."""
     import win32gui
     import windows
     here = windows.current(front)
@@ -226,48 +226,100 @@ def move_windows(moves, front=None):
     together = here and not shared and sum(m.get("place") in windows.PLACES for m in moves) > 1
     done, problems, asking = [], [], []
 
-    def apply(hwnd, place, screen):
-        snap = windows.snapshot(hwnd)
-        if screen:
-            target = windows.screen_named(screen, hwnd)
-        else:
-            target = windows.screen_of(here) if together else None
-        windows.move(hwnd, place, target)
-        return hwnd, place, snap
+    def apply(hwnd, place, screen, desktop):
+        origin, snap = windows.desktop_of(hwnd), windows.snapshot(hwnd)
+        minimized = win32gui.IsIconic(hwnd)
+        placed = bool(place or screen)
+        if placed:
+            if screen:
+                target = windows.screen_named(screen, hwnd)
+            else:
+                target = windows.screen_of(here) if together else None
+            windows.move(hwnd, place, target)
+        if desktop:
+            if windows.desktop_of(hwnd) != desktop:
+                windows.move_to_desktop(hwnd, desktop)
+            if minimized and not placed and desktop == windows.current_desktop():
+                windows.move(hwnd, "restore")
+        return hwnd, place, snap, origin, placed, minimized
+
+    def step_aside():
+        """If the window you were in has gone to another desktop, give the focus to one that's still here."""
+        if not (here and windows.on_other_desktop(here)):
+            return False
+        other = next((h for h in windows.real_windows()
+                      if not windows.on_other_desktop(h) and not win32gui.IsIconic(h)), None)
+        if other:
+            windows.bring_up(other)
+        return True
 
     def finish(moved):
         """Bring the moved windows to the front and say how to take it back."""
-        for hwnd, place, _ in reversed(moved):
-            if place != "minimize":
-                windows.bring_up(hwnd)
+        away = [hwnd for hwnd, *_ in moved if windows.on_other_desktop(hwnd)]
+        raised = [hwnd for hwnd, place, *_ in moved if place != "minimize" and hwnd not in away]
+        for hwnd in reversed(raised):
+            windows.bring_up(hwnd)
+        left = step_aside()
 
         def undo():
-            for hwnd, _, snap in reversed(moved):
-                if win32gui.IsWindow(hwnd):
-                    windows.put_back(hwnd, snap)
+            stuck = 0
+            for hwnd, _, snap, origin, placed, minimized in reversed(moved):
+                if not win32gui.IsWindow(hwnd):
+                    continue
+                try:
+                    if placed:
+                        if windows.on_other_desktop(hwnd):     # put it back from here, or Windows goes to it
+                            windows.move_to_desktop(hwnd, windows.current_desktop())
+                        windows.put_back(hwnd, snap)
+                    elif minimized and not win32gui.IsIconic(hwnd):
+                        win32gui.ShowWindow(hwnd, win32con.SW_SHOWMINNOACTIVE)
+                    if origin and windows.desktop_of(hwnd) != origin:
+                        windows.move_to_desktop(hwnd, origin)
+                except (win32gui.error, ValueError):
+                    stuck += 1
+            step_aside()
+            if stuck:
+                return Result("Couldn't put it all back", ok=False)
             return Result("Put back", shows_itself=True, took_focus=True)
-        return Result("Moved", shows_itself=True, took_focus=True, undo=undo, changed="A window was moved")
+        result = Result("Moved", shows_itself=True, took_focus=bool(raised) or left, undo=undo,
+                        changed="A window was moved")
+        if away:    # you can't see where it went, so say so
+            result.title = f"Moved to desktop {windows.desktop_of(away[0])}"
+            result.lines = [windows.title(hwnd) for hwnd in away]
+            result.shows_itself, result.seconds = False, 3
+        return result
 
     for m in moves:
         name, window, place = m.get("name"), m.get("window"), m.get("place")
         screen = m.get("screen") or shared
         if screen not in windows.SCREENS:
             screen = None
-        if not (place is None and screen) and place not in windows.MOVES:
+        desktop = m.get("desktop")
+        if desktop in (None, "", "null"):
+            desktop = None
+        else:
+            try:
+                desktop = windows.desktop_named(str(desktop))
+            except ValueError as e:
+                problems.append(str(e))
+                continue
+        if not (place is None and (screen or desktop)) and place not in windows.MOVES:
             problems.append(f"Can't move a window to “{place}”")
             continue
         if name or window:
             found, one_app = _named(name, window)
+            if desktop:     # of an app's windows, one that isn't there yet
+                found = sorted(found, key=lambda h: windows.desktop_of(h) == desktop)
         else:
             found, one_app = [h for h in [here] if h], True
         if not found:
             problems.append(f"No window for “{window or name}”" if window or name else "There is no window to move")
         elif len(found) > 1 and not one_app:
-            where = (place or f"{screen} screen").replace("_", " ").capitalize()
-            asking += [(f"{where}: {windows.title(h, 45)}", (h, place, screen)) for h in found[:MAX_FILES]]
+            where = (place or (f"{screen} screen" if screen else f"desktop {desktop}")).replace("_", " ").capitalize()
+            asking += [(f"{where}: {windows.title(h, 45)}", (h, place, screen, desktop)) for h in found[:MAX_FILES]]
         else:
             try:
-                done.append(apply(found[0], place, screen))
+                done.append(apply(found[0], place, screen, desktop))
             except (win32gui.error, ValueError) as e:
                 problems.append(f"Couldn't move {windows.title(found[0], 40)}: "
                                 + (str(e) if isinstance(e, ValueError) else "Windows didn't allow it"))
@@ -328,14 +380,54 @@ def go_back(front=None):
     return Result("Switched back", shows_itself=True, took_focus=True)
 
 
-def list_windows(app=None):
-    """The open windows, of one app or all of them, each a button that switches to it."""
+def switch_desktop(to):
+    """Go to another virtual desktop: a number, "next" or "previous"."""
+    import windows
+    before = windows.current_desktop()
+
+    def undo():
+        try:
+            windows.go_to_desktop(before)
+        except ValueError as e:
+            return Result(str(e), ok=False)
+        return Result(f"Desktop {before}", shows_itself=True, took_focus=True)
+    try:
+        number = windows.desktop_named(str(to))
+        if number == before:
+            return Result(f"You're already on desktop {number}", seconds=2)
+        windows.go_to_desktop(number)
+    except ValueError as e:
+        return Result(str(e), ok=False)
+    return Result(f"Desktop {number}", shows_itself=True, took_focus=True, undo=undo,
+                  changed="The desktop was switched")
+
+
+def list_windows(app=None, desktop=None):
+    """The open windows, of one app or all of them, each a button that switches to it. desktop keeps those on one
+    virtual desktop, or with "other" those on any but yours."""
     import windows
     if app:
         found, _ = _named(app)
     else:
         found = windows.real_windows()
+    here = windows.current_desktop()
+    numbers = {h: windows.desktop_of(h) for h in found}
+    where = ""
+    if desktop not in (None, "", "null"):
+        try:
+            if desktop == "other":
+                windows.desktop_named("here")      # says so if desktops can't be read
+                wanted, where = None, " on your other desktops"
+            else:
+                wanted = windows.desktop_named(str(desktop))
+                where = f" on desktop {wanted}"
+        except ValueError as e:
+            return Result(str(e), ok=False)
+        found = sorted((h for h in found if numbers[h] and (numbers[h] == wanted if wanted else numbers[h] != here)),
+                       key=numbers.get)
     if not found:
+        if where:
+            return Result(f"No {app + ' ' if app else ''}windows{where}")
         return Result(f"No {app} windows open" if app else "No windows open", ok=False)
 
     def switch(hwnd):
@@ -346,9 +438,9 @@ def list_windows(app=None):
         text = win32gui.GetWindowText(hwnd)
         if app:
             text = re.sub(rf"\s+[-–—]\s+{re.escape(app)}$", "", text, flags=re.I)
-        other = "  (other desktop)" if windows.on_other_desktop(hwnd) else ""
+        other = f"  (desktop {numbers[hwnd]})" if numbers[hwnd] not in (None, here) else ""
         return (text if len(text) <= 55 else text[:54] + "…") + other
-    title = f"{len(found)} {app + ' ' if app else ''}window{'s' if len(found) != 1 else ''}"
+    title = f"{len(found)} {app + ' ' if app else ''}window{'s' if len(found) != 1 else ''}{where}"
     more = [f"+ {len(found) - MAX_LINES} more"] if len(found) > MAX_LINES else []
     return Result(title, more, buttons=[(label(h), lambda h=h: switch(h)) for h in found[:MAX_LINES]], seconds=30)
 

@@ -144,6 +144,11 @@ def close(hwnds, wait=2):
 
 def bring_up(hwnd):
     """Switch to a window. False if Windows refuses."""
+    if on_other_desktop(hwnd):     # focusing it wouldn't switch desktops
+        try:
+            _show_desktop(desktop_of(hwnd))
+        except ValueError:
+            pass
     if win32gui.IsIconic(hwnd):
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     for _ in range(2):
@@ -366,3 +371,83 @@ def move(hwnd, place, screen=None):
     _set_frame(hwnd, left + round(fx * width), top + round(fy * height), round(fw * width), round(fh * height), target)
     if place == "maximize":
         win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+
+
+# ---------------------------------------------------------------- virtual desktops
+# Windows has no public way to do this to other programs' windows, so pyvda uses the shell's private interfaces.
+# Desktops are numbered from 1, left to right as in Task View.
+
+
+@contextlib.contextmanager
+def _desktops():
+    """pyvda, with anything that goes wrong as a ValueError that can be shown."""
+    try:
+        import pyvda
+        yield pyvda
+    except ValueError:
+        raise
+    except Exception as e:      # a new Windows build can break pyvda
+        raise ValueError("Windows wouldn't do that with virtual desktops") from e
+
+
+def current_desktop():
+    """The number of the desktop you are on, or None if Windows won't say."""
+    try:
+        with _desktops() as pyvda:
+            return pyvda.VirtualDesktop.current().number
+    except ValueError:
+        return None
+
+
+def desktop_of(hwnd):
+    """The number of the desktop a window is on. None if it is on all of them, or unknown."""
+    try:
+        with _desktops() as pyvda:
+            return pyvda.AppView(hwnd=hwnd).desktop.number
+    except ValueError:
+        return None
+
+
+def desktop_named(word):
+    """The number meant by "2", "next", "previous", "other" or "here"."""
+    with _desktops() as pyvda:
+        count, here = len(pyvda.get_virtual_desktops()), pyvda.VirtualDesktop.current().number
+    number = {"here": here, "next": here + 1, "previous": here - 1, "other": 3 - here}.get(word)
+    if word == "other" and count != 2:
+        raise ValueError("There is only one desktop" if count < 2 else f"Say which desktop: there are {count}")
+    if number is None:
+        number = int(word) if str(word).isdigit() else 0
+    if not 1 <= number <= count:
+        if word in ("next", "previous"):
+            raise ValueError(f"There is no {word} desktop")
+        raise ValueError(f"There is no desktop {word}: there {'is' if count == 1 else 'are'} {count}")
+    return number
+
+
+def move_to_desktop(hwnd, number):
+    """Send a window to a desktop, without going there."""
+    with _desktops() as pyvda:
+        view = pyvda.AppView(hwnd=hwnd)
+        if view.is_pinned() or view.is_app_pinned():
+            raise ValueError("It is set to show on all desktops")
+        view.move(pyvda.VirtualDesktop(number))
+    end = time.time() + 1
+    while desktop_of(hwnd) != number:
+        if time.time() > end:
+            raise ValueError("It didn't move")
+        time.sleep(0.05)
+
+
+def _show_desktop(number):
+    with _desktops() as pyvda:
+        pyvda.VirtualDesktop(number).go()
+    time.sleep(0.15)
+
+
+def go_to_desktop(number):
+    """Switch desktops, and give the focus to the top window there."""
+    _show_desktop(number)
+    if desktop_of(win32gui.GetForegroundWindow()) != number:     # it can stay with the window left behind
+        top = next((h for h in real_windows() if desktop_of(h) == number and not win32gui.IsIconic(h)), None)
+        if top:
+            bring_up(top)
