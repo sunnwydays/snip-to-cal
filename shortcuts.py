@@ -18,7 +18,7 @@ DEFAULTS = {
     "s": {"name": "Google", "url": actions.SEARCH_URL + "%s", "words": ["search"]},
     "yt": {"name": "YouTube", "url": "https://www.youtube.com/results?search_query=%s"},
     "f": {"name": "Files", "find": True},
-    "m": {"name": "Muse", "muse": True, "words": ["ask muse"]},
+    "m": {"name": "Muse", "muse": True, "words": ["ask muse", "arlo", "ask arlo"]},
 }
 GOOGLE = DEFAULTS["s"]["url"]
 FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}

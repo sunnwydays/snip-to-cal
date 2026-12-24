@@ -20,16 +20,17 @@ HOME = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "Muse"
 KEY = HOME / "pipe.key"
 HOST = "com.jarvis.muse"
 PIPE = r"\\.\pipe\jarvis-muse-" + os.environ["USERNAME"]
+ADDRESS = r"(?:ask\s+)?(?:muse|arlo)"
 BUSY = threading.Lock()
 UNCERTAIN = "Connection lost. Check Muse before asking again."
 
 
 def parse(text):
     """Accept a leading command or a trailing spoken address. Only the prefix can be abbreviated."""
-    match = re.fullmatch(r"\s*(?:ask\s+muse|muse|m)(?:[,:]|[.!?]+(?=\s|$)|\s|$)\s*(.*)", text, re.I | re.S)
+    match = re.fullmatch(rf"\s*(?:{ADDRESS}|m)(?:[,:]|[.!?]+(?=\s|$)|\s|$)\s*(.*)", text, re.I | re.S)
     if match:
         return match[1].strip()
-    suffix = re.search(r"(?:\s+|,\s*)(?:ask\s+)?muse[.!?,]*\s*$", text, re.I)
+    suffix = re.search(rf"(?:\s+|,\s*){ADDRESS}[.!?,]*\s*$", text, re.I)
     if suffix:
         return text[:suffix.start()].strip()
 

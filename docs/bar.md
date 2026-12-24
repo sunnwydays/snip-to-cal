@@ -134,7 +134,9 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 ## Asking Muse
 
-Start with "Ask Muse", "Muse" or "m", followed by a space and your question. You can also put "ask Muse" or "Muse" at the end, as in "When is the next train? Ask Muse." The single letter `m` works only at the start. Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. An inactive tab can work while loaded, though Brave may suspend it. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
+Use either name at the start or end of your question. "Ask Arlo when the next train leaves", "Arlo, when is the next train?" and "When is the next train, Muse?" all go to the same Muse chat. The single letter `m` works only at the start.
+
+Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. An inactive tab can work while loaded, though Brave may suspend it. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
 
 Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
 
@@ -160,7 +162,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `b` | "buy" | Adds to Buy in Dash |
 | `s` | "search", "google" | Searches Google. "search youtube " moves on to YouTube |
 | `yt` | "youtube" | Searches YouTube |
-| `m` | "muse", "ask muse" | Shows the Ask Muse chip. Type the question and press Enter to send it |
+| `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
 | `f` | "files" | Finds files by name, listing matches as you type |
 
 - Clicking a shortcut before you type turns it on too, and you can then speak the rest.
