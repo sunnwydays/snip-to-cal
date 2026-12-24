@@ -30,7 +30,7 @@ Start with a [working Windows installation of Jarvis](../README.md#setup-windows
 5. Open one tab at [muse.ai](https://muse.ai/), sign in and select the intended conversation. Clear any unsent text or attachments. Start Jarvis or choose **Restart** from its tray menu after updating the app.
 6. From another app, try `m what is 17 plus 25?`. Look for one outgoing message in Muse and a **Muse replied** card containing **42**. Check that you can continue typing in the other app.
 
-The tab can be focused, behind another tab, or on another Windows desktop. It must stay loaded. For long sessions, a selected tab in its own window reduces the chance that Brave suspends it.
+The tab can be focused, behind another tab, or on another Windows desktop. If it's hidden, Jarvis wakes it for the request without moving the window, and Brave shows a “Jarvis Muse started debugging this browser” bar while it does. The tab must stay loaded. For long sessions, a selected tab in its own window reduces the chance that Brave unloads it.
 
 ## What the card tells you
 
@@ -60,8 +60,8 @@ Alt+Space → bar.py → router.handle → muse.ask
 
 1. **Choose the destination.** [shortcuts.py](../shortcuts.py) and [suggest.py](../suggest.py) show the chip and preview. [router.handle](../router.py) recognizes an explicit Muse request before ordinary routing. [muse.parse](../muse.py) strips the address. Haiku cannot choose Muse as a fallback. The question skips tool replay, screen and clipboard expansion, and the normal request log. A correction or an already selected tool follows its own route.
 2. **Reach the browser.** The extension calls `connectNative("com.jarvis.muse")`. Brave starts a separate Python host and owns its standard streams. The existing tray process reaches that host over an authenticated local named pipe. This lets the tray restart independently. The pipe carries JSON bytes. On the browser side each UTF-8 JSON message starts with a four-byte little-endian length. The host exits when Brave closes the stream.
-3. **Choose one tab.** [worker.js](../scripts/muse-probe/worker.js) requires exactly one loaded Muse tab for a new question. Multiple tabs would leave the destination ambiguous. The worker injects a function into that tab. Only an explicit **Open Muse** request selects the tab and focuses the window.
-4. **Send once.** [chat.js](../scripts/muse-probe/chat.js) checks the URL, editor, draft, attachment indicators and busy state. It fills a textarea or editable element, dispatches an input event, then looks for a single enabled Send button. It rechecks the text and attachments before clicking. A five-second cutoff after filling prevents a delayed click if the tab sleeps mid-edit.
+3. **Choose one tab.** [worker.js](../scripts/muse-probe/worker.js) requires exactly one loaded Muse tab for a new question. Multiple tabs would leave the destination ambiguous. If the page is hidden or frozen, the worker attaches Brave's debugger and turns on focus emulation, so Muse behaves as if you were looking at it. It detaches when the request ends. If the page won't wake, nothing is sent and the card says so. The worker injects a function into that tab. Only an explicit **Open Muse** request selects the tab and focuses the window.
+4. **Send once.** [chat.js](../scripts/muse-probe/chat.js) checks the URL, editor, draft, attachment indicators and busy state. It fills a textarea or editable element, dispatches an input event, then looks for a single enabled Send button. It rechecks the text and attachments before clicking. A five-second cutoff to start, and another after filling, prevent a late send if the tab sleeps.
 5. **Return the answer.** The script checks rendered page text roughly every half second for up to a minute. The answer travels back through the same connections. [muse.result_card](../muse.py) builds the result and [bar.py](../bar.py) displays it on the UI thread. The request runs on a worker thread so the bar remains usable.
 
 ### Why BEGIN and END appear in the chat
@@ -84,11 +84,11 @@ Three identifiers solve different problems.
 | Brave tab ID | Sends **Open Muse** and **Check reply** back to the original tab. Changing chats in that tab may hide the original answer. |
 | Eight-character tag | Locates the answer inside the page and supports a later read without sending again. |
 
-The question limit is 8,000 characters. The reader accepts a nonempty reply up to 32,000 characters. The page waits 60 seconds after Send, the host waits 70 seconds for a matching response, and the tray waits 75 seconds for the host. These staggered limits give the inner layer time to report a failure.
+The question limit is 8,000 characters. The reader accepts a nonempty reply up to 32,000 characters. The page waits 60 seconds after Send, the worker waits about 65 seconds for the page, the host waits 70 seconds for a matching response, and the tray waits 75 seconds for the host. These staggered limits give the inner layer time to report a failure.
 
 ## What stays local
 
-The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on `https://muse.ai/*` and Native Messaging. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
+The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on `https://muse.ai/*`, Native Messaging and the debugger. Brave can't limit the debugger permission to one site, but the worker only attaches it to the Muse tab. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
 
 The bridge sends question text and the formatting instruction. It attaches no screenshot or clipboard contents. Jarvis excludes the handoff from normal request history, so **again** skips it. Card button clicks can still be logged. Muse keeps its own conversation, including the markers. Treat anything you type as information you are sharing with Muse.
 
@@ -99,6 +99,7 @@ The bridge sends question text and the formatting instruction. It attaches no sc
 | **OFF** or connection error | Click the extension. If it stays offline, compare its ID to the registered origin, rerun the install command and reload the extension. |
 | No tab, multiple tabs or sleeping tab | Leave one signed-in Muse tab in the extension’s profile. Open it and let it finish loading. |
 | Chat or editor unavailable | Check the login, open a conversation and clear any draft or attachments. If the UI changed, inspect the editor and button checks in `chat.js`. |
+| Muse is asleep in the background | Nothing was sent. Choose **Open Muse** and ask again. Close DevTools on that tab if it's open, since it can block the wake-up. |
 | “Still sending” or no reply | Bring Brave forward and inspect the chat. Use **Check reply** if offered. A missing marker or changed conversation can prevent extraction. |
 | A test prompt remains in the editor | Check whether it also appears in the chat before clearing it. A failed send can leave a draft. |
 
@@ -113,7 +114,8 @@ To remove the bridge, remove **Jarvis Muse** in Brave, then remove only the regi
 ## What we verified
 
 - In the first live probe, a hidden tab became visible before the reply could be confirmed. An early focus check stopped observation at exactly that moment. We removed that restriction after testing selected, focused and inactive tabs.
-- In one live run, Muse displayed “Still sending” past the timeout. The reply appeared after Brave came forward. **Check reply** recovered the original answer without sending again. The observation alone does not establish what caused the delay.
+- In one live run, Muse displayed “Still sending” past the timeout. The reply appeared after Brave came forward. **Check reply** recovered the original answer without sending again. A later request stalled the same way until the Muse window was opened, and the card said “Connection lost” after 70 seconds.
+- In isolated Chromium, a fake chat that waits until it's visible to deliver stalled in the same way. With the wake-up step it replied in 1 to 3 seconds from hidden and frozen tabs, and the browser never took focus. A page that couldn't be woken received nothing. The wake-up step has not been confirmed on the real Muse page yet.
 - A live question returned in 3.1 seconds with Muse on Desktop 1 while Windows stayed on Desktop 3. Sunny also confirmed replies from an inactive tab on another desktop. These are individual observations, not latency guarantees.
 - Isolated Chromium tests used a simulated chat to exercise draft protection, sign-in failure, missing or duplicate tabs, busy state, focused and hidden pages, and late replies. Separate bar checks covered aliases, shortcut selection and Backspace.
 

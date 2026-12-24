@@ -211,7 +211,7 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 Use either name at the start or end of your question. "Ask Arlo when the next train leaves", "Arlo, when is the next train?" and "When is the next train, Muse?" all go to the same Muse chat. The single letter `m` works only at the start.
 
-Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. An inactive tab can work while loaded, though Brave may suspend it. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
+Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. If the tab is hidden, Jarvis wakes it without moving the window, and Brave briefly shows a debugging bar. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
 
 Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
 

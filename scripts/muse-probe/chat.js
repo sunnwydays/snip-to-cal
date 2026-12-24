@@ -1,5 +1,5 @@
 // Runs in the existing Muse tab, even on another desktop. No clipboard or focus changes.
-async function askInChat(question, url, tag) {
+async function askInChat(question, url, tag, startBy) {
   const checking = question === null && !!tag;
   tag ||= crypto.randomUUID().slice(0, 8);
   // Only read the response between this request's boundaries, after the outgoing prompt.
@@ -21,6 +21,8 @@ async function askInChat(question, url, tag) {
   const current = () => location.href === url;
   if (!current()) return { error: "The Muse chat changed. Check the tab." };
 
+  // A script held up by a sleeping tab must not send after the card gave up.
+  if (Date.now() > startBy) return { error: "Muse woke up too late, so nothing was sent. Ask again." };
   if (!question) return { error: "Empty question." };
   const stillSending = () => visible('[role="status"]').some(el => /still sending/i.test(el.innerText));
   const pending = { error: "Muse is still sending. Check the chat before asking again." };
