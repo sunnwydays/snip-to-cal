@@ -26,6 +26,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 
 ## How it fits together
 - Explicit Muse or Arlo requests go through `muse.py` before tool routing. Keep them out of history and replay.
+- Discord requests go through `discord_chats.py`, which talks to the BetterDiscord plugin in `scripts/discord/` through `discord_link.py`. Keep names and message text out of the log, history, corrections and replay, never send twice, and never give a received message to Haiku.
 - `_direct` in `router.py` handles exact phrases without Haiku; the first match wins. Anything else goes to Haiku, which only picks a tool. A function does the work.
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
@@ -35,7 +36,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 
 ## Testing
 There is no test suite. Write a small temporary script outside the repo for what you changed, and use stand-ins for Dash, Calendar, the clipboard and agents.
-- Never test against real Dash or Calendar data, and never lock, sleep or mute the PC.
+- Never test against real Dash, Calendar or Discord data, and never lock, sleep or mute the PC.
 - Keep tests away from the real `bar.jsonl`, `nicknames.json`, `corrections.json`, `reminders.json` and `shortcuts.json`.
 - Send Haiku only made-up content, never Sunny's real screen, and keep the number of calls small.
 - Sunny may be using the PC. Avoid real key presses and taking focus unless the test needs them.

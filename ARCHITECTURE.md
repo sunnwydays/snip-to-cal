@@ -24,7 +24,7 @@ result → card + short tone
 - Haiku only picks a tool and fills in its details. A function does the work.
 - Dash is called directly because that is faster than going through Muse. Calendar events have their own tool.
 - When Haiku picks wrong, you say what you meant. The pair is saved, and shown to Haiku as an example.
-- The router logs ordinary requests, including failures. Explicit Muse requests skip the request log and replay history.
+- The router logs ordinary requests, including failures. Explicit Muse requests and Discord messages skip the request log and replay history.
 
 ## Tech
 

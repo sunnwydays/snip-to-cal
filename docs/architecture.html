@@ -173,7 +173,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li><i class="dot ai"><svg class="ic" aria-hidden="true"><use href="#fork"/></svg></i><b>Router</b><span>Decides what you meant.</span></li>
 <li><i class="dot now"><svg class="ic" aria-hidden="true"><use href="#play"/></svg></i><b>Action</b><span>A Python function does it.</span></li>
 <li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#check"/></svg></i><b>Card</b><span>Says what happened. You keep your keyboard.</span></li>
-<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></i><b>Log</b><span>Muse requests skip the log. Other requests record the action and time taken.</span></li>
+<li><i class="dot "><svg class="ic" aria-hidden="true"><use href="#list"/></svg></i><b>Log</b><span>Muse and Discord requests skip the log. Other requests record the action and time taken.</span></li>
 </ol>
 </section>
 
@@ -312,7 +312,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="box main"><code>bar.py</code><p>The hotkey, the bar, keyboard focus and where cards go.</p></div>
 <div class="help"><div class="box "><code>suggest.py</code><p>The rows under the bar.</p></div><div class="box "><code>glass.py</code><p>Draws the glass and the cards.</p></div></div>
 <div class="down">Your words</div>
-<div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> requests and failures, except Muse handoffs</span></div>
+<div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> requests and failures, except Muse and Discord</span></div>
 <div class="help"><div class="box "><code>corrections.py</code><p>Saves and replays what you meant.</p><span class="disk"><code>corrections.json</code> what you said, what it did, what you meant<br><code>words.txt</code> names dictation gets wrong. You write this one</span></div><div class="box "><code>agents.py</code><p>Fills in questions for Claude, Codex and Antigravity.</p></div></div>
 <div class="down">A tool and its details</div>
 <div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps</span></div>

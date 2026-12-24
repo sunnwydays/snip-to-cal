@@ -10,6 +10,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | --- | --- | --- |
 | "what can you do?", "help" | Shows [examples to click](#what-can-you-do) | No for these forms |
 | "Ask Muse when the next GO train leaves for Union" | Sends the question to [Muse](#asking-muse) and shows the reply with Copy and Open Muse | No |
+| "tell Alex I'm running late", "message Lab Group: I'm outside" | Shows who it's going to, waits 5 seconds for Cancel, then [sends it on Discord](#discord) | No for these forms |
+| "any new Discord messages?", "did Alex message me?", "what did Alex say?" | Shows [new Discord messages](#discord) without marking them as read | No for these forms |
 | "notepad" | Switches to Notepad if it's open, otherwise opens it | No |
 | "open notepad in a new window" | Opens another window | Yes |
 | "close notepad" | Closes the Notepad window you used last. Notepad may ask to save | Yes |
@@ -212,6 +214,34 @@ Jarvis sends the question with a formatting instruction so it can identify the r
 
 One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, **Check reply** reads the same chat without sending again. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
 
+## Discord
+
+Works while Discord is running, minimized or not, with the JarvisLink plugin on. It covers your DMs, friends and group chats, plus any server channel you give a short name.
+
+**Sending.** "Tell Alex I'm running late" shows a card with the real chat, such as **To Alex (@alex99)**, and the exact words. It sends after 5 seconds. **Cancel**, the **×** or saying "undo" in the bar stops it. The card has its own place in the corner, so asking for something else doesn't replace it.
+
+- A name has to match a nickname, display name, username or group name exactly. If several do, or one is only close, the card asks and nothing is sent until you click one.
+- The arrow on the **Sent** card, or "undo", deletes the message from Discord. They may have seen it already.
+- "Again" never resends. If the connection drops while sending, the card says it may have gone through. Check Discord before trying again.
+- One message to one chat per request.
+
+**Checking.** One person or group shows what's new, up to 10 messages. Everyone shows the 5 latest chats with something new. Muted chats and ordinary server channels are left out. Nothing is marked as read. "Nothing new" means it looked; if it couldn't, the card says so. Messages already opened on your phone or in Discord don't count as new.
+
+**Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
+
+```json
+{
+  "lab": "https://discord.com/channels/123456789/987654321",
+  "boss": "alex99"
+}
+```
+
+Messages and names stay out of `bar.jsonl`, saved corrections and what Haiku picked before. The wordings above never leave the PC. Looser ones ("let Alex know I'm late") go to Haiku, which sees your words but never a received message. If Haiku can't be reached or picks another tool, your words are logged like any other request.
+
+Discord doesn't allow client mods or automating a normal account, and could close one for it. Jarvis sends only what you ask for, once.
+
+**How it connects.** BetterDiscord plugins can't be called from outside, so the plugin keeps a request open to a small server in Jarvis on `127.0.0.1`, and the reply to it is the next job. The port and a secret key are in `%LOCALAPPDATA%\Jarvis\Discord\link.json`, new each time Jarvis starts. Web pages are refused. A Discord update can break the plugin; the card then says what is missing.
+
 ## Asking an agent
 
 "Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into the chat that agent has open in VS Code and never sends it. If there is already a draft, the card offers Replace, Append or Cancel. "Ask new Claude ..." starts a new chat, and so does asking Claude when no chat is on screen. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
@@ -289,6 +319,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click **Fix** be
 4. In Vercel, open quick-notes → Settings → Environment Variables, save the same Dash key as `DASH_API_KEY_BAR`, and redeploy. It's separate from Muse's `DASH_API_KEYS`, so changing one doesn't affect the other.
 5. Run `.venv\Scripts\pythonw.exe tray.py`. To start it at login, put a shortcut to that in `shell:startup`.
 6. Optional — [enable Muse in Brave](muse.md#enable-muse-in-brave).
+7. Optional — for [Discord](#discord), install [BetterDiscord](https://betterdiscord.app), run `.venv\Scripts\python.exe discord_link.py --install`, and turn on **JarvisLink** in Discord's settings under BetterDiscord, Plugins. Jarvis updates the plugin by itself after that.
 
 For the first minute or so after starting, requests can be slow while the app list and the Claude library load.
 
@@ -303,6 +334,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
 | How long an answer stays | `ANSWER_S` in `actions.py` |
+| Seconds before a Discord message is sent | `SEND_S` in `discord_chats.py` |
 | Shortcuts | `shortcuts.json`, or `DEFAULTS` in `shortcuts.py` for the built-in ones |
 | Examples on the "What can you do?" card | `phrases.py` |
 | Rows shown before you type | `START` in `suggest.py` |
@@ -326,6 +358,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `phrases.py` | The examples on the "What can you do?" card |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
+| `discord_chats.py` | Works out Discord requests, matches names, sends and checks |
+| `discord_link.py` | The local connection to the plugin in `scripts/discord/` |
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
@@ -345,7 +379,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json` and `words.txt` stay on this PC.
 
 ## Problems found while building it
 
