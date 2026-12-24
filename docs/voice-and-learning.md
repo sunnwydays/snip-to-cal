@@ -18,7 +18,9 @@ No model is retrained. The app keeps a list of what you meant, which you can ope
 
 It does this for app names: once it works out that "vscode" means Visual Studio Code, it remembers, and **Wrong app** fixes a bad guess. Requests are logged in `bar.jsonl`.
 
-For volume up and down, the router checks the last 500 requests for the same wording, ignoring case. If the latest match ran just that one volume action successfully, the repeat can skip Haiku. A correction takes priority. A failed attempt, a correction to that wording or a request with several actions stops this shortcut. It doesn't create a new entry in `corrections.json` or teach the app other controls such as lock or sleep.
+It also remembers what it picked. Once Haiku handles a request and it works, the same words skip Haiku from then on, ignoring capitals, punctuation and spacing. Only the tool and its settings are kept, so it looks again at what's open, playing or on your lists and says what it finds now. Finding nothing later (no Gmail tabs to close) doesn't make it forget.
+
+Some requests always go to Haiku: ones it couldn't do, jokes, facts it answers in words, calendar events, timed reminders, lock and sleep, agent questions, days other than today or tomorrow on your schedule, and anything where it added a year or month you didn't say. Pressing **Undo**, **Reopen** or **Wrong**, saying "undo", or correcting it makes it forget. A first try that fails isn't remembered. It's all rebuilt from `bar.jsonl` at startup (`memory.py`).
 
 You can correct any request by saying it again your way.
 

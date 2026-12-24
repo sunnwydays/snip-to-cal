@@ -35,7 +35,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
 | "open github.com" | Opens the website | No |
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
-| "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases or [recent repeats of successful volume adjustments](voice-and-learning.md) |
+| "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases |
 | "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
 | "what's my output device", "what mics do I have", "check my mic volume", "am I muted?" | Shows the [audio device](#audio-devices), its volume or the connected ones | No for these forms |
@@ -295,6 +295,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `reminders.py` | Saved popup reminders |
+| `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds, switches to and moves windows |
 | `tabs.py` | Reads and closes browser tabs |
@@ -302,6 +303,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
 
 The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
+
+Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
 `bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs. It also logs what you click (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json` and `words.txt` stay on this PC.
 

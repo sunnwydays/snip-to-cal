@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import corrections
+import memory
 import muse
 import shortcuts
 import windows
@@ -26,12 +27,13 @@ _client = None
 
 def _load_history():
     try:
-        return [json.loads(line) for line in LOG.read_text(encoding="utf-8").splitlines()[-500:]]
+        return [json.loads(line) for line in LOG.read_text(encoding="utf-8").splitlines()]
     except (OSError, ValueError):
         return []
 
 
-history = _load_history()   # recent requests, newest last
+_logged = _load_history()
+history = _logged[-500:]    # recent requests, newest last
 
 
 def _tool(name, description, /, strict=True, **props):
@@ -192,6 +194,9 @@ TOOLS = [
 
 corrections.ENUMS.update((t["name"], k) for t in TOOLS for k, v in t["input_schema"]["properties"].items()
                          if "enum" in v)
+SCHEMAS = {t["name"]: t["input_schema"] for t in TOOLS}
+for _row in _logged:     # all of it, not just what is recent
+    memory.note(_row, SCHEMAS)
 NEW_REQUEST = _tool("new_request", "The new words are a separate request, not about the earlier one.")
 
 SYSTEM = """You route one spoken or typed request to a tool. Always call a tool; never answer in text.
@@ -289,6 +294,7 @@ def pressed(result):
 
 def log(row):
     history.append(row)
+    memory.note(row, SCHEMAS)
     with LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -425,28 +431,6 @@ def _safely(row, fn):
         return Result("That didn't work", [str(e)[:300]], ok=False, seconds=12)
 
 
-def known_control(text):
-    """Recognise built-in controls and exact repeats of successful volume requests."""
-    action = actions.system_phrase(text)
-    if action:
-        return action
-    # Reuse the existing local history, including after restart. Never generalise a guess
-    # to similar wording or learn other actions (especially lock and sleep) this way.
-    words = text.casefold()
-    for row in reversed(history[-500:]):
-        if row.get("fix", {}).get("said", "").casefold() == words:
-            return None
-        if row.get("text", "").casefold() != words:
-            continue
-        calls = row.get("calls", [])
-        if row.get("ok") and not row.get("fix") and len(calls) == 1 and calls[0][0] == "control_pc":
-            action = calls[0][1].get("action")
-            if action in ("volume_up", "volume_down"):
-                return action
-        break
-    return None
-
-
 _NUMBERS = {word: str(n) for n, words in enumerate(
     ("1 one first 1st", "2 two second 2nd", "3 three third 3rd", "4 four fourth 4th", "5 five fifth 5th",
      "6 six sixth 6th", "7 seven seventh 7th", "8 eight eighth 8th", "9 nine ninth 9th"), 1) for word in words.split()}
@@ -576,7 +560,7 @@ def _direct(text):
         return [("open_app", {"name": app})], None
     if actions.snip_phrase(text):
         return [("copy_text", {})], None
-    action = known_control(text)
+    action = actions.system_phrase(text)
     if action:
         return [("control_pc", {"action": action})], None
     url = actions.url_phrase(text)
@@ -588,6 +572,9 @@ def _direct(text):
     query = actions.web_query(text)
     if query:
         return [("search_web", {"query": query})], None
+    before = memory.recall(text)     # last, so a set phrase added since wins over an old pick
+    if before:
+        return before, None
     return None, None
 
 
