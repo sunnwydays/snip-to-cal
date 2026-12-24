@@ -64,7 +64,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "remind me to email Alex" (no time) | Adds it to Dash | Yes |
 | "what reminders do I have" | Lists the popups still to come, each with Cancel | Yes |
 | "add toothpaste to Buy" | Adds it to Dash | Yes |
-| "I bought the toothpaste" | Ticks it off in Dash, asking which one if several match | Yes |
+| "I bought the toothpaste", "remove toothpaste from the buy list" | Ticks it off in Dash, asking which one if several match | Yes |
 | "what's my schedule tomorrow" | Shows it from Dash | Yes |
 | "copy text" | Opens a snip and copies the text in it, read on this PC | No for "copy text" or "copy the text" |
 | "explain this", "summarize this", "translate this", "draft a reply" | Answers from what's on screen, with a Copy button | Yes, with the screenshot |

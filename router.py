@@ -74,7 +74,7 @@ TOOLS = [
           category={**OPT, "description": "'Todo' for what they have to do. null only for a search across everything"},
           search={**OPT, "description": "Words every note must contain"},
           open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
-    _tool("complete_note", "Tick a Dash note off as done.",
+    _tool("complete_note", "Tick a Dash note off as done. Also to remove, delete or cross an item off a Dash list.",
           search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
@@ -272,6 +272,7 @@ Examples:
 - "open my resume" -> find_files (a file, not an app)
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
 - "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
+- "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
