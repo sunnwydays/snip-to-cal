@@ -74,7 +74,8 @@ MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b"
 def only_confirms(result):
     """A success with nothing to read or press, so a glance is enough. Answers ask for more than 5 seconds."""
     return (result.ok and 0 < result.seconds <= 5
-            and not (result.buttons or result.items or result.entries or result.body or result.files
+            and not (result.buttons or result.entries
+                     or not all(isinstance(it, actions.Done) for it in result.items) or result.body or result.files
                      or result.copy or result.notes or result.saved or result.guess))
 
 
@@ -1533,7 +1534,9 @@ class Bar:
                 card.divider()
             elif result.entries:
                 card.label(result.title, fg=DIM, size=CAPTION_SIZE)
-                for title, detail, warning, buttons in result.entries:
+                for i, (title, detail, warning, buttons) in enumerate(result.entries):
+                    if i:
+                        card.separator()
                     card.label(title, bold=True)
                     card.label(detail, fg=DIM)
                     if warning:
@@ -1546,12 +1549,15 @@ class Bar:
                 card.header(result.title, subtitle=result.subtitle)
                 card.divider()
                 for it in result.items:
-                    if isinstance(it, tuple):
-                        card.bullet(it[0], tag=it[1] or None)
+                    text, tag = it if isinstance(it, tuple) else (it, None)
+                    if isinstance(text, actions.Head):
+                        card.section(text)
                     else:
-                        card.bullet(it)
+                        card.bullet(text, tag=tag or None, done=isinstance(text, actions.Done))
                 if result.footer:
                     card.footer(result.footer)
+                for line in result.lines:
+                    card.label(line, fg=DIM, size=CAPTION_SIZE)
             elif result.body:
                 card.header(result.title)
                 card.body(result.body)

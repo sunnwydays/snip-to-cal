@@ -1321,9 +1321,15 @@ class Card:
     def divider(self):
         self._items.append(("divider",))
 
-    def bullet(self, text, tag=None):
+    def bullet(self, text, tag=None, done=False):
+        """done puts a green check where the dot goes."""
         self._has_list = True
-        self._items.append(("bullet", text, tag))
+        self._items.append(("bullet", text, tag, done))
+
+    def section(self, text):
+        """A small heading over the bullets that follow."""
+        self._has_list = True
+        self._items.append(("section", text))
 
     def body(self, text):
         """Long text: as much as fits, and the wheel or the scrollbar shows the rest."""
@@ -1441,9 +1447,16 @@ class Card:
             elif kind == "divider":
                 ops.append(("divider", y))
                 y += px(11)
+            elif kind == "section":
+                text = fit_text_gdi(item[1].upper(), f_tag, max_body)
+                content_w = max(content_w, f_tag.measure(text))
+                if ops and ops[-1][0] == "bullet":
+                    y += px(5)
+                ops.append(("section", y, text))
+                y += f_tag.height + px(8)
             elif kind == "bullet":
-                _, text, tag = item
-                indent = px(16)
+                _, text, tag, done = item
+                indent = px(22 if done else 16)
                 tag_str = f"  {tag}" if tag else ""
                 tag_w = f_tag.measure(tag_str) if tag else 0
                 wrap_w = max(px(120), (max_body if self._has_list else content_w) - indent)
@@ -1457,7 +1470,7 @@ class Card:
                         tag_mode = "inline"
                     else:
                         tag_mode = "below"
-                ops.append(("bullet", y, lines, lh, step, indent, tag, tag_mode))
+                ops.append(("bullet", y, lines, lh, step, indent, tag, tag_mode, done))
                 y += lh + (len(lines) - 1) * step
                 if tag_mode == "below":
                     y += px(3) + f_tag.height
@@ -1645,12 +1658,18 @@ class Card:
                 _, oy = op
                 ly = pad + oy + px(2)
                 canvas.alpha_composite(Image.new("RGBA", (body_right - bx_start, 1), (255, 255, 255, 34)), (bx_start, ly))
+            elif kind == "section":
+                _, oy, text = op
+                text_ops.append((bx_start, pad + oy, text, f_tag, (148, 200, 255, 240)))
             elif kind == "bullet":
-                _, oy, lines, lh, step, indent, tag, tag_mode = op
+                _, oy, lines, lh, step, indent, tag, tag_mode, done = op
                 dot_r = max(2, px(3))
                 dcx = bx_start + dot_r + px(1)
                 dcy = pad + oy + lh // 2 + px(1)
-                draw_bullet_dot(canvas, dcx, dcy, dot_r=dot_r)
+                if done:
+                    draw_icon(canvas, "check", bx_start + px(7), dcy, px(14), color=(82, 235, 122, 255))
+                else:
+                    draw_bullet_dot(canvas, dcx, dcy, dot_r=dot_r)
                 draw = ImageDraw.Draw(canvas)
                 tx = bx_start + indent
                 for li, ln in enumerate(lines):

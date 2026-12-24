@@ -49,6 +49,14 @@ ASK_S = 30              # a calendar card that asks which one
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
+class Head(str):
+    """An item that is a heading for the ones under it."""
+
+
+class Done(str):
+    """An item that was just done, shown with a check in place of its bullet."""
+
+
 @dataclass
 class Result:
     title: str
@@ -522,12 +530,12 @@ def _close_matching(match, every):
                 return Result(f"Couldn't reopen {left}", ["Press Ctrl+Shift+T in the browser"], ok=False)
             return Result("Reopened", shows_itself=True, took_focus=True)
         names = [t for _, t in closed]
-        lines = [t if len(t) <= 50 else t[:49] + "…" for t in names[:6]]
-        if len(names) > 6:
-            lines.append(f"+ {len(names) - 6} more")
+        closed_rows = [Done(t if len(t) <= 50 else t[:49] + "…") for t in names[:6]]
+        more = f"+ {len(names) - 6} more" if len(names) > 6 else ""
         missed = len(chosen) - len(closed)
         title = f"Closed {len(closed)} tabs" if len(closed) > 1 else "Closed the tab"
-        return Result(title + (f", {missed} left open" if missed else ""), lines, ok=not missed, seconds=8,
+        return Result(title + (f", {missed} left open" if missed else ""), items=closed_rows, footer=more, ok=not missed,
+                      seconds=8,
                       buttons=[("Reopen", undo)], undo=undo, changed=f"Tabs matching “{match}” were closed")
 
     if len(found) > 1 and not every:
@@ -1015,7 +1023,7 @@ def set_brightness(level=None, change=None, screen=None, front=None):
     if not before:
         return Result("Couldn't reach the brightness", stuck, ok=False)
     if level is None and change is None:
-        return Result("Brightness", [f"{names[s]} {now}%" for s, now in before.items()] + stuck, seconds=8)
+        return Result("Brightness", stuck, items=[(names[s], f"{now}%") for s, now in before.items()], seconds=8)
     wanted = {s: max(0, min(100, round(float(level) if level is not None else now + float(change))))
               for s, now in before.items()}
     stuck += [f"{names[s]} didn't change" for s, to in wanted.items() if not brightness.set(s, to)]
@@ -1911,7 +1919,7 @@ def events_result(created, failed=()):
                 left.append(c["ev"]["title"])
         if left:
             return Result("Couldn't remove everything", [f"Still there: {t}" for t in left], ok=False, seconds=12)
-        return Result("Removed from your calendar", [c["ev"]["title"] for c in created], undid=changed)
+        return Result("Removed from your calendar", items=[Done(c["ev"]["title"]) for c in created], undid=changed)
 
     buttons = [("Undo", undo)]
     link = created[0]["link"]
@@ -2056,12 +2064,12 @@ def add_note(text, category, force=False):
         body["category"] = category
     out = _dash("POST", "/api/notes", json=body)
     added, skipped, similar = (out.get(k) or [] for k in ("added", "skipped", "similar"))
-    lines = [_text(n) for n in added]
-    lines += [f"Already there: {s['input']}" for s in skipped]
+    lines = [f"Already there: {s['input']}" for s in skipped]
     for s in similar:
         lines.append(f"Not added: {s['input']}. Looks like: {', '.join(_text(m) for m in s['matches'][:2])}")
     where = (added or skipped or similar or [{}])[0].get("category") or category or "Dash"
-    res = Result(f"Added to {where}" if added else f"Nothing new in {where}", lines, ok=bool(added or skipped))
+    res = Result(f"Added to {where}" if added else f"Nothing new in {where}", lines, ok=bool(added or skipped),
+                 items=[Done(_text(n)) for n in added])
     if skipped:
         res.seconds = 6     # long enough to read what was already there
     if added:
@@ -2083,14 +2091,11 @@ def read_notes(category, search, open_only):
         params["openOnly"] = "true"
     out = _dash("GET", "/api/notes", params=params)
     items = [(_text(n), n["scheduled"]) if n.get("scheduled") else _text(n) for n in out["notes"]]
-    lines = [f"{it[0]} · {it[1]}" if isinstance(it, tuple) else it for it in items]
     footer = f"+ {out['total'] - len(items)} more" if out["total"] > len(items) else ""
-    if footer:
-        lines.append(footer)
     title = category or "Notes"
     total = out["total"]
     subtitle = f"{total} item{'s' if total != 1 else ''}" if items else ""
-    return Result(title if items else f"{title}: nothing found", lines, seconds=15,
+    return Result(title if items else f"{title}: nothing found", seconds=15,
                   items=items, footer=footer, icon="list", subtitle=subtitle)
 
 
@@ -2112,7 +2117,7 @@ def complete_note(search, category):
         if errors:
             return Result("Couldn't tick it off" if len(chosen) == 1 else f"Couldn't tick off {len(errors)}",
                           [errors[0]["error"]], ok=False, changed=changed if len(errors) < len(chosen) else "")
-        return Result("Done", [_text(n) for n in chosen], changed=changed)
+        return Result("Ticked off", items=[Done(_text(n)) for n in chosen], changed=changed)
     if len(notes) == 1:
         return tick(notes)
     return _choose("Which one?", [(f"{_text(n)[:60]} · {n['category']}", n) for n in notes[:MAX_FILES]],
@@ -2122,26 +2127,21 @@ def complete_note(search, category):
 def read_schedule(date, days):
     out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
     now = dt.datetime.now()
-    lines = []
     items = []
     for day in out["days"]:
         today = day["date"] == f"{now:%Y-%m-%d}"
         if len(out["days"]) > 1:
-            lines.append(day["heading"])
-            items.append((day["heading"], ""))
+            items.append(Head(day["heading"]))
         # today: only what's left
         blocks = [b for b in day["blocks"] if not today or b["end"] > now.hour * 60 + now.minute]
         for b in blocks:
             span = f"{b['startTime']}–{b['endTime']}"
-            lines.append(f"{span}  {b['title']}")
             items.append((b["title"], span))
         if day["shelf"]:
             shelf_text = ", ".join(day["shelf"])
-            lines.append("Any time: " + shelf_text)
             items.append((shelf_text, "Any time"))
         if not blocks and not day["shelf"]:
             empty = "Nothing left today" if today else "Nothing planned"
-            lines.append(empty)
             items.append(empty)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
-    return Result(title, lines, seconds=15, items=items, icon="schedule")
+    return Result(title, seconds=15, items=items, icon="schedule")

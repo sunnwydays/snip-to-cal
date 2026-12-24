@@ -428,30 +428,41 @@ def merge(results):
         return results[0]
     if all(r.events for r in results):      # one card, one Undo for all of them
         return actions.events_result([c for r in results for c in r.events], [x for r in results for x in r.lines])
-    lines = []
+    # one heading per kind of thing, so two ticked notes are one list
+    same = len({r.title for r in results}) == 1
+    loose, items, lines, last = [], [], [], None
     for r in results:
-        lines.append(r.title)
-        lines += r.body.splitlines()
-        lines += [f"  • {title} ({detail})" for title, detail, _, _ in r.entries]
-        if r.items:
-            for it in r.items:
-                if isinstance(it, tuple):
-                    text, tag = it
-                    lines.append(f"  • {text} ({tag})" if tag else f"  • {text}")
-                else:
-                    lines.append(f"  • {it}")
-        else:
-            lines += [f"  {x}" for x in r.lines]
-    merged = Result("Done" if all(r.ok for r in results) else "Partly done", lines, all(r.ok for r in results),
+        rows = [(title, detail) for title, detail, _, _ in r.entries] + r.items
+        rows = rows or r.body.splitlines() or r.lines
+        if rows:
+            if not same and r.title != last:
+                items.append(actions.Head(r.title))
+            items += rows
+            if r.items or r.entries or r.body:
+                lines += [x for x in r.lines if x not in lines]     # asides, under the list
+            last = r.title
+        else:       # the title says it all
+            loose.append((actions.Done if r.ok else str)(r.title))
+    items = loose + items    # above the headings, so none takes them for its own
+    title = results[0].title if same else "Done" if all(r.ok for r in results) else "Partly done"
+    merged = Result(title, lines, all(r.ok for r in results),
                     [f for r in results for f in r.files], [b for r in results for b in r.buttons],
                     max(r.seconds for r in results), any(r.took_focus for r in results))
     undos = [r.undo for r in results if r.undo]
     if undos:
         merged.undo = lambda: [fn() for fn in reversed(undos)] and None
+    merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
     merged.private = any(r.private for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
-        merged.body, merged.lines, merged.seconds = "\n".join(lines), [], actions.ANSWER_S
+        text = []
+        for it in items:
+            if isinstance(it, actions.Head):
+                text += ([""] if text else []) + [it]
+            else:
+                text.append("  • " + (" · ".join(x for x in it if x) if isinstance(it, tuple) else it))
+        merged.body, merged.items, merged.lines = "\n".join(text + lines), [], []
+        merged.seconds = actions.ANSWER_S
         merged.copy = "\n\n".join(r.copy for r in results if r.copy)
     return merged
 
