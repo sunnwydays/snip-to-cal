@@ -46,6 +46,7 @@ class Row:
     shortcut: shortcuts.Shortcut = None     # to turn on
     chat: dict = None       # the Discord chat it is about, which Tab picks
     rest: str = ""          # the message typed after that name
+    unsure: bool = False    # that name could be someone else, so dictated words aren't sent by themselves
 
 
 # Shown before anything is typed. Change these freely.
@@ -138,7 +139,7 @@ def shortcut_rows(shortcut, text, typed=""):
 
 def discord_rows(shortcut, text, typed, people):
     """The rows while the Discord shortcut is on. people is every chat, None while they load, or why they can't.
-    Enter on a clear name sends or checks. With any doubt it only picks the person, and keeps the message."""
+    Enter does what the selected row says: sends to them, shows what is new, or picks them."""
     def check(chat):
         return Row(ASK, f"What’s new from {chat['title']}", chat["handle"], call=("check_discord", {"chat": chat}), chat=chat)
 
@@ -164,14 +165,15 @@ def discord_rows(shortcut, text, typed, people):
         return everyone + [person(c) for c in people if not c.get("bot")][:MAX_PEOPLE]
     named = discord_chats.starting(text, people)[:MAX_PEOPLE]
     found, exact, _ = discord_chats.split(text, people)
-    words = found[0][1] if found else ""
-    if exact and len(found) == 1:
-        chat = found[0][0]
-        # all of it is a name so far, or the start of a longer one
-        return [check(chat)] * (not words) + [person(c) for c in named] + ([message(chat, words)] if words else [])
-    if named:
-        return [person(c) for c in named]
-    return [person(c, w) for c, w in found[:MAX_PEOPLE]] or [Row(PERSON, "No chat with that name", note=True)]
+    clear = exact and len(found) == 1
+    if clear and not found[0][1]:
+        return [check(found[0][0])] + [person(c) for c in named]
+    sends = [replace(message(c, words), unsure=not clear) if words else person(c) for c, words in found[:MAX_PEOPLE]]
+    sends.sort(key=lambda row: bool(row.rest))      # the longer name, if all of it was a name
+    # "eric ros" is more likely the start of a name than a message, but "eric hi" isn't
+    if named and not (found and 0 < len(found[0][1]) < 3):
+        return [person(c) for c in named] + (sends if clear else [])
+    return sends + [person(c) for c in named] or [Row(PERSON, "No chat with that name", note=True)]
 
 
 def typed_rows(text):

@@ -915,7 +915,13 @@ class Bar:
 
     def _send_heard(self):
         self.sending = None
-        if self.pill_lw.shown:
+        if not self.pill_lw.shown:
+            return
+        self.refresh()
+        row = self.rows[self.pick] if self.pick >= 0 else None
+        if row and row.unsure:      # you haven't seen who it would go to, so Enter is yours to press
+            self.pick_person(row)
+        else:
             self.submit()
 
     def cancel_dictation(self, then):

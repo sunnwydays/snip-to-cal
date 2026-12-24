@@ -231,7 +231,7 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 **Checking.** One person or group shows what's new, up to 10 messages. "Is there anything new?" covers everyone, showing the 5 latest DMs and group chats with something new. Servers, bots and muted chats are left out. You can still ask for one by name. Nothing is marked as read. "Nothing new" means it looked; if it couldn't, the card says so. Messages already opened on your phone or in Discord don't count as new.
 
-**Typing it.** `d` then Space lists the people and groups you talked to last, and matches as you type a name. Tab puts the selected one in the bar, so everything after that is the message. Enter with no message shows what's new from them, and Backspace at the start goes back to the list. When a name could be several people, Enter only picks the selected one and keeps your message, so you can check before pressing Enter again.
+**Typing it.** `d` then Space lists the people and groups you talked to last, and matches as you type a name. Tab puts the selected one in the bar, so everything after that is the message. Enter with no message shows what's new from them, and Backspace at the start goes back to the list. When a name could be several people, each gets a row with their username, newest chat first, and Enter sends to the selected one. Dictated words wait for your Enter in that case.
 
 **Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
 
