@@ -91,6 +91,8 @@ class Result:
     shuffle: object = None      # a function that returns other examples
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     private: bool = False       # its buttons show your own text, so what they say isn't logged
+    unlogged: bool = False      # nothing about it is logged, not even its title
+    outgoing: object = None     # a message that sends itself unless cancelled: discord_chats.Outgoing
 
 # ---------------------------------------------------------------- apps
 

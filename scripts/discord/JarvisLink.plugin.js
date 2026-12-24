@@ -63,7 +63,7 @@ module.exports = class JarvisLink {
   }
 
   async work(job) {
-    const jobs = { chats: this.chats };
+    const jobs = { chats: this.chats, open: this.open, send: this.send, delete: this.remove };
     try {
       if (!Object.hasOwn(jobs, job.do)) throw new Error(`JarvisLink can't do "${job.do}"`);
       return { id: job.id, value: await jobs[job.do].call(this, job) };
@@ -77,6 +77,12 @@ module.exports = class JarvisLink {
     const store = BdApi.Webpack.getStore(name);
     if (!store) throw new Error(`Discord has changed: no ${name}`);
     return store;
+  }
+
+  module(...keys) {
+    const found = BdApi.Webpack.getByKeys(...keys);
+    if (!found) throw new Error(`Discord has changed: no ${keys[0]}`);
+    return found;
   }
 
   // How a person or a chat is shown: { id: channel id or null, user, kind, title, handle, names }.
@@ -121,5 +127,35 @@ module.exports = class JarvisLink {
       if (c && c.type !== DM && c.type !== GROUP) out.push(this.describe(c));
     }
     return out.filter(Boolean);
+  }
+
+  // Your chat with a friend, made if there is none yet. Returns its channel id.
+  async open({ user }) {
+    const existing = this.store('ChannelStore').getDMFromUserId(user);
+    if (existing) return existing;
+    const opener = this.module('ensurePrivateChannel', 'openPrivateChannel');
+    const got = await opener.ensurePrivateChannel(user);
+    const id = typeof got === 'string' ? got : got?.id;
+    if (!id) throw new Error("Discord couldn't open that chat");
+    return id;
+  }
+
+  async send({ channel, text }) {
+    if (!this.store('ChannelStore').getChannel(channel)) throw new Error('That chat is gone');
+    const actions = this.module('sendMessage', 'editMessage');
+    const message = { content: text, tts: false, invalidEmojis: [], validNonShortcutEmojis: [] };
+    try {
+      // false: send now. Otherwise Discord waits until the chat has been opened, which could be hours later.
+      const res = await actions.sendMessage(channel, message, false, {});
+      return { message: res?.body?.id || null };
+    } catch (err) {
+      if (err?.status >= 400 && err.status < 500) throw err; // Discord refused it
+      return { message: null }; // it may have arrived
+    }
+  }
+
+  async remove({ channel, message }) {
+    await this.module('deleteMessage', 'sendMessage').deleteMessage(channel, message);
+    return true;
   }
 };

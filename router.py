@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import corrections
+import discord_chats
 import media
 import memory
 import muse
@@ -324,6 +325,11 @@ def pressed(result):
         _undo = result.undo
 
 
+def unlogged(tool):
+    """Remember, for "again", that something was done, but nothing about it. Not written to the log."""
+    history.append({"calls": [[tool, {}]]})
+
+
 def log(row):
     history.append(row)
     memory.note(row, SCHEMAS)
@@ -423,6 +429,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return undo_last()
     if name == "again":
         said, calls = _last_done()
+        if any(n == "discord" for n, _ in calls):
+            return Result("I don’t repeat Discord messages", ["Say it again in full to send another."], ok=False)
         if not calls:
             return Result("Nothing to do again", ok=False)
         return merge([run_tool(n, dict(a), said, shot, front) for n, a in calls])
@@ -712,6 +720,12 @@ def handle(text, call=None, shot=None, wrong=None):
     # Only explicit handoffs go to Muse. Skip history, replay and screen/clipboard expansion.
     if not call and not wrong and (question := muse.parse(text)) is not None:
         return _safely({}, lambda: muse.ask(question))
+    # Discord messages are kept out of the same things
+    if not call and not wrong and (asked := discord_chats.parse(text)):
+        unlogged("discord")
+        result = _safely({}, lambda: discord_chats.run(asked))
+        result.unlogged = True
+        return result
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
     front = windows.front      # as it was when this was asked, whatever you do while it runs
     if not wrong and not call and corrections.is_correction(text):

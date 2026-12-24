@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import actions
 import agents
 import corrections
+import discord_chats
 import muse
 import reminders
 import router
@@ -130,6 +131,8 @@ def typed_rows(text):
             if shortcut and shortcut.kind == "muse":
                 return [Row(ASK, shortcut.label, "Space", shortcut=shortcut)]
         return [Row(ASK, question or "…", "Ask Muse", ask=text)]
+    if discord_chats.parse(text):
+        return [Row(ASK, text, "Discord", ask=text)]
     meant = corrections.is_correction(text)
     asked = agents.parse(corrections.without_meant(text))
     if asked:

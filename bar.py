@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw
 import actions
 import agents
 import corrections
+import discord_chats
 import muse
 import reminders
 import router
@@ -53,6 +54,7 @@ KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
+SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
@@ -172,6 +174,7 @@ class Bar:
         self.card = None
         self.voice_card = None
         self.pins = []          # cards you pinned, bottom of the corner first; unpinned ones stay until they close
+        self.outgoing = []      # cards of messages about to be sent, and how that went
         self.found = None       # the result whose files are listed in the bar, for their pin
         self.pin_hit = None     # that pin, in the sheet
         self.popup = None       # the card for reminders that are due
@@ -1016,7 +1019,8 @@ class Bar:
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         elif text:
             self.show_rows(suggest.typed_rows(text), 0)
-            if self.quick.words(text) and not self.asked and muse.parse(text) is None and not actions.web_query(text) \
+            if self.quick.words(text) and not self.asked and muse.parse(text) is None \
+                    and not discord_chats.parse(text) and not actions.web_query(text) \
                     and not corrections.is_correction(text):
                 self.root.after(TYPING_PAUSE_MS, self.find_typed, text, self.typed)
         else:
@@ -1274,7 +1278,8 @@ class Bar:
         self._quick_control = control in actions.KEYS
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
-        stay = not asking_muse and (stay or self._quick_control)
+        discord = not call and not wrong and discord_chats.parse(text) is not None
+        stay = not asking_muse and not discord and (stay or self._quick_control)
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
         corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
         self.sent_at, self.sent_middle = time.time(), not corner
@@ -1392,7 +1397,7 @@ class Bar:
         room = self.root.winfo_screenheight() - self.px(64)
         gap = self.px(10)
         aside = lift = widest = 0
-        for c in (*self.pins, self.popup, self.countdown, self.card):
+        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.card):
             if c is card:
                 break
             if not c or not c.shown or c.spot:
@@ -1407,7 +1412,7 @@ class Bar:
 
     def restack(self):
         """Move every card in the corner to where it now belongs."""
-        for c in (*self.pins, self.popup, self.countdown, self.card):
+        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.card):
             if c and c.shown and not c.spot and c.moved():
                 c.dock()
 
@@ -1443,6 +1448,8 @@ class Bar:
     def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False, into=None):
         """pin makes it a pinned card. A pinned card given as pin is replaced by this one. into is a card that is up,
         pinned or not, to show this on instead of a new one."""
+        if result.outgoing:
+            return self.show_outgoing(result)
         from_size = None
         previous = None if into or pin is True else pin if isinstance(pin, Card) else self.card
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
@@ -1470,6 +1477,8 @@ class Bar:
             self.card = card
 
         def clicked(label, **more):
+            if result.unlogged:
+                return
             router.log_click(label, result.request, on=result.title, **more)
 
         def press(fn, label, whole=False):
@@ -1656,7 +1665,7 @@ class Bar:
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not (pending or quick or pin or card.pinned)
-        card.pinnable = not (pending or quick) and bool(
+        card.pinnable = not (pending or quick or card in self.outgoing) and bool(
             result.items or result.body or result.entries or result.files or result.lines or result.copy
             or result.phrases)
         if into:
@@ -1690,6 +1699,70 @@ class Bar:
         if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
         return fold_to
+
+    def show_outgoing(self, result):
+        """A message that sends itself when its countdown ends. It has a card of its own, so nothing else you ask can
+        take its place, and closing that card in any way cancels it."""
+        message, text = result.outgoing, result.body
+        left, last = discord_chats.SEND_S, time.perf_counter()
+        busy = self.card if self.card and self.card.shown and self.card._icon == "busy" else None
+        card = Card(self.root)
+        card.arrange = self.arrange
+        self.outgoing.append(card)
+
+        def closed():
+            self.outgoing.remove(card)
+            self.restack()
+            if message.cancel():
+                self.show_card(actions.Result("Cancelled, nothing was sent", ok=False, seconds=4, unlogged=True))
+
+        def build():
+            card.label(result.title, bold=True)
+            (card.label if len(text) <= 300 and text.count("\n") < 6 else card.body)(text)     # a long one scrolls
+            card.label(f"Sending in {math.ceil(left)}" if left > 0 else "Sending…", fg=DIM, size=CAPTION_SIZE)
+            if left > 0:
+                card.buttons([("Cancel", card.close)])
+
+        def tick():
+            nonlocal left, last
+            if not card.shown:
+                return
+            if message.state != "waiting":      # taken back by "undo"
+                card.close()
+                return
+            # only time you could see it: after the PC has slept, the countdown carries on instead of ending at once
+            now, before = time.perf_counter(), math.ceil(left)
+            left, last = max(0, left - min(now - last, 0.5)), now
+            if left > 0:
+                if math.ceil(left) != before:
+                    card.update(build)
+                self.root.after(SEND_TICK_MS, tick)
+                return
+            card.update(build)      # Cancel is gone
+            threading.Thread(target=work, daemon=True).start()
+
+        def work():
+            done = router._safely({}, message.go)
+            self.root.after(0, lambda: finish(done))
+
+        def finish(done):
+            router.forget_undo(result.undo)
+            router.pressed(done)
+            tone(done.ok)
+            if not card.shown:      # closed while it was going, so the answer gets a new card
+                self.show_card(done)
+                return
+            self.show_card(done, into=card)
+            card.deadline = time.perf_counter() + done.seconds
+            card.timer = self.root.after(500, card._tick)
+
+        result.undo = message.take_back
+        router.pressed(result)
+        card.on_closed = closed
+        card.show(build, icon="busy", glide_from=busy)
+        if busy:
+            busy.close(fade=False)
+        self.root.after(SEND_TICK_MS, tick)
 
     def _watch_click(self, card, was_down):
         """A loading card where the bar was moves to the corner when you click outside it.
