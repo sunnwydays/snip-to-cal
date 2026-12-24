@@ -58,6 +58,15 @@ class Done(str):
     """An item that was just done, shown with a check in place of its bullet."""
 
 
+class Note(str):
+    """A Dash note on a card: a click ticks it off, and another brings it back."""
+
+    def __new__(cls, text, id):
+        note = super().__new__(cls, text)
+        note.id, note.done, note.busy = id, False, False
+        return note
+
+
 @dataclass
 class Result:
     title: str
@@ -89,6 +98,7 @@ class Result:
     reminder: str = None        # id of the timer or reminder just set
     phrases: list = field(default_factory=list)   # examples to click into the bar
     shuffle: object = None      # a function that returns other examples
+    link: str = ""              # the web page with the same list, for the card's button
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     private: bool = False       # its buttons show your own text, so what they say isn't logged
     unlogged: bool = False      # nothing about it is logged, not even its title
@@ -2119,7 +2129,49 @@ def add_note(text, category, force=False):
     return res
 
 
+_shown_list = DASH_URL      # the page of the last list on a card, for "open it in Dash"
+
+
+def dash_link(category=None):
+    from urllib.parse import quote
+    if (category or "").lower() == "schedule":
+        return DASH_URL + "/plan.html"
+    return DASH_URL + (f"/#list/{quote(category)}" if category else "")
+
+
+def open_dash(category=None):
+    link = dash_link(category) if category else _shown_list
+    webbrowser.open(link)
+    return Result(f"Opened {category or 'Dash'}", shows_itself=True)
+
+
+def dash_phrase(text):
+    """("open_dash", args) for "open dash", "open it in dash" or "open the buy list in dash", else None."""
+    said = re.fullmatch(r"(?:open|show)(?: (?:up )?(.*?))??(?: (?:in|on))? dash", text.lower().strip(" .!?"))
+    if not said:
+        return None
+    name = re.sub(r"^(?:the|my) | list$", "", said[1] or "")
+    if name in ("", "it", "this", "that", "list", "the list", "this list", "that list"):
+        return "open_dash", {"category": None}
+    for known in [*(c["name"] for c in categories()), *CATEGORIES, "Schedule"]:
+        if known.lower() in (name, f"{name} on"):     # "Working on" loses its "on" above
+            return "open_dash", {"category": known}
+    return None
+
+
+def tick_note(note):
+    """Tick a note on a card off, or bring it back if it is ticked."""
+    action, done = ("restore", "restored") if note.done else ("complete", "completed")
+    out = _dash("POST", f"/api/notes/{action}", json={"ids": [note.id]})
+    if out.get("errors"):
+        raise RuntimeError(out["errors"][0]["error"])
+    if note.done:       # it comes back as a copy
+        note.id = out[done][0]["id"]
+    note.done = not note.done
+
+
 def read_notes(category, search, open_only):
+    global _shown_list
     params = {"limit": MAX_LINES}
     if category:
         params["category"] = category
@@ -2128,13 +2180,15 @@ def read_notes(category, search, open_only):
     if open_only and (category or "").lower() == "todo":
         params["openOnly"] = "true"
     out = _dash("GET", "/api/notes", params=params)
-    items = [(_text(n), n["scheduled"]) if n.get("scheduled") else _text(n) for n in out["notes"]]
+    items = [Note(_text(n), n["id"]) for n in out["notes"]]
+    items = [(note, n["scheduled"]) if n.get("scheduled") else note for note, n in zip(items, out["notes"])]
     footer = f"+ {out['total'] - len(items)} more" if out["total"] > len(items) else ""
     title = category or "Notes"
     total = out["total"]
     subtitle = f"{total} item{'s' if total != 1 else ''}" if items else ""
+    _shown_list = dash_link(category)
     return Result(title if items else f"{title}: nothing found", seconds=15,
-                  items=items, footer=footer, icon="list", subtitle=subtitle)
+                  items=items, footer=footer, icon="list", subtitle=subtitle, link=_shown_list)
 
 
 def complete_note(search, category):
@@ -2166,6 +2220,7 @@ def complete_note(search, category):
 
 
 def read_schedule(date, days):
+    global _shown_list
     out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
     now = dt.datetime.now()
     items = []
@@ -2185,4 +2240,5 @@ def read_schedule(date, days):
             empty = "Nothing left today" if today else "Nothing planned"
             items.append(empty)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
-    return Result(title, seconds=15, items=items, icon="schedule")
+    _shown_list = dash_link("Schedule")
+    return Result(title, seconds=15, items=items, icon="schedule", link=_shown_list)

@@ -76,6 +76,8 @@ TOOLS = [
           open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
     _tool("complete_note", "Tick a Dash note off as done. Also to remove, delete or cross an item off a Dash list.",
           search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
+    _tool("open_dash", "Open Dash in the browser, at one of its lists or the schedule. Only when they say Dash.",
+          category={**OPT, "description": "A Dash category or 'Schedule'. null for the list just shown"}),
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
           days={"type": "integer", "description": "1 to 7"}),
@@ -279,6 +281,7 @@ Examples:
 - "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
 - "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
 - "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
+- "let me see my buy list on Dash" -> open_dash category "Buy"
 - "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
@@ -481,6 +484,7 @@ def merge(results):
             return merge(done) if done else None
         merged.undo = undo_all
     merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
+    merged.link = next((r.link for r in results if r.link), "")
     merged.private = any(r.private for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
@@ -626,7 +630,7 @@ def _direct(text):
     copied = actions.clipboard_phrase(text)
     if copied:
         return [copied], None
-    said = phrase_call(text)
+    said = phrase_call(text) or actions.dash_phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)

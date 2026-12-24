@@ -776,6 +776,10 @@ def _render_icon(name, size, color):
     elif name == "flag":
         line(6, 3.5, 6, 21)
         poly([(6, 4.5), (18, 4.5), (15, 9), (18, 13.5), (6, 13.5)])
+    elif name == "open":    # an arrow leaving a box
+        poly([(10.5, 5), (5, 5), (5, 19), (19, 19), (19, 13.5)])
+        line(11, 13, 19.5, 4.5)
+        poly([(13.5, 4.5), (19.5, 4.5), (19.5, 10.5)])
     elif name == "chevron_down":
         poly([(5, 9), (12, 16), (19, 9)], w=sw_bold)
     elif name == "chevron_up":
@@ -1335,10 +1339,10 @@ class Card:
     def divider(self):
         self._items.append(("divider",))
 
-    def bullet(self, text, tag=None, done=False):
-        """done puts a green check where the dot goes."""
+    def bullet(self, text, tag=None, done=False, on_click=None):
+        """done puts a green check where the dot goes. With on_click the row is a button."""
         self._has_list = True
-        self._items.append(("bullet", text, tag, done))
+        self._items.append(("bullet", text, tag, done, on_click))
 
     def section(self, text):
         """A small heading over the bullets that follow."""
@@ -1473,8 +1477,8 @@ class Card:
                 ops.append(("section", y, text))
                 y += f_tag.height + px(8)
             elif kind == "bullet":
-                _, text, tag, done = item
-                indent = px(22 if done else 16)
+                _, text, tag, done, on_click = item
+                indent = px(24 if on_click else 22 if done else 16)     # ticking a box mustn't move its text
                 tag_str = f"  {tag}" if tag else ""
                 tag_w = f_tag.measure(tag_str) if tag else 0
                 wrap_w = max(px(120), (max_body if self._has_list else content_w) - indent)
@@ -1488,7 +1492,8 @@ class Card:
                         tag_mode = "inline"
                     else:
                         tag_mode = "below"
-                ops.append(("bullet", y, lines, lh, step, indent, tag, tag_mode, done))
+                tall = lh + (len(lines) - 1) * step + (px(3) + f_tag.height if tag_mode == "below" else 0)
+                ops.append(("bullet", y, lines, lh, step, indent, tag, tag_mode, done, on_click, tall))
                 y += lh + (len(lines) - 1) * step
                 if tag_mode == "below":
                     y += px(3) + f_tag.height
@@ -1676,7 +1681,7 @@ class Card:
                 draw_glass_pill(canvas, cx0, cy0, csz, csz, csz // 2,
                                 fill=(255, 255, 255, 82 if down else 48 if hov else 22),
                                 border=(255, 255, 255, 76 if hov else 40))
-                amber = hov and icon != "undo"      # saying it was wrong
+                amber = hov and icon in ("flag", "app")     # saying it was wrong
                 draw_icon(canvas, icon, cx0 + csz // 2, cy0 + csz // 2, px(13),
                           color=(255, 205, 130, 255) if amber else (255, 255, 255, 245 if hov else 185))
                 box = (cx0, cy0, cx0 + csz, cy0 + csz)
@@ -1700,18 +1705,40 @@ class Card:
                 _, oy, text = op
                 text_ops.append((bx_start, pad + oy, text, f_tag, (148, 200, 255, 240)))
             elif kind == "bullet":
-                _, oy, lines, lh, step, indent, tag, tag_mode, done = op
+                _, oy, lines, lh, step, indent, tag, tag_mode, done, on_click, tall = op
+                if on_click:
+                    row = (ox - px(6), pad + oy - px(4), body_right + px(6), pad + oy + tall + px(4))
+                    if self._hover_key == ("btn", btn_global_idx):
+                        down = self._pressed == self._hover_key
+                        draw_glass_pill(canvas, row[0], row[1], row[2] - row[0], row[3] - row[1], px(9),
+                                        fill=(255, 255, 255, 42 if down else 24), border=(255, 255, 255, 34),
+                                        top_sheen=(255, 255, 255, 0))
+                    self._btn_hits.append((*row, on_click))
+                    btn_global_idx += 1
                 dot_r = max(2, px(3))
                 dcx = bx_start + dot_r + px(1)
                 dcy = pad + oy + lh // 2 + px(1)
-                if done:
+                if on_click:        # a box, so it looks like something to tick
+                    size = px(14)
+                    x0, y0 = bx_start, dcy - size // 2
+                    draw_glass_pill(canvas, x0, y0, size, size, px(4), top_sheen=(255, 255, 255, 0),
+                                    fill=(48, 209, 88, 235) if done else (255, 255, 255, 18),
+                                    border=(140, 255, 175, 255) if done else (255, 255, 255, 150))
+                    if done:
+                        draw_icon(canvas, "check", x0 + size // 2, dcy, px(10))
+                elif done:
                     draw_icon(canvas, "check", bx_start + px(7), dcy, px(14), color=(82, 235, 122, 255))
                 else:
                     draw_bullet_dot(canvas, dcx, dcy, dot_r=dot_r)
                 draw = ImageDraw.Draw(canvas)
                 tx = bx_start + indent
                 for li, ln in enumerate(lines):
-                    text_ops.append((tx, pad + oy + li * step, ln, f_bullet, (255, 255, 255, 242)))
+                    struck = done and on_click
+                    text_ops.append((tx, pad + oy + li * step, ln, f_bullet, (255, 255, 255, 130 if struck else 242)))
+                    if struck:
+                        canvas.alpha_composite(Image.new("RGBA", (f_bullet.measure(ln), max(1, px(1))),
+                                                         (255, 255, 255, 120)), (tx, pad + oy + li * step + lh // 2 + 1))
+                        draw = ImageDraw.Draw(canvas)
                 if tag:
                     if tag_mode == "inline":
                         tw = f_tag.measure(tag)

@@ -1571,6 +1571,44 @@ class Bar:
             if card.pinned:
                 self.restack()
 
+        def open_link():
+            if not card.pinned:
+                card.close()
+            clicked("Open in Dash")
+            actions.webbrowser.open(result.link)
+
+        def redraw():
+            if card.shown:
+                card.update(build)
+                if card.pinned:
+                    self.restack()
+
+        def tick(note):
+            if note.busy:
+                return
+            note.busy = True
+            if card.timer:      # time to tick the next one
+                card.deadline = max(card.deadline, time.perf_counter() + 10)
+            redraw()
+
+            def work():
+                try:
+                    actions.tick_note(note)
+                    error = None
+                except Exception as e:
+                    error = str(e)
+                self.root.after(0, lambda: finish(error))
+
+            def finish(error):
+                note.busy = False
+                clicked("Tick" if note.done else "Untick", ok=not error)
+                result.notes = [error] if error else []
+                if error:
+                    tone(False)
+                redraw()
+
+            threading.Thread(target=work, daemon=True).start()
+
         def build():
             if pending:
                 card.label(result.title, fg=DIM)
@@ -1601,7 +1639,11 @@ class Bar:
                     if isinstance(text, actions.Head):
                         card.section(text)
                     else:
-                        card.bullet(text, tag=tag or None, done=isinstance(text, actions.Done))
+                        note = text if isinstance(text, actions.Note) else None
+                        # a click shows at once; while Dash hasn't answered, the other way round from how it was
+                        done = note.done != note.busy if note else isinstance(text, actions.Done)
+                        card.bullet(text, tag=tag or None, done=done,
+                                    on_click=(lambda note=note: tick(note)) if note else None)
                 if result.footer:
                     card.footer(result.footer)
                 for line in result.lines:
@@ -1656,6 +1698,8 @@ class Bar:
                     card.voice_tips["app"] = ("Say “Wrong”",) * 2
             if by_haiku:
                 card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
+            if result.link:
+                card.tool("open", "Open in Dash", open_link)
             if result.undo:
                 card.tool("undo", "Undo", undo)
         seconds = result.seconds

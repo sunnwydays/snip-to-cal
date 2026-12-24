@@ -68,6 +68,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "add toothpaste to Buy" | Adds it to Dash | Yes |
 | "I bought the toothpaste", "remove toothpaste from the buy list" | Ticks it off in Dash, asking which one if several match | Yes |
 | "what's my schedule tomorrow" | Shows it from Dash | Yes |
+| "open it in Dash", "open the buy list in Dash", "open Dash" | Opens the web page: the list just shown, the one you name, or Dash | No |
 | "copy text" | Opens a snip and copies the text in it, read on this PC | No for "copy text" or "copy the text" |
 | "explain this", "summarize this", "translate this", "draft a reply" | Answers from what's on screen, with a Copy button | Yes, with the screenshot |
 | "tell me a joke" | Shows one, with a Copy button. Skips the last ten it told | Yes |
@@ -195,6 +196,8 @@ A new timer or reminder shows as a card in the bottom-right corner for 5 seconds
 Hidden ones leave the screen but still go off. Hovering the tray icon lists everything still to come, and the bar shows the next four above your recent requests, with **Cancel**; click one to put them back on screen. A reminder more than 12 hours off, on another day, shows only there. Timers survive a restart, like reminders.
 
 ## Undo and again
+
+**Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
 
 "Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 
