@@ -142,6 +142,29 @@ def fit_text_gdi(text, gfont, max_w, middle=False):
     return text[:keep].rstrip() + "…"
 
 
+def _slots(text, gfont):
+    """(character, offset in its slot, slot width). Every digit gets a slot as wide as the widest one, so a
+    ticking clock stays put."""
+    digit = max(gfont.measure(d) for d in "0123456789")
+    for c in text:
+        width = digit if c.isdigit() else gfont.measure(c)
+        yield c, (width - gfont.measure(c)) // 2, width
+
+
+def steady_width(text, gfont):
+    return sum(width for _, _, width in _slots(text, gfont))
+
+
+def steady_ops(x, y, text, gfont, color):
+    """Text ops that draw a time with each digit in its own slot."""
+    ops = []
+    for c, offset, width in _slots(text, gfont):
+        if c != " ":
+            ops.append((x + offset, y, c, gfont, color))
+        x += width
+    return ops
+
+
 def _file_label(path, folder_font, name_font, width):
     """Give the filename two thirds of a long row. Either part can use the other's spare room."""
     folder = path.parent.name or path.drive
@@ -1261,9 +1284,17 @@ class Card:
     def footer(self, text):
         self._items.append(("footer", text))
 
-    def pill(self, text):
-        """The whole card is one small pill, such as a timer's time left."""
-        self._items.append(("pill", text))
+    def clock(self, text):
+        """A large time that stays still as it counts."""
+        self._items.append(("clock", text))
+
+    def separator(self):
+        """A line with room around it, between two things on one card."""
+        self._items.append(("separator",))
+
+    def pill(self, time, more=""):
+        """The whole card is one small pill, such as a timer's time left, with a note after it such as "+1"."""
+        self._items.append(("pill", time, more))
 
     def label(self, text, fg=FG, bold=False, size=None):
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
@@ -1278,22 +1309,24 @@ class Card:
 
     # ---- layout & rendering
 
-    def _render_pill(self, text, backdrop, measure_only):
+    def _render_pill(self, text, more, backdrop, measure_only):
         px = self.px
         fnt = gdi_font("semibold", px(BODY_SIZE))
-        # measured with zeros, so it doesn't change width as it counts down
-        w, h = max(px(66), fnt.measure("".join("0" if c.isdigit() else c for c in text)) + px(28)), px(34)
+        more = f"  {more}" if more else ""
+        clock = steady_width(text, fnt)
+        wide = clock + fnt.measure(more)
+        w, h = max(px(66), wide + px(28)), px(34)
         self._card_size = (w, h)
         if measure_only:
             return None
         canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=self.pad)
         self._btn_hits, self._close_hit, self._track, self.lw.spinner = [], None, None, None
-        return render_gdi_texts(canvas, [(pad + (w - fnt.measure(text)) // 2, pad + (h - fnt.height) // 2,
-                                          text, fnt, PRIMARY)])
+        x, y = pad + (w - wide) // 2, pad + (h - fnt.height) // 2
+        return render_gdi_texts(canvas, steady_ops(x, y, text, fnt, PRIMARY) + [(x + clock, y, more, fnt, PRIMARY)])
 
     def _measure_and_render(self, backdrop=None, measure_only=False):
         if self._items and self._items[0][0] == "pill":
-            return self._render_pill(self._items[0][1], backdrop, measure_only)
+            return self._render_pill(*self._items[0][1:], backdrop, measure_only)
         px = self.px
         pad_x = px(20)
         pad_y = px(18)
@@ -1362,6 +1395,15 @@ class Card:
                 content_w = max_body
                 ops.append(("body", y, lines[self._scroll:self._scroll + shown], fnt, step, len(lines)))
                 y += shown * step + px(4)
+            elif kind == "clock":
+                fnt = gdi_font("semibold", px(22))
+                content_w = max(content_w, steady_width(item[1], fnt))
+                ops.append(("clock", y, item[1], fnt))
+                y += fnt.height + px(2)
+            elif kind == "separator":
+                y += px(8)
+                ops.append(("divider", y))
+                y += px(17)
             elif kind == "footer":
                 _, text = item
                 lh = f_footer.height
@@ -1381,7 +1423,8 @@ class Card:
             elif kind == "buttons":
                 _, specs, correction = item
                 # more room under text than between two rows of buttons
-                lead = px(6) if correction or (ops and ops[-1][0] == "buttons") else px(12)
+                after = ops[-1][0] if ops else ""
+                lead = px(6) if correction or after == "buttons" else 0 if after == "divider" else px(12)
                 if correction:
                     ops.append(("divider", y + px(5)))
                     y += px(8)
@@ -1518,6 +1561,9 @@ class Card:
                     draw.rounded_rectangle((body_right - px(4), ty, body_right, ty + thumb), px(2),
                                            fill=(255, 255, 255, 170))
                     self._track = (body_right - px(12), top, body_right + px(6), top + tall, ty + thumb // 2)
+            elif kind == "clock":
+                _, oy, text, fnt = op
+                text_ops += steady_ops(bx_start, pad + oy, text, fnt, PRIMARY)
             elif kind == "footer":
                 _, oy, text, _ = op
                 text_ops.append((bx_start, pad + oy, text, f_footer, SECONDARY))
@@ -1693,7 +1739,9 @@ class Card:
     def update(self, build, glide=False):
         """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""
         old, before = (self.lw.last_img, *self.lw.rect[:2]), self._place
-        self._items, self._has_list, self._hover_key, self._pressed = [], False, None, None
+        self._items, self._has_list = [], False
+        if glide:
+            self._hover_key = self._pressed = None
         build()
         self._measure_and_render(measure_only=True)
         self._locate()

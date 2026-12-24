@@ -33,7 +33,7 @@ import windows
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
                    Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
-                   render_gdi_texts, scale_of)
+                   render_gdi_texts, scale_of, steady_ops, steady_width)
 
 HOTKEYS = {"Alt+Space": (win32con.MOD_ALT, win32con.VK_SPACE), "F15": (0, win32con.VK_F15)}
 DICTATE = (win32con.VK_LWIN, 0xC0)     # Win+`, Wispr Flow's hands-free shortcut. None: opening the bar doesn't start it
@@ -582,7 +582,8 @@ class Bar:
                         right_label, nick = "App", row.detail
                     else:
                         right_label, nick = row.detail, ""
-                    side_w = (self.f_path.measure(right_label) + px(12)) if right_label else 0
+                    wide = steady_width if row.timer else lambda text, font: font.measure(text)
+                    side_w = (wide(right_label, self.f_path) + px(12)) if right_label else 0
                     nick_w = (self.f_nick.measure(nick) + px(14)) if nick else 0
                     nick_space = (nick_w + px(8)) if nick else 0
                     pill_space = 0      # taken by "Fix" or "Cancel", left of which the detail goes
@@ -615,8 +616,12 @@ class Bar:
                                          nick, self.f_nick, (255, 255, 255, 222)))
                     if right_label:
                         rw = self.f_path.measure(right_label)
-                        text_ops.append((right_edge - enter_space - pill_space - rw, bcy - self.f_path.height // 2,
-                                         right_label, self.f_path, SECONDARY))
+                        at, top = right_edge - enter_space - pill_space, bcy - self.f_path.height // 2
+                        if row.timer:   # counting down: the digits keep their places
+                            text_ops += steady_ops(at - steady_width(right_label, self.f_path), top, right_label,
+                                                   self.f_path, SECONDARY)
+                        else:
+                            text_ops.append((at - rw, top, right_label, self.f_path, SECONDARY))
 
                 if is_sel:
                     ex = right_edge - enter_w
@@ -1504,20 +1509,23 @@ class Bar:
 
         def build():
             if small:
-                card.pill(shown[0][2] + (f"  +{len(visible) - 1}" if len(visible) > 1 else ""))
+                card.pill(shown[0][2], f"+{len(visible) - 1}" if len(visible) > 1 else "")
                 return
-            for rid, text, left in shown:
-                card.label(left, bold=True, size=22)
+            for i, (rid, text, left) in enumerate(shown):
+                if i:
+                    card.separator()
+                card.clock(left)
                 card.label(text, fg=DIM, size=CAPTION_SIZE)
                 buttons = [("Cancel", lambda i=rid, k=kinds[rid]: self.cancel_timer(i, k))]
                 if len(shown) == 1:
                     buttons.append(("Hide", self.hide_timers))
-                card.buttons(buttons)
                 if rid in doubtful:
-                    card.buttons([("Wrong", lambda i=rid: self.wrong_timer(i))], correction=True)
+                    buttons.append(("Wrong", lambda i=rid: self.wrong_timer(i)))
+                card.buttons(buttons)
             if more:
                 card.label(f"+ {more} more", fg=DIM)
             if len(shown) > 1:
+                card.separator()
                 card.buttons([("Hide all", self.hide_timers)])
 
         if card:
@@ -1596,18 +1604,21 @@ class Bar:
             self.show_popup(left)
 
         def build():
-            for r in due[:MAX_POPUP]:
+            for i, r in enumerate(due[:MAX_POPUP]):
+                if i:
+                    card.separator()
                 late = self.late.setdefault((r["id"], r["due"]), (now - dt.datetime.fromisoformat(r["due"]))
                                             .total_seconds() > reminders.LATE_S)
                 at = reminders.time_text(r["due"])
                 card.label(r["text"], bold=True)
                 what = "Time's up" if r.get("timer") else "Reminder"
-                card.label(f"Late: it was due at {at}" if late else f"{what} · {at}", fg=WARN if late else DIM)
+                card.label(f"Late: it was due at {at}" if late else f"{what} · {at}", fg=WARN if late else DIM,
+                           size=CAPTION_SIZE)
                 card.buttons([(f"Snooze {reminders.SNOOZE_MIN} min", lambda i=r["id"]: press(reminders.snooze, i)),
                               ("Dismiss", lambda i=r["id"]: press(reminders.cancel, i))])
             if len(due) > MAX_POPUP:
                 card.label(f"+ {len(due) - MAX_POPUP} more", fg=DIM)
-        card.show(build, icon="schedule")
+        card.show(build, icon="timer")
         if self.card:
             self.card.lw.lift()
 

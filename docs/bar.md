@@ -115,7 +115,7 @@ Haiku chooses between answering and searching: a fact that doesn't change is ans
 
 ## Timers and reminders
 
-A new timer or reminder shows as a card in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left or the reminder's time (and "+1" for each further one). Point at the pill to open the card again, with **Cancel** for each and one **Hide** (or **Hide all**). If Haiku set it, the card also has **Wrong**.
+A new timer or reminder shows as a card in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left or the reminder's time (and "+1" for each further one). Point at the pill to open the card again, with **Cancel** for each and one **Hide** (or **Hide all**). Digits keep their places as the time ticks. If Haiku set it, the card also has **Wrong**.
 
 Hidden ones leave the screen but still go off. Hovering the tray icon lists everything still to come, and the bar shows the next four above your recent requests, with **Cancel**; click one to put them back on screen. A reminder more than 12 hours off, on another day, shows only there. Timers survive a restart, like reminders.
 

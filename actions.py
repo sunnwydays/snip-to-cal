@@ -1150,7 +1150,8 @@ def start_timer(minutes, label=""):
         return Result("Couldn't tell how long", ["Say “timer for 10 minutes”"], ok=False)
     seconds = round(minutes * 60)
     length = f"{seconds} second" if seconds < 60 else f"{seconds / 60:g} minute"
-    text = f"{label.strip()} ({length})" if label and label.strip() else f"{length} timer"
+    label = (label or "").strip()
+    text = label[0].upper() + label[1:] if label else f"{length} timer"
     timer = reminders.add(text, dt.datetime.now() + dt.timedelta(seconds=seconds), timer=True)
 
     def undo():
