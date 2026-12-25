@@ -85,7 +85,7 @@ TOOLS = [
           days={"type": "integer", "description": "1 to 7"}),
     _tool("open_url", "Open a website in the browser. Only when no installed app is what they named.",
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
-    _tool("control_pc", "Volume, media playback, locking or sleeping this PC. Not shutting down or restarting, and "
+    _tool("control_pc", "Volume, media playback, locking, sleeping or hibernating this PC. Not shutting down or restarting, and "
                         "not an exact volume level, one app's volume or brightness.",
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
     _tool("copy_text", "Read the text in a part of the screen, which the user then drags around, and copy it. For "

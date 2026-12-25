@@ -60,7 +60,7 @@ BANK = {
         ("what's using my RAM", "CPU usage", "PC stats"),
         ("what are my PC specs", "how much battery do I have", "how much storage is left"),
         ("night light on", "night light 40%"),
-        ("lock my pc", "put my PC to sleep"),
+        ("lock my pc", "put my PC to sleep", "hibernate"),
     ],
     "Answers": [
         ("what's 18% of 64", "5 miles in km", "what's 320 x 3"),

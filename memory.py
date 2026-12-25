@@ -39,7 +39,7 @@ def _lasting(tool, args, said, schemas):
         return False
     if tool == "answer" and args.get("answer"):     # a sum is worked out again; a stated fact would be replayed
         return False
-    if tool == "control_pc" and args.get("action") in ("lock", "sleep"):     # only ever from the exact phrases
+    if tool == "control_pc" and args.get("action") in ("lock", "sleep", "hibernate"):     # only ever from the exact phrases
         return False
     if tool == "read_schedule":
         return args.get("date") in ("today", "tomorrow") and not re.search(r"\d|day\b|next|last|week", said, re.I)

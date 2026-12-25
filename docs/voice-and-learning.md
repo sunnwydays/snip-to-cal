@@ -30,7 +30,7 @@ A saved wording doesn't become a pattern. Remembering "add milk to Buy" does not
 
 ### What isn't saved
 
-Things it couldn't do, jokes, facts it answers in words, calendar events, timed reminders, lock and sleep, agent questions, days other than today or tomorrow on your schedule, and anything where it added a year or month you didn't say. A first try that fails isn't saved either.
+Things it couldn't do, jokes, facts it answers in words, calendar events, timed reminders, lock, sleep and hibernate, agent questions, days other than today or tomorrow on your schedule, and anything where it added a year or month you didn't say. A first try that fails isn't saved either.
 
 ### Fixing a wrong pick
 

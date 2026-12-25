@@ -39,7 +39,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "open github.com" | Opens the website | No |
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases |
-| "lock", "sleep" | Locks or sleeps the PC | No for exact phrases |
+| "lock", "sleep", "hibernate" | Locks, sleeps or hibernates the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
 | "what's my output device", "what mics do I have", "check my mic volume", "am I muted?" | Shows the [audio device](#audio-devices), its volume or the connected ones | No for these forms |
 | "volume mixer", "what's making noise" | Lists [each app's volume](#app-volumes); click one to mute it | No for these forms |
@@ -137,7 +137,7 @@ In the corner, anything but a simple confirmation or copied text stays at least 
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 100 ms. There is no loading wheel for these controls.
 
-**No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock or sleep. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+**No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock, sleep or hibernate. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 

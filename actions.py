@@ -578,9 +578,9 @@ def _close_matching(match, every):
 KEYS = {"volume_up": (0xAF, 5, "Volume up"), "volume_down": (0xAE, 5, "Volume down"),
         "mute": (0xAD, 1, "Mute toggled"), "play_pause": (0xB3, 1, "Play / pause"),
         "next": (0xB0, 1, "Next track"), "previous": (0xB1, 1, "Previous track")}
-SYSTEM_ACTIONS = [*KEYS, "lock", "sleep"]
+SYSTEM_ACTIONS = [*KEYS, "lock", "sleep", "hibernate"]
 # No card for these: Windows shows the volume, and the rest are plain to see. Playback keeps its card.
-SILENT_ACTIONS = {"volume_up", "volume_down", "mute", "lock", "sleep"}
+SILENT_ACTIONS = {"volume_up", "volume_down", "mute", "lock", "sleep", "hibernate"}
 # Said exactly like this, no Haiku is needed
 SYSTEM_PHRASES = {phrase: action for action, phrases in {
     "volume_up": "volume up|turn up the volume|turn the volume up|louder",
@@ -590,6 +590,7 @@ SYSTEM_PHRASES = {phrase: action for action, phrases in {
     "previous": "previous|previous song|previous track|last song",
     "lock": "lock|lock my pc|lock the pc|lock my computer|lock the computer|lock the screen",
     "sleep": "sleep|go to sleep|sleep my pc|put my pc to sleep|put the computer to sleep",
+    "hibernate": "hibernate|hibernate my pc|hibernate the pc|hibernate my computer|hibernate the computer",
 }.items() for phrase in phrases.split("|")}
 SLEEP_DELAY_S = 1.5         # so letting go of Enter doesn't wake it again
 
@@ -607,6 +608,11 @@ def _sleep():
         win32api.PostMessage(win32con.HWND_BROADCAST, win32con.WM_SYSCOMMAND, win32con.SC_MONITORPOWER, 2)
 
 
+def _hibernate():
+    # shutdown.exe turns on the permission to do this itself
+    subprocess.run(["shutdown", "/h"], creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def control_pc(action):
     if action == "lock":
         if not ctypes.windll.user32.LockWorkStation():
@@ -615,6 +621,11 @@ def control_pc(action):
     if action == "sleep":
         threading.Timer(SLEEP_DELAY_S, _sleep).start()
         return Result("Going to sleep", shows_itself=True)
+    if action == "hibernate":
+        if not ctypes.windll.powrprof.IsPwrHibernateAllowed():
+            return Result("Hibernate is turned off in Windows", ok=False)
+        threading.Timer(SLEEP_DELAY_S, _hibernate).start()
+        return Result("Hibernating", shows_itself=True)
     key, presses, title = KEYS[action]
     for _ in range(presses):
         for flag in (win32con.KEYEVENTF_EXTENDEDKEY, win32con.KEYEVENTF_EXTENDEDKEY | win32con.KEYEVENTF_KEYUP):
