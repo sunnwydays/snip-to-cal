@@ -58,9 +58,11 @@ PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
 SCROLLED_MS = 1200          # how long it then shows how far you scrolled
 TROUBLE_MS = 4000           # how long a media card says what went wrong
+PLAYER_PRESS_S = 20         # a press on a media card keeps it up at least this long
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
+CORNER_S = 8                # least time in the corner, where you may not be looking when it comes
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
@@ -80,11 +82,12 @@ MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b"
 
 
 def only_confirms(result):
-    """A success with nothing to read or press, so a glance is enough. Answers ask for more than 5 seconds."""
+    """A success with nothing to read or press, so a glance is enough. A short answer sets info, so it isn't one."""
     return (result.ok and 0 < result.seconds <= 5
             and not (result.buttons or result.entries
                      or not all(isinstance(it, actions.Done) for it in result.items)
-                     or (result.items and result.undo)      # time to reach the undo arrow or result.body or result.files
+                     or (result.items and result.undo)      # time to reach the undo arrow
+                     or result.body or result.files or result.info
                      or result.copy or result.notes or result.saved or result.guess))
 
 
@@ -108,6 +111,37 @@ def held(*keys):
     return any(win32api.GetAsyncKeyState(key) & 0x8000 for key in keys)
 
 
+def clicked_now(*keys):
+    """Whether any went down since this was last asked, even if it is up again."""
+    return any([win32api.GetAsyncKeyState(key) & 1 for key in keys])
+
+
+_esc = threading.Lock()             # whoever has Esc as a hotkey: a card, or press_unseen for a moment
+_esc_wanted = threading.Event()     # press_unseen is waiting for it, so the card lets go
+
+
+def keep_esc(stop, pressed):
+    """Until stop is set, Esc is ours and no window sees it. pressed is set when it is pressed. Run on a thread."""
+    user32, msg = ctypes.windll.user32, wintypes.MSG()
+    while not stop.is_set():
+        if _esc_wanted.is_set() or not _esc.acquire(blocking=False):
+            time.sleep(0.01)
+            continue
+        try:
+            if not user32.RegisterHotKey(None, 1, MOD_NOREPEAT, win32con.VK_ESCAPE):
+                return      # another app has it. The card still sees the key go down
+            try:
+                while not (stop.is_set() or _esc_wanted.is_set()):
+                    if user32.PeekMessageW(ctypes.byref(msg), None, win32con.WM_HOTKEY, win32con.WM_HOTKEY,
+                                           win32con.PM_REMOVE):
+                        pressed.set()
+                    time.sleep(0.01)
+            finally:
+                user32.UnregisterHotKey(None, 1)
+        finally:
+            _esc.release()
+
+
 def press_unseen(key):
     """Press a key that keyboard hooks such as Wispr Flow's see, but the window in front doesn't. False if it's taken.
 
@@ -115,6 +149,17 @@ def press_unseen(key):
     the hotkey's owner. The window still sees the key go up, which almost nothing reacts to.
     Call it from a short-lived thread: it waits for the key to arrive, and tkinter drops hotkey messages.
     """
+    _esc_wanted.set()
+    while not _esc.acquire(timeout=0.05):
+        _esc_wanted.set()
+    try:
+        return _press_unseen(key)
+    finally:
+        _esc_wanted.clear()
+        _esc.release()
+
+
+def _press_unseen(key):
     user32 = ctypes.windll.user32
     if not user32.RegisterHotKey(None, 1, MOD_NOREPEAT, key):
         return False
@@ -1471,7 +1516,7 @@ class Bar:
             if self.pill_lw.shown:
                 self.close(fade=False)
             if self.card:
-                self.card.close(fade=False)
+                self.card.close(fade=False, why="replaced")
                 self.card = None
             done.set()
         self.root.after(0, hide)
@@ -1562,6 +1607,9 @@ class Bar:
             card.unpin()
             return
         router.log_click("Pin")
+        if card.on_end:
+            card.on_end("pinned")
+            card.on_end = None
         if card not in self.pins:
             self.pins.append(card)
             card.on_closed = lambda: self._pin_closed(card)
@@ -1662,7 +1710,7 @@ class Bar:
                 player.owed = 0     # it goes to that time, wherever the scrolling got to
             player.press("skip" if do == "scroll" else do, seconds)
             if card.timer:
-                card.deadline = max(card.deadline, time.perf_counter() + result.seconds)
+                card.deadline = max(card.deadline, time.perf_counter() + PLAYER_PRESS_S)
             card._redraw(0 if do == "scroll" else HOVER_MS)
             if do != "scroll":
                 carry_out(do, seconds)
@@ -1933,6 +1981,8 @@ class Bar:
             seconds = QUICK_CARD_S
         elif not pending and seconds and (by_haiku or result.notes):
             seconds = max(seconds, 10 if result.notes else 4)   # time to reach a button
+        if seconds and not (pending or spot or into or pin or result.watched or only_confirms(result)):
+            seconds = max(seconds, CORNER_S)
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not (pending or quick or pin or card.pinned)
         card.pinnable = not (pending or quick or card in self.outgoing) and bool(
@@ -1943,6 +1993,11 @@ class Bar:
             self.restack()
             self._follow(card)
             return None
+        if not (pending or quick or pin or into or result.unlogged):
+            opened, place = time.perf_counter(), "middle" if spot else "corner"
+            card.on_end = lambda why: router.log_card(
+                result.request, ok=result.ok, place=place, limit=seconds, up=round(time.perf_counter() - opened, 1),
+                hover=round(card.hovered, 1), end=why)
         glide = previous if pin else None
         if not (spot or pin):    # whatever was in the middle moves to the corner
             if previous and previous.shown and previous.spot:
@@ -1958,18 +2013,20 @@ class Bar:
                             glide_from=glide, quick=quick)
         self._follow(card)
         if previous:
-            previous.close(fade=False)
+            previous.close(fade=False, why="replaced")
         if pin:
             self.restack()
             return fold_to
         if card.dismissible:
             self.root.after_idle(self._listen_for_dismissal, card)
-        if not pending and (not seconds or seconds >= 60 or result.body or result.phrases):  # long, so Esc closes it
-            self._watch_escape(card, held(win32con.VK_ESCAPE))
-            if spot:
+        long = not seconds or seconds >= 60 or bool(result.body or result.phrases)
+        if not (pending or quick) and (spot or long):
+            self._watch_escape(card, held(win32con.VK_ESCAPE), long)
+            if spot and long and not 0 < seconds < DOCK_MS / 1000 + 3:      # else it is gone about as soon as it moves
                 self.root.after(DOCK_MS, self._dock_unless_hovered, card)
-        if spot and pending:     # a finished one stays put
-            self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
+        if spot and not quick:
+            clicked_now(win32con.VK_LBUTTON, win32con.VK_RBUTTON)       # forget the click that sent the request
+            self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON), pending, bool(result.body))
         return fold_to
 
     def _follow(self, card):
@@ -2082,35 +2139,53 @@ class Bar:
             busy.close(fade=False)
         self.root.after(SEND_TICK_MS, tick)
 
-    def _watch_click(self, card, was_down):
-        """A loading card where the bar was moves to the corner when you click outside it.
+    def _watch_click(self, card, was_down, pending, written):
+        """Clicking outside a card where the bar was clears it. One still loading moves to the corner, and so does a
+        written answer, which you may still be reading; the rest close.
         It never has focus, so there is no event for that: look at the mouse instead."""
-        if self.card is not card or not card.lw.shown:
+        if self.card is not card or not card.shown or not card.spot:
             return
+        tapped = clicked_now(win32con.VK_LBUTTON, win32con.VK_RBUTTON)      # a touchpad tap can be over already
         down = held(win32con.VK_LBUTTON, win32con.VK_RBUTTON)
-        if down and not was_down:       # not the click that sent the request
+        if (down or tapped) and not was_down:       # not the click that sent the request
             w, h, x, y = card._place
             mx, my = win32api.GetCursorPos()
             if not (x <= mx <= x + w and y <= my <= y + h):
-                self.left_at = time.time()
-                card.dock()
+                if pending:
+                    self.left_at = time.time()
+                if pending or written:
+                    card.dock()
+                else:
+                    card.close(why="click away")
                 return
-        self.root.after(30, self._watch_click, card, down)
+        self.root.after(30, self._watch_click, card, down, pending, written)
 
-    def _watch_escape(self, card, was_down):
-        """Close a card on Esc. It never has focus, so look at the key; the app in front gets it too."""
-        if self.card is not card or not card.lw.shown:
+    def _watch_escape(self, card, was_down, long, keeping=None):
+        """Close a card on Esc. It never has focus, so look at the key. Where the bar was, the card has Esc to itself;
+        in the corner only a long one closes, and the app in front gets the Esc too."""
+        up = self.card is card and card.shown
+        ours = up and card.spot and not self.pill_lw.shown      # the bar has its own use for Esc
+        if keeping and not ours:
+            keeping[0].set()
+            keeping = None
+        if not up or not (card.spot or long):
             return
+        if ours and not keeping:
+            keeping = threading.Event(), threading.Event()
+            threading.Thread(target=keep_esc, args=keeping, daemon=True).start()
         down = held(win32con.VK_ESCAPE)
-        if down and not was_down and not self.pill_lw.shown and time.time() - self.escaped_at > 0.3:
-            card.close()
+        if (keeping and keeping[1].is_set()) or (
+                down and not was_down and not self.pill_lw.shown and time.time() - self.escaped_at > 0.3):
+            card.close(why="esc")
+            if keeping:
+                keeping[0].set()
             return
-        self.root.after(30, self._watch_escape, card, down)
+        self.root.after(30, self._watch_escape, card, down, long, keeping)
 
     def _dock_unless_hovered(self, card):
-        if self.card is not card or not card.lw.shown:
+        if self.card is not card or not card.shown or not card.spot:
             return
-        if card.hover:
+        if card.held_open:
             self.root.after(DOCK_MS, self._dock_unless_hovered, card)
         else:
             card.dock()
@@ -2136,7 +2211,7 @@ class Bar:
                     if not (words in voice_dismiss.OPEN and card.shown):    # a pinned one stays, still listening
                         return
             elif not (card.pinned and words in voice_dismiss.OKAY):     # too loose to close one you kept
-                card.close()
+                card.close(why="voice")
                 return
             self._listen_for_dismissal(card)
 

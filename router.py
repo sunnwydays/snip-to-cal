@@ -24,6 +24,7 @@ from calendar_events import MODEL, TZ
 ROOT = Path(__file__).resolve().parent
 CAPTURES = ROOT / "captures"     # screenshots given to agents
 LOG = ROOT / "bar.jsonl"    # every request and where it went
+CARDS = ROOT / "cards.jsonl"    # how long each answer was up and how it went away
 _client = None
 
 
@@ -334,6 +335,21 @@ def log_click(label, request=None, **more):
         pass
 
 
+def log_card(request, **row):
+    """Record how a card went away, which shows whether it stays too long. Only what kind it was, never what it said.
+    Discord and Muse answers have no request, so they are left out."""
+    if not request or not request.get("calls"):
+        return
+    kind = " + ".join(f"{name} {args['show']}" if name in ("pc_info", "audio_info") and args.get("show") else name
+                      for name, args in request["calls"])
+    row = {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "of": request.get("ts"), "kind": kind, **row}
+    try:
+        with CARDS.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def pressed(result):
     """A card button did something: it can be undone, or it just was."""
     global _undo
@@ -492,6 +508,7 @@ def merge(results):
     merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
     merged.link = next((r.link for r in results if r.link), "")
     merged.private = any(r.private for r in results)
+    merged.info = any(r.info for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
         text = []
@@ -501,7 +518,7 @@ def merge(results):
             else:
                 text.append("  • " + (" · ".join(x for x in it if x) if isinstance(it, tuple) else it))
         merged.body, merged.items, merged.lines = "\n".join(text + lines), [], []
-        merged.seconds = actions.ANSWER_S
+        merged.seconds = actions.reading_time(merged.body)
         merged.copy = "\n\n".join(r.copy for r in results if r.copy)
     return merged
 

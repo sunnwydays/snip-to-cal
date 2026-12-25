@@ -12,7 +12,7 @@ from pathlib import Path
 
 import discord_link
 import reminders
-from actions import ANSWER_S, Result
+from actions import ASK_S, Result, reading_time
 from discord_link import Failed, Lost, Offline
 
 FILE = Path(__file__).resolve().parent / "discord_names.json"    # your short names: {"lab": a channel's link or a username}
@@ -339,7 +339,7 @@ def which(hits, exact, name, act, quote="", do="send", title=""):
     lines = [f"“{quote}”"] if quote else []
     if more > 0:
         lines.append(f"{more} more match. Say more of the name, or the username.")
-    return Result(title or f"Which {name}?" if exact else f"Nobody is called exactly “{name}”. Did you mean…", lines, seconds=30, ok=exact,
+    return Result(title or f"Which {name}?" if exact else f"Nobody is called exactly “{name}”. Did you mean…", lines, seconds=ASK_S, ok=exact,
                   buttons=[(who(c), lambda c=c: picked(c)) for c in hits[:MAX_CHOICES]], unlogged=True)
 
 
@@ -385,7 +385,8 @@ def check_chat(chat):
     if new:
         more = got["unread"] - len(new)
         return Result(to, items=[(said(m), when(m["at"])) for m in reversed(new)], subtitle=f"{got['unread']} new",
-                      footer=f"+ {more} earlier" if more > 0 else "", seconds=ANSWER_S, unlogged=True)
+                      footer=f"+ {more} earlier" if more > 0 else "", unlogged=True,
+                      seconds=reading_time(" ".join(said(m) for m in new)))
     last = [f"Last message, {when(theirs[0]['at'])}: {short(said(theirs[0]))}"] if theirs else []
     return Result(f"Nothing new from {to}", last, seconds=12, unlogged=True)
 
@@ -394,7 +395,7 @@ def check_all():
     """New DMs and group messages from people. Servers and their bots are left out; ask for one by name instead."""
     got = discord_link.ask("unread", timeout=15, limit=MAX_CHATS)
     if not got["total"]:
-        return Result("No new Discord messages", seconds=5, unlogged=True)
+        return Result("No new Discord messages", seconds=5, info=True, unlogged=True)
     entries = []
     for c in got["chats"]:
         last, detail = c["last"], "Couldn’t load the message"
@@ -404,4 +405,5 @@ def check_all():
         entries.append((f"{c['title']} · {c['unread']} new", detail, None, []))
     more, n = got["total"] - len(entries), got["total"]
     return Result(f"{n} chat{'s' if n > 1 else ''} with new messages", [f"+ {more} more"] if more > 0 else [],
-                  entries=entries, seconds=ANSWER_S, unlogged=True)
+                  entries=entries, unlogged=True,
+                  seconds=reading_time(" ".join(f"{e[0]} {e[1]}" for e in entries)))

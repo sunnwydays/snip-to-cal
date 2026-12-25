@@ -103,7 +103,7 @@ def ask(question):
 
 
 def result_card(response):
-    from actions import ANSWER_S, Result
+    from actions import Result, reading_time
 
     chat = None
     if "tab" in response:
@@ -111,7 +111,8 @@ def result_card(response):
         _tab = response["tab"]
         chat = lambda tab=_tab: open_chat(tab)
     if "reply" in response:
-        return Result("Muse replied", body=response["reply"], copy=response["reply"], chat=chat, seconds=ANSWER_S)
+        return Result("Muse replied", body=response["reply"], copy=response["reply"], chat=chat,
+                      seconds=reading_time(response["reply"]))
     return Result("Muse needs attention", [response["error"]], ok=False, chat=chat,
                   seconds=60 if "tag" in response else 20)
 

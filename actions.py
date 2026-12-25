@@ -45,8 +45,9 @@ DASH_URL = "https://dash-notes.vercel.app"
 DASH_TIMEOUT_S = 10
 MAX_FILES = 5               # rows in the pick list
 MAX_LINES = 10              # notes or schedule blocks on one card
-ANSWER_S = 30               # how long an answer card stays
-ASK_S = 30              # a calendar card that asks which one
+ANSWER_S = 5, 30            # shortest and longest a written answer stays, by its length
+ASK_S = 20              # a card that waits for you to choose
+LOOK_S = 10             # a card to look over, like the schedule. Hovering or pinning keeps it
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
@@ -67,6 +68,11 @@ class Note(str):
         return note
 
 
+def reading_time(text):
+    """How long a card with this much to read stays: a moment to look over, then 4 words a second."""
+    return min(ANSWER_S[1], max(ANSWER_S[0], math.ceil(3 + len(text.split()) / 4)))
+
+
 @dataclass
 class Result:
     title: str
@@ -74,7 +80,7 @@ class Result:
     ok: bool = True
     files: list = field(default_factory=list)     # paths to pick from
     buttons: list = field(default_factory=list)   # (label or picture, function returning a Result)
-    seconds: int = 5                              # how long the card stays
+    seconds: int = None                           # how long the card stays: 5, or 8 for a problem, unless given
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
     items: list = field(default_factory=list)     # bulleted items: str or (text, tag)
@@ -105,6 +111,12 @@ class Result:
     unlogged: bool = False      # nothing about it is logged, not even its title
     player: object = None       # a Player, for a card with media controls
     outgoing: object = None     # a message that sends itself unless cancelled: discord_chats.Outgoing
+    info: bool = False          # it tells you something you asked, however short, so it isn't gone in a second
+    watched: bool = False       # you were looking when it came, so it needs no extra time in the corner
+
+    def __post_init__(self):
+        if self.seconds is None:
+            self.seconds = 5 if self.ok else 8
 
 # ---------------------------------------------------------------- apps
 
@@ -212,7 +224,7 @@ def _choose(title, choices, act, verb, everything=None):
     whole = items if everything is None else everything
     buttons = [(label, lambda x=item: act([x])) for label, item in choices]
     buttons.append((f"All {len(whole)}", lambda: act(whole)))
-    return Result(title, buttons=buttons, many=(verb, lambda picked: act([items[i] for i in picked])), seconds=20)
+    return Result(title, buttons=buttons, many=(verb, lambda picked: act([items[i] for i in picked])), seconds=ASK_S)
 
 
 def close_app(name=None, all_windows=False, window=None, front=None):
@@ -460,7 +472,7 @@ def list_windows(app=None, desktop=None):
                        key=numbers.get)
     if not found:
         if where:
-            return Result(f"No {app + ' ' if app else ''}windows{where}")
+            return Result(f"No {app + ' ' if app else ''}windows{where}", info=True)
         return Result(f"No {app} windows open" if app else "No windows open", ok=False)
 
     def switch(hwnd):
@@ -475,7 +487,7 @@ def list_windows(app=None, desktop=None):
         return (text if len(text) <= 55 else text[:54] + "…") + other
     title = f"{len(found)} {app + ' ' if app else ''}window{'s' if len(found) != 1 else ''}{where}"
     more = [f"+ {len(found) - MAX_LINES} more"] if len(found) > MAX_LINES else []
-    return Result(title, more, buttons=[(label(h), lambda h=h: switch(h)) for h in found[:MAX_LINES]], seconds=30)
+    return Result(title, more, buttons=[(label(h), lambda h=h: switch(h)) for h in found[:MAX_LINES]], seconds=LOOK_S)
 
 # ---------------------------------------------------------------- tabs
 
@@ -745,14 +757,14 @@ def audio_info(device="output", show="device"):
         if not found:
             return Result(f"No {plural} found", ok=False)
         title = f"{len(found)} {plural if len(found) > 1 else plural[:-1]}"
-        return Result(title, buttons=_device_buttons(device, found), seconds=30)
+        return Result(title, buttons=_device_buttons(device, found), seconds=LOOK_S)
     current, calls = _default(device), _default(device, 2)
     if not current:
         return Result(f"No {kind.lower()} found", ok=False)
     other = calls if calls and calls.id != current.id else None
     if show != "volume":
         lines = [_device_name(current)] + ([f"Calls use {_device_name(other)}"] if other else [])
-        return Result("Output device" if device == "output" else "Microphone", lines, seconds=8)
+        return Result("Output device" if device == "output" else "Microphone", lines, seconds=3, info=True)
 
     def state(dev):
         muted, level = dev.EndpointVolume.GetMute(), _level(dev)
@@ -760,7 +772,7 @@ def audio_info(device="output", show="device"):
             return f"Muted (volume {level}%)" if muted else f"Volume {level}%"
         return f"Mic muted (volume {level}%)" if muted else f"Mic on, volume {level}%"
     lines = [_device_name(current)] + ([f"Calls use {_device_name(other)}, {state(other).lower()}"] if other else [])
-    return Result(state(current), lines, seconds=8)
+    return Result(state(current), lines, seconds=3, info=True)
 
 
 def set_audio_device(device="output", name=""):
@@ -930,8 +942,8 @@ def _mixer(title=None, lines=(), ok=True, order=()):
     found = _app_sessions()
     found = {app: found[app] for app in [*(a for a in order if a in found), *(a for a in found if a not in order)]}
     if not found:
-        return Result(title or "No apps are using sound", list(lines), ok=ok)
-    return Result(title or "App volumes", [*lines, "Click an app to mute or unmute it"], ok=ok, seconds=30,
+        return Result(title or "No apps are using sound", list(lines), ok=ok, info=True)
+    return Result(title or "App volumes", [*lines, "Click an app to mute or unmute it"], ok=ok, seconds=LOOK_S,
                   live=lambda: _mixer(order=list(found)),
                   buttons=[(label(a, s), lambda a=a: toggle(a)) for a, s in list(found.items())[:MAX_LINES]])
 
@@ -947,7 +959,7 @@ def app_volume(app=None, level=None, change=None, muted=None):
     sessions, name = [s for hit in hits for s in found[hit]], " and ".join(hits)
     was, was_muted = _app_level(sessions)
     if level is None and change is None and muted is None:
-        return Result(f"{name} {'muted' if was_muted else f'{was}%'}", seconds=5)
+        return Result(f"{name} {'muted' if was_muted else f'{was}%'}", seconds=3, info=True)
     if level is None and change is not None:
         level = was + float(change)
     if level is not None:
@@ -1041,7 +1053,7 @@ def set_brightness(level=None, change=None, screen=None, front=None):
     if not before:
         return Result("Couldn't reach the brightness", stuck, ok=False)
     if level is None and change is None:
-        return Result("Brightness", stuck, items=[(names[s], f"{now}%") for s, now in before.items()], seconds=8)
+        return Result("Brightness", stuck, items=[(names[s], f"{now}%") for s, now in before.items()], seconds=3)
     wanted = {s: max(0, min(100, round(float(level) if level is not None else now + float(change))))
               for s, now in before.items()}
     stuck += [f"{names[s]} didn't change" for s, to in wanted.items() if not brightness.set(s, to)]
@@ -1097,13 +1109,13 @@ def pc_info(show="usage"):
     """How busy the PC is, which apps take the memory or CPU, or what is in the PC."""
     gb = lambda n: f"{n / pcstats.GB:.1f} GB"
     if show == "specs":
-        return Result("This PC", items=pcstats.specs(), seconds=30, icon="list")
+        return Result("This PC", items=pcstats.specs(), seconds=LOOK_S, icon="list")
     if show == "battery":
         level = pcstats.battery()
-        return Result(f"Battery {level}" if level else "This PC has no battery", seconds=6)
+        return Result(f"Battery {level}" if level else "This PC has no battery", seconds=3, info=True)
     if show == "storage":
         free, total = pcstats.disk()
-        return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=6)
+        return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=3, info=True)
     refresh, live = lambda label, what: (label, lambda: pc_info(what)), lambda: pc_info(show)
     if show == "memory":
         used, total, percent = pcstats.memory()
@@ -1112,11 +1124,11 @@ def pc_info(show="usage"):
         return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
                       items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
                              for app, n in top],
-                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=30, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
+                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=LOOK_S, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
     percent, top = pcstats.cpu()
     if show == "cpu":
         return Result(f"CPU {percent:.0f}%", icon="list", items=[(app, f"{n:.1f}%") for app, n in top if n >= 0.05],
-                      live=live, seconds=30, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
+                      live=live, seconds=LOOK_S, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
     used, total, ram = pcstats.memory()
     free, size = pcstats.disk()
     items = [("CPU", f"{percent:.0f}%"), ("RAM", f"{ram:.0f}%, {used / pcstats.GB:.1f} of {gb(total)}"),
@@ -1124,7 +1136,7 @@ def pc_info(show="usage"):
     level = pcstats.battery()
     if level:
         items.append(("Battery", level))
-    return Result("PC usage", items=items, icon="list", live=live, seconds=30, row=True,
+    return Result("PC usage", items=items, icon="list", live=live, seconds=LOOK_S, row=True,
                   buttons=[refresh("Refresh", "usage"), refresh("RAM by app", "memory"), refresh("CPU by app", "cpu")])
 
 
@@ -1329,7 +1341,7 @@ def control_media(action="info", app=None, seconds=None):
         return control_media("info", now.app_id)
     where = f"{_clock(now.position)} of {_clock(now.length)}" if now.length else ""
     state = " · ".join(filter(None, (_player(now.app_id), "" if now.playing else "paused", where)))
-    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20,
+    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=LOOK_S,
                   icon="media", live=live, player=Player(now))
 
 
@@ -1525,7 +1537,7 @@ def answer(answer="", expression="", unit="", said=""):
         text = answer.strip()
     if not text:
         return Result("I don't know that one", ok=False)
-    return Result("Answer", body=text, copy=text, seconds=ANSWER_S,
+    return Result("Answer", body=text, copy=text, seconds=reading_time(text),
                   buttons=[("Search", lambda: search_web(said) and None)] if said and not expression else [])
 
 # ---------------------------------------------------------------- projects
@@ -1708,7 +1720,7 @@ def show_clipboard():
         text, problem = clipboard_text()
         return Result("What you copied" if text else problem,
                       ([text[:PREVIEW]] if text else []) + ["Press Win+V once to have Windows keep older ones"],
-                      ok=bool(text), seconds=20)
+                      ok=bool(text), seconds=LOOK_S)
     if not items:
         return Result("Nothing copied yet", ok=False)
 
@@ -1717,7 +1729,7 @@ def show_clipboard():
             return Result("The clipboard is busy. Ask again", ok=False)
         return Result("Copied again", ["Paste it with Ctrl+V"], seconds=3)
     label = lambda shown: shown if not isinstance(shown, str) or len(shown) <= 55 else shown[:54] + "…"
-    return Result("What you copied", ["Click one to copy it again"], private=True, seconds=30,
+    return Result("What you copied", ["Click one to copy it again"], private=True, seconds=LOOK_S,
                   buttons=[(label(shown), lambda copy=copy: again(copy)) for shown, copy in items])
 
 
@@ -1777,19 +1789,20 @@ def copy_text():
     if not set_clipboard(text):
         return Result("The clipboard is busy. Ask again", ok=False)
     start = text if len(text) <= PREVIEW else text[:PREVIEW].rstrip() + "…"
-    return Result("Copied text", start.splitlines(), changed="The copied text is on your clipboard", seconds=8)
+    return Result("Copied text", start.splitlines(), changed="The copied text is on your clipboard", seconds=3,
+                  info=True, watched=True)
 
 
 def ask_screen(said, shot):
-    """Answer a question about what was on screen. The card stays for ANSWER_S."""
+    """Answer a question about what was on screen. A longer answer stays longer."""
     if shot is None:
         return Result("Couldn't capture the screen", ok=False)
     text = screen.answer(shot, said)
-    return Result("Answer", body=text, copy=text, seconds=ANSWER_S)
+    return Result("Answer", body=text, copy=text, seconds=reading_time(text))
 
 
 def tell_joke(joke):
-    return Result("Joke", body=joke, copy=joke, seconds=ANSWER_S)
+    return Result("Joke", body=joke, copy=joke, seconds=reading_time(joke))
 
 
 def fill_screen(tool, args, said, shot):
@@ -2128,7 +2141,7 @@ def show_help():
         shown, last[:] = phrases.pick(last)
         return shown
     demo = Path(__file__).resolve().parent / "docs" / "demo.html"
-    return Result("Try saying", phrases=draw(), shuffle=draw, seconds=60, icon="list",
+    return Result("Try saying", phrases=draw(), shuffle=draw, seconds=30, icon="list",
                   buttons=[("See everything", lambda: os.startfile(demo))])
 
 # ---------------------------------------------------------------- reminders
@@ -2206,7 +2219,7 @@ def list_reminders(cancelled=None):
     title = f"{len(rows)} reminder{'s' if len(rows) != 1 else ''}" if rows else "No reminders waiting"
     if cancelled:
         title = f"Cancelled “{cancelled[:40]}” · {title.lower()}"
-    return Result(title, [] if rows else ["Ones for another day are in your calendar"], seconds=20,
+    return Result(title, [] if rows else ["Ones for another day are in your calendar"], seconds=LOOK_S,
                   entries=[(r["text"], reminders.time_text(r["due"]), None, [("Cancel", lambda r=r: cancel(r))])
                            for r in rows])
 
@@ -2361,7 +2374,7 @@ def read_notes(category, search, open_only):
     total = out["total"]
     subtitle = f"{total} item{'s' if total != 1 else ''}" if items else ""
     _shown_list = dash_link(category)
-    return Result(title if items else f"{title}: nothing found", seconds=15,
+    return Result(title if items else f"{title}: nothing found", seconds=LOOK_S,
                   items=items, footer=footer, icon="list", subtitle=subtitle, link=_shown_list)
 
 
@@ -2415,4 +2428,4 @@ def read_schedule(date, days):
             items.append(empty)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
     _shown_list = dash_link("Schedule")
-    return Result(title, seconds=15, items=items, icon="schedule", link=_shown_list)
+    return Result(title, seconds=LOOK_S, items=items, icon="schedule", link=_shown_list)

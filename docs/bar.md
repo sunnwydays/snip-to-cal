@@ -116,7 +116,22 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Answers, errors, cards with buttons and anything in the corner stay longer. Resting the mouse on one of those longer cards keeps it open. Cards never take keyboard focus.
+**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Cards never take keyboard focus.
+
+**How long it stays.** Cards go quickly; pin what you want to keep. Resting the mouse on one keeps it open until 3 seconds after you leave it. A card that opens under the mouse doesn't count until you move.
+
+| Card | Stays |
+| --- | --- |
+| Battery, storage, brightness, current mic or speaker, one app's volume, copied text | 3 seconds |
+| PC usage, RAM, CPU, specs, what's playing, schedule, to-dos, timers, volumes, clipboard, windows, mic or speaker list, an added event | 10 seconds |
+| Written answers, jokes, Muse, Discord messages | 3 seconds plus 1 per 4 words, from 5 to 30 |
+| Files, and lists that ask which one | 20 seconds |
+| Most problems | 8 seconds |
+| "What can you do?", a Discord message that wasn't sent | 30 seconds |
+
+In the corner, anything but a simple confirmation or copied text stays at least 8 seconds, since you may not be looking when it comes.
+
+**Clearing a card where the bar was.** Press Esc, which the app behind doesn't see, or click anywhere else. A written answer moves to the corner when you click away, and the rest close. In the corner, Esc closes only written answers and "What can you do?", and the app in front gets it too.
 
 **Say “okay”, “close”, “got it” or “dismiss”** to close the newest result, in the center or corner, or **“pin that”** and **“unpin”** (alone or with “that” or “it”; “on pin” and “one pin” count too) to pin and unpin it, **“undo”** to press its undo arrow, or **“wrong”** (or “that's wrong”) to correct it. The pin changes so you can see it was heard, and hovering it, another of those buttons or the **×** tells you the words. Windows listens locally for up to 10 seconds from when the result first appears, even as it moves to the corner, and each pin or unpin starts another 10. After that the microphone is off, even while the card stays pinned, so use its buttons. “Okay” doesn't close a pinned card. In the open bar, “pin that” still means the front window. For “okay” it accepts tentative matches too, so similar sounds may close the card. Closing or replacing the card or opening the bar ends that session. The app saves no audio. Speech can only close, pin, unpin, undo or correct that result. It can't click another button, dismiss a due reminder or cancel a timer. This uses the Windows English (US) speech recognizer and the default microphone.
 
@@ -212,7 +227,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 ## What "this" means
 
-"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. An event with no day said also means the screen. A title starting with "??" means the day, time or place may be wrong; the card and the event say why. If it could be one of 2 or 3 things, the card asks which, with a button for each, and stays 30 seconds. The event is already added, so you can ignore it; picking one corrects it and removes the "??". Times in another time zone are converted to Toronto time. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
+"On screen" means the screen, and "clipboard" or "what I copied" means the clipboard. A bare "this" means the screen for calendar events and questions ("explain this"), and the clipboard for everything else. An event with no day said also means the screen. A title starting with "??" means the day, time or place may be wrong; the card and the event say why. If it could be one of 2 or 3 things, the card asks which, with a button for each, and stays 20 seconds. The event is already added, so you can ignore it; picking one corrects it and removes the "??". Times in another time zone are converted to Toronto time. The clipboard is read only when your words point at it, and only calendar events send its text to Haiku.
 
 The screen is the whole monitor you were on, as it looked when you pressed the hotkey. It stays in memory, and is sent only if the request needs it.
 
@@ -264,7 +279,7 @@ Jarvis sends only what you ask for, once.
 
 "Copy text" uses Windows' own text recognition, so the picture never leaves the PC. It's very good on ordinary text, including small or light-on-dark. It's poor on code: short lines and underscores go missing.
 
-An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it. It closes after 30 seconds (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
+An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it or it is about to close. It closes [by its length](#using-it) (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
 ## Shortcuts
 
@@ -349,7 +364,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
-| How long an answer stays | `ANSWER_S` in `actions.py` |
+| How long cards stay | `ANSWER_S`, `LOOK_S` and `ASK_S` in `actions.py`, `CORNER_S` in `bar.py`, `LINGER_S` in `glass.py` |
 | Seconds before a Discord message is sent | `SEND_S` in `discord_chats.py` |
 | Shortcuts | `shortcuts.json`, or `DEFAULTS` in `shortcuts.py` for the built-in ones |
 | Examples on the "What can you do?" card | `phrases.py` |
@@ -397,6 +412,8 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
 `bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json` and `words.txt` stay on this PC.
+
+`cards.jsonl` records how each answer went away, to show which ones stay too long or too short: its kind, where it was, its time limit, how long it was up and hovered, and how it ended (timeout, ×, esc, click away, voice, pinned, button or replaced). It never has what the card said, and skips Discord, Muse and the 1 second confirmations.
 
 ## Problems found while building it
 

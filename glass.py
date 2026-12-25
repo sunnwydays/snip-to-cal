@@ -30,7 +30,7 @@ HOVER_MS, BACKDROP_MS = 75, 135
 COLLAPSE_MS = 100
 GLIDE_MS = 220     # a card moving to the corner
 RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
-UNPIN_S = 3         # an unpinned card goes this soon, or this long after the mouse leaves it
+LINGER_S = 3        # a card stays this long after the mouse leaves it, or after you unpin it
 PINNED_EVERY_MS = 400   # a pinned card can be up all day, so it looks behind itself less often
 PIN_BLUE = (10, 132, 255, 225)
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
@@ -52,6 +52,14 @@ def load_fonts():
     """Make the fonts in fonts/ usable by this app only. Call before the first window."""
     for font in FONTS.glob("*.ttf"):
         ctypes.windll.gdi32.AddFontResourceExW(str(font), 0x10, 0)  # 0x10 = private to this process
+
+
+def _cursor():
+    import win32api
+    try:
+        return win32api.GetCursorPos()
+    except win32api.error:      # the PC is locked
+        return 0, 0
 
 
 def make_dpi_aware():
@@ -1349,7 +1357,10 @@ class Card:
         self.pinned = False     # it stays until unpinned or closed
         self.on_pin = None      # on_pin(card): the pin was clicked
         self.on_closed = None
-        self._linger = 5        # seconds it stays once the mouse leaves
+        self.on_end = None      # on_end(why): it is closing, and how
+        self.hovered = 0        # seconds the mouse was on it on purpose
+        self._ticked = time.perf_counter()
+        self._still = None      # where the mouse was when it opened, until it moves
         self.working = threading.Lock()     # held while one of its buttons does its job
         self._thumbs = {}       # (picture, width, height) -> it at that size with round corners
         self._pin_hit = None    # (x0, y0, x1, y1)
@@ -1407,7 +1418,17 @@ class Card:
         w, h, x, y = self._place
         return x, y, w, h
 
-    def close(self, fade=True):
+    @property
+    def held_open(self):
+        """The mouse is on it on purpose. One that opened under the mouse isn't held until the mouse moves."""
+        if self._still:
+            x, y = _cursor()
+            if abs(x - self._still[0]) + abs(y - self._still[1]) > 4:
+                self._still = None
+        return self.hover and not self._still
+
+    def close(self, fade=True, why="button"):
+        """why, for the log: button, ×, timeout, esc, click away, voice or replaced."""
         if not self.shown:
             if not fade:
                 self.lw.destroy()
@@ -1421,6 +1442,8 @@ class Card:
                 pass
             self.timer = None
         self.lw.hide(fade=fade, destroy=True)
+        if self.on_end:
+            self.on_end(why)
         if self.on_closed:
             self.on_closed()
 
@@ -1438,8 +1461,7 @@ class Card:
         """You're done with it, so it goes soon, however long it had left when pinned."""
         self.pinned = False
         del self._live.EVERY_MS
-        self._linger = UNPIN_S
-        self.deadline = time.perf_counter() + UNPIN_S
+        self.deadline = self._ticked = time.perf_counter() + LINGER_S
         self.timer = self.root.after(500, self._tick)
         self._redraw(HOVER_MS)
 
@@ -2184,7 +2206,7 @@ class Card:
                 self.scroll(-self._page if event.y < middle else self._page)
                 return
         if key == ("close",):
-            self.close()
+            self.close(why="×")
         elif key == ("pin",):
             self.on_pin(self)
         elif key == ("seek",):
@@ -2239,11 +2261,13 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         self._quick = quick
+        self._still = _cursor()
 
         def start_timer():
             if self.timer or self.pinned or not close_after:
                 return
-            self.deadline = time.perf_counter() + close_after
+            self._ticked = time.perf_counter()
+            self.deadline = self._ticked + close_after
             self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)
 
         collapse = None
@@ -2328,10 +2352,12 @@ class Card:
     def _tick(self):
         self.timer = None
         now = time.perf_counter()
-        if self.hover and not self._quick:
-            self.deadline = max(self.deadline, now + self._linger)
+        if self.held_open and not self._quick:
+            self.deadline = max(self.deadline, now + LINGER_S)
+            self.hovered += max(0, now - self._ticked)
+        self._ticked = now
         if now >= self.deadline:
-            self.close(fade=not self._quick)
+            self.close(fade=not self._quick, why="timeout")
         else:
             left = int((self.deadline - now) * 1000) + 1
             self.timer = self.root.after(max(1, min(500, left)), self._tick)

@@ -5,6 +5,7 @@ credentials.json
 token.json
 captures/
 bar.jsonl
+cards.jsonl
 nicknames.json
 shortcuts.json
 corrections.json

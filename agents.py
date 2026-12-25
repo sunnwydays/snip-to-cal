@@ -417,7 +417,7 @@ def ask_agent(agent, question, project=None, image=None, new=False, mode=None):
             def again(how):     # it worked: VS Code is in front, so no card
                 done = ask_agent(agent, question, where or None, image, mode=how)
                 return None if done.ok else done
-            return Result(title, [line], ok=False, seconds=30, row=True, took_focus=True,
+            return Result(title, [line], ok=False, seconds=20, row=True, took_focus=True,
                           buttons=[("Replace", lambda: again("replace")), ("Append", lambda: again("append")),
                                    ("Cancel", lambda: None)])
         except (Problem, comtypes.COMError) as e:
