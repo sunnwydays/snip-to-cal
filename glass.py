@@ -1305,6 +1305,10 @@ def _hex_rgba(c, alpha=255):
     return (*rgb, alpha)
 
 
+# (narrowest, widest). "list" is anything with a header or rows, "text" a plain card known to need the room.
+CARD_WIDTHS = {"": (280, 410), "text": (410, 410), "list": (468, 468)}
+
+
 class Card:
     """True per-pixel alpha Liquid Glass result card (toast, confirmation, or bulleted list).
     With a parent it lives in that app (bar.py) and never takes focus.
@@ -1351,6 +1355,7 @@ class Card:
         self._pressed = None
         self._icon = None
         self._has_list = False
+        self.size = ""            # the least room it takes, a key of CARD_WIDTHS: set before show()
         self._live = LiveBackdrop(self.root, self._area, lambda: self._redraw(BACKDROP_MS), self.lw.animating)
         self._card_size = (0, 0)
         self._pos = (0, 0)
@@ -1522,8 +1527,7 @@ class Card:
         pad_x = px(20)
         pad_y = px(18)
         icon_col = px(40) if self._icon else 0
-        min_w = px(440 if self._has_list else 280)
-        max_w = px(468 if self._has_list else 410)
+        min_w, max_w = map(px, CARD_WIDTHS["list" if self._has_list else self.size])
         max_body = max_w - pad_x * 2 - icon_col
 
         f_header = gdi_font("semibold", px(TITLE_SIZE))

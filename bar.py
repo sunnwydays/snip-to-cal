@@ -336,9 +336,9 @@ class Bar:
                 self.left_at = time.time()
             self.close(give_back=False)
             if filling_in:  # VS Code is in front now, but its chat takes a few seconds to load
-                self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True)
+                self.show_card(actions.Result(f"Filling in {filling_in['agent']}…", seconds=90), pending=True, size="")
             elif left and not self._quick_control:
-                self.show_card(actions.Result(self.sent, seconds=30), pending=True)
+                self.show_card(actions.Result(self.sent, seconds=30), pending=True, size=self.sent_size)
 
     def _cursor_moved(self):
         self._reset_caret()
@@ -1417,6 +1417,7 @@ class Bar:
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
         corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
         self.sent_at, self.sent_middle = time.time(), not corner
+        self.sent_size = "" if wrong else router.card_size(text, call)
         if stay:
             self.request += 1
             self.typed += 1
@@ -1433,10 +1434,10 @@ class Bar:
             snipping = not asking_muse and actions.snip_phrase(text)
             fold_to = None
             if asking_muse:
-                self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True)
+                self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True, size=self.sent_size)
             elif not snipping and (wrong or not router.shows_itself(text, call)):
                 fold_to = self.show_card(actions.Result(text, seconds=30), pending=True,
-                                         spot=None if corner else self.spot(), from_bar=True)
+                                         spot=None if corner else self.spot(), from_bar=True, size=self.sent_size)
                 waiting = self.card
                 if not corner:
                     self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and waiting.shown
@@ -1579,9 +1580,10 @@ class Bar:
 
     # ---- card
 
-    def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False, into=None):
+    def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False, into=None, size=None):
         """pin makes it a pinned card. A pinned card given as pin is replaced by this one. into is a card that is up,
-        pinned or not, to show this on instead of a new one."""
+        pinned or not, to show this on instead of a new one. size is a key of CARD_WIDTHS; without it, a card that
+        replaces a loading one is never narrower than that was."""
         if result.outgoing:
             return self.show_outgoing(result)
         from_size = None
@@ -1589,6 +1591,10 @@ class Bar:
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
             from_size = previous._card_size
         card = into or Card(self.root, spot)
+        if size is not None:
+            card.size = size
+        elif not into and previous and previous.shown and previous._icon == "busy":
+            card.size = previous.size
         if not into:
             self.voice_card = card      # the newest answer, which you can talk to
         card.arrange, card.on_pin = self.arrange, self.toggle_pin

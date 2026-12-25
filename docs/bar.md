@@ -91,7 +91,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 **Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing), **PC** ([how busy it is](#pc-stats)) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
-You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card expands to fit a wider or taller answer. These animations run even when Windows animation effects are off.
+You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card starts as wide as its answer will be when the app can tell from the request, so it only grows taller. Requests that need Haiku start small and widen. An answer is never narrower than its loading card. These animations run even when Windows animation effects are off.
 
 Buttons, chips and rows light up under the pointer. Press and release on the same control to use it. Drag away before releasing to cancel. If search results change while you're pressing a row, the click is cancelled.
 

@@ -678,6 +678,35 @@ def shows_itself(text, call=None):
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 
 
+def card_size(text, call=None):
+    """How wide the answer's card will be, a key of glass.CARD_WIDTHS, so the loading card can start at that width.
+    "" when it is a short message or not known yet."""
+    try:
+        if not call and corrections.is_correction(text):
+            return ""
+        if not call and (muse.parse(text) is not None or discord_chats.parse(text) is not None):
+            return "list"
+        calls = [call] if call else _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return ""
+    if not calls:
+        return ""
+    if len(calls) > 1:      # merge() lists them
+        return "list"
+    name, args = calls[0]
+    if (name in ("read_notes", "read_schedule", "add_note", "complete_note", "show_help", "answer", "ask_screen",
+                 "tell_joke", "check_discord", "send_discord")
+            or name == "pc_info" and args.get("show", "usage") not in ("battery", "storage")
+            or name == "close_tabs" and args.get("which") != "current"
+            or name == "set_brightness" and args.get("level") is None and args.get("change") is None):
+        return "list"
+    if (name in ("show_clipboard", "list_reminders", "list_windows", "audio_info")
+            or name == "control_media" and args.get("action", "info") == "info"
+            or name == "app_volume" and not args.get("app")):
+        return "text"
+    return ""
+
+
 def needs_haiku(text, call=None):
     """Whether working out the request takes Haiku, so it starts in the corner."""
     if call:
