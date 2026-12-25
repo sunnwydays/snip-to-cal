@@ -1319,6 +1319,8 @@ def control_media(action="info", app=None, seconds=None):
         return _nothing_playing(app)
     if action == "show":
         return Player(now).do("show")
+    if action == "speed" and not seconds:
+        return Result("Say how fast, like “1.5x speed”", ok=False)
     if action in ("speed", "faster", "slower"):
         return Player(now).say_speed(seconds if action == "speed" else action)
 
@@ -1329,6 +1331,25 @@ def control_media(action="info", app=None, seconds=None):
     state = " · ".join(filter(None, (_player(now.app_id), "" if now.playing else "paused", where)))
     return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20,
                   icon="media", live=live, player=Player(now))
+
+
+SPEED_NAMES = {"normal": 1, "regular": 1, "default": 1, "original": 1, "reset": 1, "half": 0.5, "double": 2, "one": 1,
+               "two": 2, "three": 3}
+# What can be around a speed without making it about something else
+SPEED_FILLER = set("""speed video videos song track music podcast lecture audio youtube playback playing play watch set put
+    change make turn switch go get bring it this that the my a to at in on of back up down x × times now again""".split())
+
+
+def _speed_in(words):
+    """The speed asked for, in any word order: "1.5x speed", "video normal speed". None if it's about anything else."""
+    said = re.findall(r"\d+(?:\.\d+)?|\.\d+|×|[^\W\d_]+|\S", re.sub(r"(?<=\w)-(?=\w)", " ", words))
+    rates = [w for w in said if w in SPEED_NAMES or w[-1].isdigit()]
+    if len(rates) != 1 or any(w not in SPEED_FILLER for w in said if w != rates[0]):
+        return None
+    rate = float(SPEED_NAMES.get(rates[0], rates[0]))
+    # "play it at 1.5" is a speed too, but "play it at 5" isn't
+    plays_at = "at" in said and ("play" in said or "watch" in said) and rate <= SPEEDS[1]
+    return rate if "speed" in said or "x" in said or "×" in said or plays_at else None
 
 
 def media_phrase(words):
@@ -1347,14 +1368,9 @@ def media_phrase(words):
         return call("faster")
     if match(rf"(?:play |make )?(?:it |{thing} )?(?:a (?:bit|little) )?slower|slow (?:it |{thing} )?down(?: {thing})?"):
         return call("slower")
-    named = {"normal": 1, "regular": 1, "half": 0.5, "double": 2, "one": 1, "two": 2, "three": 3}
-    rate = rf"(\d+(?:\.\d+)?|\.\d+|{'|'.join(named)})(?: ?(?:x|×|times))?"
-    start = r"(?:(?:set|change|put|make|turn) )?(?:the |it |this )?"
-    m = match(rf"(?:(?:play|watch|set|put|go)(?: (?:it|this|{thing}))?(?: back)?(?: at| to| in)? |back to )?(?:the )?{rate} ?speed") or \
-        match(rf"{start}(?:(?:video|playback) )?speed(?: of {thing})?(?: back)?(?: to| at)? {rate}") or \
-        match(rf"(?:play|watch)(?: (?:it|this|{thing}))? (?:at|in) {rate}")
-    if m:
-        return call("speed", seconds=float(named.get(m[1], m[1])))
+    rate = _speed_in(words)
+    if rate:
+        return call("speed", seconds=rate)
     length = r"(\d+|a|an) ?(s|secs?|seconds?|m|mins?|minutes?)"
     back = match(rf"(?:go|skip|jump) back(?: by)? {length}|rewind(?: by)? {length}")
     m = back or match(rf"(?:skip|jump|go)(?: ahead| forward)(?: by)? {length}|fast forward(?: by)? {length}|"

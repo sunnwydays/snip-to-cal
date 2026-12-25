@@ -46,7 +46,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "mute Discord", "Brave volume 30", "turn Spotify down" | Changes [that app only](#app-volumes) | No for an app's name |
 | "brightness 40", "dim my left monitor", "what's my brightness" | Sets or shows [screen brightness](#brightness) | No for these forms |
 | "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
-| "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. "Faster" and "slower" go by 0.25 | No for these forms |
+| "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. The words can be in any order. "Faster" and "slower" go by 0.25 | No for these forms |
 | "go to the video", "switch to the music", "show me the video" | Goes to the window or tab that is playing | No for these forms |
 | "PC stats", "what's using my RAM", "CPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
 | "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |

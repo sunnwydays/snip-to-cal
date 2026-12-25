@@ -195,12 +195,15 @@ TOOLS = [
           show={"type": "string", "enum": actions.PC_INFO,
                 "description": "'usage' for how busy it is, 'memory' or 'cpu' for which apps take the most of it"}),
     _tool("show_clipboard", "Show the last things the user copied, to copy one again.", strict=False),
-    _tool("control_media", "Show what is playing, or control it: one app's playback, or skipping within it. Plain "
+    _tool("control_media", "Show what is playing, or control it: one app's playback, skipping within it, its "
+                           "speed, or going to its window. Speed is never volume. Plain "
                            "pause, next and previous are control_pc.", strict=False,
-          action={"type": "string", "enum": ["info", *media.ACTIONS, "skip", "go_to"],
-                  "description": "'skip' moves by seconds, 'go_to' goes to a time in it"},
+          action={"type": "string", "enum": ["info", *media.ACTIONS, "skip", "go_to", "speed", "faster", "slower", "show"],
+                  "description": "'skip' moves by seconds, 'go_to' goes to a time in it, 'speed' sets how fast it "
+                                 "plays, 'show' switches to its window or tab"},
           app={**OPT, "description": "The app or site, only if they name one. Else null"},
-          seconds={"type": ["number", "null"], "description": "For skip, below 0 to go back. For go_to, the time"}),
+          seconds={"type": ["number", "null"], "description": "For skip, below 0 to go back. For go_to, the time. "
+                                                                   "For speed, the speed: 1 is normal"}),
     _tool("answer", "Answer on a card: arithmetic, unit conversions, and short facts that don't change over time. "
                     "Anything current or local is search_web.", strict=False,
           expression={**STR, "description": "For sums and conversions, a Python expression to work out, e.g. "
@@ -300,6 +303,8 @@ Examples:
 - "what was the thing I copied earlier" -> show_clipboard
 - "stop the YouTube video" -> control_media action "pause", app "YouTube", seconds null
 - "I missed that, back it up half a minute" -> control_media action "skip", app null, seconds -30
+- "have this video run at one and a half" -> control_media action "speed", app null, seconds 1.5
+- "he talks too slowly" -> control_media action "faster", app null, seconds null
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
 - "let Alex know I'm running late" -> send_discord to "Alex", message "I'm running late"
 - "see if Alex wrote back" -> check_discord who "Alex"
