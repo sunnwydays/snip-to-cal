@@ -16,7 +16,7 @@ import shortcuts
 
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 TIMER = "timer"
-MEDIA, COPY = "media", "copy"
+MEDIA, PC, COPY = "media", "pc", "copy"
 PERSON = "person"
 MAX_PEOPLE = 5
 MAX_APPS = 3
@@ -54,6 +54,7 @@ START = [
     Row(SCHEDULE, "Today", call=("read_schedule", {"date": "today", "days": 1})),
     Row(LIST, "Todo", call=("read_notes", {"category": "Todo", "search": None, "open_only": False})),
     Row(MEDIA, "Media", call=("control_media", {"action": "info", "app": None, "seconds": None})),
+    Row(PC, "PC", call=("pc_info", {"show": "usage"})),
     Row(COPY, "Copy text", ask="copy text", call=("copy_text", {})),
 ]
 

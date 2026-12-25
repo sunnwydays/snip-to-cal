@@ -869,6 +869,8 @@ def _render_icon(name, size, color):
     elif name == "media":
         d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
         d.polygon([(p(x), p(y)) for x, y in ((10.0, 8.4), (16.0, 12.0), (10.0, 15.6))], fill=color)
+    elif name == "pc":      # a pulse line
+        poly([(3.2, 12.4), (7.4, 12.4), (10.2, 5.0), (13.8, 19.0), (16.6, 12.4), (20.8, 12.4)])
     elif name == "copy":    # one sheet in front of another
         d.rounded_rectangle((p(8.4), p(8.4), p(20.2), p(20.2)), radius=p(2.8), outline=color, width=sw)
         poly([(5.4, 15.4), (3.8, 14.0), (3.8, 5.4), (5.4, 3.8), (14.0, 3.8), (15.4, 5.4)])
