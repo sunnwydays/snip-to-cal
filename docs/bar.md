@@ -244,7 +244,7 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 Messages and names stay out of `bar.jsonl`, saved corrections and what Haiku picked before. The wordings above never leave the PC. Looser ones ("let Alex know I'm late") go to Haiku, which sees your words but never a received message. If Haiku can't be reached or picks another tool, your words are logged like any other request.
 
-Discord doesn't allow client mods or automating a normal account, and could close one for it. Jarvis sends only what you ask for, once.
+Jarvis sends only what you ask for, once.
 
 **How it connects.** BetterDiscord plugins can't be called from outside, so the plugin keeps a request open to a small server in Jarvis on `127.0.0.1`, and the reply to it is the next job. The port and a secret key are in `%LOCALAPPDATA%\Jarvis\Discord\link.json`, new each time Jarvis starts. Web pages are refused. A Discord update can break the plugin; the card then says what is missing.
 
