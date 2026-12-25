@@ -1655,7 +1655,7 @@ class Card:
                 now = self.player.now
                 spare = 0 if any(icon == "undo" for icon, _, _ in self._tools) else px(28)   # it comes with a press
                 title = fit_text_gdi(now.title or "Something without a title", f_header, max_body - close_reserve - spare)
-                who = fit_text_gdi(" · ".join(x for x in (now.artist, self.player.app) if x), f_bullet,
+                who = fit_text_gdi(self.player.trouble or " · ".join(x for x in (now.artist, self.player.app) if x), f_bullet,
                                    max_body - close_reserve - spare - px(16))
                 content_w = max_body
                 ops.append(("media", y, title, who, item[1]))

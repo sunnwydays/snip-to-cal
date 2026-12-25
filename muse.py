@@ -62,7 +62,7 @@ def exchange(wait=75, **data):
 
 
 def video_speed(title, rate=None):
-    """The speed of the YouTube video with this title, after setting it if a rate is given. Else {"error": ...}."""
+    """The speed of what plays in Brave with this title, after setting it if a rate is given. Else {"error": ...}."""
     # An extension from before this existed only sees openTab, and says that tab is closed
     return exchange(wait=5, speed={"title": title, "rate": rate}, openTab=-1)
 

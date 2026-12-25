@@ -162,9 +162,9 @@ This covers any app that shows up in Windows' media controls, such as Spotify or
 
 Click the title to go to the window it plays in, and in a browser to its tab, even on another desktop.
 
-The card follows along when you pause or change video in the app itself. Pin it to keep it while you watch. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
+The card follows along when you pause or change video in the app itself. Every press keeps it up for at least 20 more seconds; pin it to keep it while you watch. If something doesn't work, the line under the title says so for a moment. This card doesn't listen for “okay” or “undo”, since the microphone hears the video too. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
 
-**Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Jarvis extension](muse.md#video-speed) does, and only on YouTube. Elsewhere the row is dimmed. It can't change while Muse is answering a question.
+**Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Jarvis extension](muse.md#video-speed) does it in the page, on any site. The row is dimmed when it can't find the video. It can't change while Muse is answering a question.
 
 Plain "pause", "next" and "previous" still press the media key, so they're instant.
 

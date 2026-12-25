@@ -56,6 +56,7 @@ SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
+TROUBLE_MS = 4000           # how long a media card says what went wrong
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
@@ -1601,7 +1602,7 @@ class Bar:
         if not into:
             self.voice_card = card      # the newest answer, which you can talk to
         card.arrange, card.on_pin = self.arrange, self.toggle_pin
-        if VOICE_DISMISS_S:
+        if VOICE_DISMISS_S and not result.player:
             card.voice_tips = {"pin": ("Say “pin that”", "Say “unpin”"),
                                "undo": ("Say “Undo”", "Say “Undo”"),
                                "open": ("Say “open in browser”",) * 2,
@@ -1672,13 +1673,24 @@ class Bar:
                     if not res.ok:
                         tone(False)
                         player.pressed = 0      # it didn't happen, so ask again now
-                        self.show_card(res, spot=card.spot)
+                        if do == "speed":
+                            player.speed = None
+                        player.trouble = res.title      # on the card, as one of its own would take its place
+                        if card.shown:
+                            card._redraw(HOVER_MS)
+                        self.root.after(TROUBLE_MS, over, res.title)
                         return
                     if do == "show":
                         return
                     new, result.undo = not result.undo, res.undo
                     if new and card.shown and card.player is player:
                         card.update(build)
+
+                def over(said):
+                    if player.trouble == said:
+                        player.trouble = ""
+                        if card.shown:
+                            card._redraw(HOVER_MS)
                 self.root.after(0, show)
             threading.Thread(target=work, daemon=True).start()
 
@@ -2118,7 +2130,8 @@ class Bar:
                 return
             self._listen_for_dismissal(card)
 
-        if not VOICE_DISMISS_S or not eligible():
+        # The microphone hears what is playing too, and an "okay" in a video would close its own card
+        if not VOICE_DISMISS_S or card.player or not eligible():
             return
         stop, heard = threading.Event(), []
 

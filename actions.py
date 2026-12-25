@@ -1176,8 +1176,9 @@ class Player:
         self.pressed = 0        # when, as the app needs a moment before it reports the change
         self.owed = 0           # seconds scrolled but not sent yet
         self.browser = any(b in media.plain(now.app_id) for b in media.BROWSERS)
-        # Windows can't set a browser's speed, so our extension does, on YouTube. None while it can't be changed
+        # Windows can't set a browser's speed, so our extension does. None while it can't be changed
         self.speed = _speed.get(now.title)
+        self.trouble = ""       # what went wrong with the last press, shown for a moment
         self._tries = 0
         self._reported = None   # the speed Windows last gave
 
@@ -1216,9 +1217,9 @@ class Player:
 
     def _set_speed(self, title, rate):
         was = _speed.get(title)
-        if not self._ask(title, rate):
-            return Result("Couldn't change the speed", ["It works on YouTube, through the Jarvis extension in Brave"],
-                          ok=False)
+        got = self._ask(title, rate)
+        if got != rate:
+            return Result("This site keeps its own speed" if got else "Couldn't change the speed", ok=False)
         name = f"Speed {rate:g}×"
         return Result(name, seconds=2, changed=f"“{name}” was already done",
                       undo=(lambda: self._set_speed(title, was)) if was else None)
@@ -1257,6 +1258,7 @@ class Player:
         to = self.now.where()
         if action in ("skip", "go_to"):
             to = max(0, min(to + amount if action == "skip" else amount, self.now.length))
+        self.trouble = ""
         if action == "speed":
             self.speed = amount
         playing = {"play": True, "pause": False}.get(action, self.now.playing)
