@@ -109,6 +109,7 @@ module.exports = class JarvisLink {
     const guild = this.store('GuildStore').getGuild(channel.guild_id);
     return {
       id: channel.id, user: null, kind: 'channel', title: `#${channel.name}`, handle: guild?.name || 'server', names: [],
+      guild: channel.guild_id,
     };
   }
 

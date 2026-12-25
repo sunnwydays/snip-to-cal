@@ -1974,6 +1974,10 @@ class Bar:
                 card.tool("open", "Open Muse", lambda: press(result.chat, "Open Muse"))
                 if card.voice_tips:
                     card.voice_tips["open"] = ("Say “open in browser”",) * 2
+            if result.discord:
+                card.tool("open", "Show in Discord", lambda: press(result.discord, "Show in Discord"))
+                if card.voice_tips:
+                    card.voice_tips["open"] = ("Say “show in Discord”",) * 2
             if result.undo:
                 card.tool("undo", "Undo", undo)
         seconds = result.seconds
@@ -2089,7 +2093,8 @@ class Bar:
             self.outgoing.remove(card)
             self.restack()
             if message.cancel():
-                self.show_card(actions.Result("Cancelled, nothing was sent", ok=False, seconds=4, unlogged=True))
+                self.show_card(discord_chats.linked(
+                    actions.Result("Cancelled, nothing was sent", ok=False, seconds=4, unlogged=True), message.chat))
 
         def build():
             card.label(result.title, bold=True)
@@ -2097,6 +2102,9 @@ class Bar:
             card.label(f"Sending in {math.ceil(left)}" if left > 0 else "Sending…", fg=DIM, size=CAPTION_SIZE)
             if left > 0:
                 card.buttons([("Cancel", card.close)])
+            if result.discord:      # the card stays, as closing it would cancel the message
+                card.tool("open", "Show in Discord",
+                          lambda: threading.Thread(target=result.discord, daemon=True).start())
 
         def tick():
             nonlocal left, last

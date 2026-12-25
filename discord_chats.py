@@ -6,6 +6,7 @@ logged, saved or repeated by "again". Received messages are only shown: nothing 
 import datetime as dt
 import difflib
 import json
+import os
 import re
 import threading
 from pathlib import Path
@@ -86,7 +87,7 @@ def run(asked):
     except (Offline, Lost, Failed) as e:
         result = trouble(e, asked["do"])
     result.unlogged = True
-    return result
+    return linked(result)
 
 
 def uses(calls):
@@ -107,16 +108,28 @@ def trouble(e, do="send"):
     so = "I couldn’t check." if checking else "Nothing was sent."
     if isinstance(e, Offline):
         return Result("Can’t reach Discord", [f"{so} Open Discord, then ask again."], ok=False, seconds=12,
-                      buttons=[("Open Discord", _open_discord)], unlogged=True)
+                      buttons=[("Open Discord", show)], unlogged=True)
     if isinstance(e, Lost):
         return Result("Discord didn’t answer", [f"{so} Try again in a moment."], ok=False, seconds=12, unlogged=True)
     return Result("Couldn’t check Discord" if checking else "Discord couldn’t do that", [str(e)], ok=False, seconds=12,
                   unlogged=True)
 
 
-def _open_discord():
+def show(chat=None):
+    """Switch to Discord, starting it if need be, and go to the chat if there is one. None unless it couldn't."""
     import actions
-    actions.open_app("Discord")
+    opened = actions.open_app("Discord")
+    if not opened.ok:
+        return opened
+    if chat and chat.get("id"):     # a server channel also needs its server's id
+        os.startfile(f"discord://-/channels/{chat.get('guild') or '@me'}/{chat['id']}")
+    return None
+
+
+def linked(result, chat=None):
+    """Give a card its "Show in Discord" arrow, to the chat it is about. One it already has is kept."""
+    result.discord = result.discord or (lambda: show(chat))
+    return result
 
 
 # ---------------------------------------------------------------- names
@@ -262,13 +275,16 @@ class Outgoing:
     def take_back(self):
         """For "undo" said while the countdown runs."""
         if self.cancel():
-            return Result("Cancelled, nothing was sent", ok=False, seconds=4)
-        return Result("Too late to stop it", ["It is being sent."], ok=False)
+            return linked(Result("Cancelled, nothing was sent", ok=False, seconds=4), self.chat)
+        return linked(Result("Too late to stop it", ["It is being sent."], ok=False), self.chat)
 
     def go(self):
         """Send it, once. The countdown on the card calls this."""
         if not self._move("sent"):
             return None
+        return linked(self._send(), self.chat)
+
+    def _send(self):
         to = self.chat["title"]
         unsure = Result(f"Not sure it reached {to}", ["It may have gone through. Check Discord before sending it again."],
                         ok=False, seconds=30, unlogged=True)
@@ -285,6 +301,9 @@ class Outgoing:
         return Result(f"Sent to {to}", undo=lambda: self.delete(sent["message"]), seconds=8, unlogged=True)
 
     def delete(self, message):
+        return linked(self._delete(message), self.chat)
+
+    def _delete(self, message):
         try:
             discord_link.ask("delete", timeout=10, channel=self.chat["id"], message=message)
         except (Offline, Failed, Lost):
@@ -299,7 +318,7 @@ def confirm(chat, text):
     if not chat["id"]:      # a friend you have no chat with yet
         chat = {**chat, "id": discord_link.ask("open", user=chat["user"])}
     outgoing = Outgoing(chat, text)
-    return Result(f"To {who(chat)}", body=text, outgoing=outgoing, unlogged=True)
+    return linked(Result(f"To {who(chat)}", body=text, outgoing=outgoing, unlogged=True), chat)
 
 
 def send(rest=None, name=None, text="", chat=None):
@@ -332,9 +351,9 @@ def which(hits, exact, name, act, quote="", do="send", title=""):
     """Ask which chat was meant. Nothing happens until one is clicked."""
     def picked(chat):
         try:
-            return act(chat)
+            return linked(act(chat), chat)
         except (Offline, Lost, Failed) as e:
-            return trouble(e, do)
+            return linked(trouble(e, do), chat)
     more = len(hits) - MAX_CHOICES
     lines = [f"“{quote}”"] if quote else []
     if more > 0:
@@ -372,6 +391,10 @@ def check(name=None, chat=None):
 
 
 def check_chat(chat):
+    return linked(_read(chat), chat)
+
+
+def _read(chat):
     to = chat["title"]
     if not chat["id"]:
         return Result(f"Nothing from {to}", ["You have no chat with them yet."], seconds=8, unlogged=True)
@@ -404,6 +427,7 @@ def check_all():
             detail = f"{by}{short(last['text'])} · {when(last['at'])}"
         entries.append((f"{c['title']} · {c['unread']} new", detail, None, []))
     more, n = got["total"] - len(entries), got["total"]
-    return Result(f"{n} chat{'s' if n > 1 else ''} with new messages", [f"+ {more} more"] if more > 0 else [],
+    card = Result(f"{n} chat{'s' if n > 1 else ''} with new messages", [f"+ {more} more"] if more > 0 else [],
                   entries=entries, unlogged=True,
                   seconds=reading_time(" ".join(f"{e[0]} {e[1]}" for e in entries)))
+    return linked(card, got["chats"][0] if n == 1 else None)

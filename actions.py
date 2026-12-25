@@ -111,6 +111,7 @@ class Result:
     unlogged: bool = False      # nothing about it is logged, not even its title
     player: object = None       # a Player, for a card with media controls
     outgoing: object = None     # a message that sends itself unless cancelled: discord_chats.Outgoing
+    discord: object = None      # a function that brings Discord up, for the card's "Show in Discord" arrow
     info: bool = False          # it tells you something you asked, however short, so it isn't gone in a second
     watched: bool = False       # you were looking when it came, so it needs no extra time in the corner
 

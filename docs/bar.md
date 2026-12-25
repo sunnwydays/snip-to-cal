@@ -258,6 +258,8 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 **Typing it.** `d` then Space lists the people and groups you talked to last, and matches as you type a name. Tab puts the selected one in the bar, so everything after that is the message. Enter with no message shows what's new from them, and Backspace at the start goes back to the list. When a name could be several people, each gets a row with their username, newest chat first, and Enter sends to the selected one. Dictated words wait for your Enter in that case.
 
+**Show in Discord.** The arrow at the top of any Discord card, or saying "show in Discord", switches to Discord (starting it if it's closed) and goes to the chat the card is about. Opening a chat there marks it as read.
+
 **Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
 
 ```json
