@@ -869,6 +869,23 @@ def _render_icon(name, size, color):
     elif name == "media":
         d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
         d.polygon([(p(x), p(y)) for x, y in ((10.0, 8.4), (16.0, 12.0), (10.0, 15.6))], fill=color)
+    elif name in ("play", "next", "previous"):      # joints drawn over the fill, to round its corners
+        shape = [(8.2, 5.4), (19.0, 12.0), (8.2, 18.6)] if name == "play" else [(5.4, 6.2), (15.0, 12.0), (5.4, 17.8)]
+        d.polygon([(p(x), p(y)) for x, y in shape], fill=color)
+        poly(shape + shape[:1])
+        if name != "play":
+            line(18.8, 5.8, 18.8, 18.2, w=sw_bold)
+        if name == "previous":
+            img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    elif name == "pause":
+        for x in (6.4, 13.8):
+            d.rounded_rectangle((p(x), p(4.8), p(x + 3.8), p(19.2)), radius=p(1.3), fill=color)
+    elif name in ("ahead", "back"):     # most of a circle, with an arrowhead at the top. The number goes inside
+        thin = max(2, int(round(1.4 * N / 24.0)))
+        d.arc((p(2.4), p(3.4), p(21.6), p(22.6)), 312, 630, fill=color, width=thin)
+        d.polygon([(p(x), p(y)) for x, y in ((11.6, 0.8), (16.2, 4.1), (11.6, 7.4))], fill=color)
+        if name == "back":
+            img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     elif name == "pc":      # a pulse line
         poly([(3.2, 12.4), (7.4, 12.4), (10.2, 5.0), (13.8, 19.0), (16.6, 12.4), (20.8, 12.4)])
     elif name == "copy":    # one sheet in front of another
@@ -1347,6 +1364,10 @@ class Card:
         self._scroll_max = 0
         self._page = 1
         self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
+        self.following = False    # something keeps its player up to date
+        self.player = None        # what the media controls on it show: actions.Player
+        self._seek_hit = None     # (x0, y0, x1, y1, bar's left, bar's right) of its timeline
+        self._seek_x = 0          # where the mouse is on it
         self._quick = False
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self.dismissible = False
@@ -1465,6 +1486,13 @@ class Card:
     def label(self, text, fg=FG, bold=False, size=None):
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
         self._items.append(("label", text, fg, bold, size))
+
+    def media(self, player, control):
+        """What is playing, its timeline and its buttons: control(action, seconds). It keeps one size, whatever the
+        app allows, so nothing moves under the mouse."""
+        self.player = player
+        self.size = self.size or "text"
+        self._items.append(("media", control))
 
     def tool(self, icon, name, fn):
         """A small button at the top right. Its name shows under it on hover."""
@@ -1604,6 +1632,14 @@ class Card:
                 content_w = max(content_w, steady_width(item[1], fnt))
                 ops.append(("clock", y, item[1], fnt))
                 y += fnt.height + px(2)
+            elif kind == "media":
+                now = self.player.now
+                spare = 0 if any(icon == "undo" for icon, _, _ in self._tools) else px(28)   # it comes with a press
+                title = fit_text_gdi(now.title or "Something without a title", f_header, max_body - close_reserve - spare)
+                who = fit_text_gdi(" · ".join(x for x in (now.artist, self.player.app) if x), f_bullet, max_body)
+                content_w = max_body
+                ops.append(("media", y, title, who, item[1]))
+                y += f_header.height + px(4) + f_bullet.height + px(14 + 16 + 12 + 44 + 2)
             elif kind == "separator":
                 y += px(8)
                 ops.append(("divider", y))
@@ -1716,7 +1752,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule", "timer"):
+            elif self._icon in ("list", "schedule", "timer", "media"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))
@@ -1724,7 +1760,7 @@ class Card:
         draw = ImageDraw.Draw(canvas)
         text_ops = []
         self._btn_hits = []
-        self._close_hit = self._pin_hit = self._track = None
+        self._close_hit = self._pin_hit = self._track = self._seek_hit = None
         self._tool_hits = []
         tips = {}       # hover key -> (name, box) of the small buttons
         btn_global_idx = 0
@@ -1858,6 +1894,14 @@ class Card:
                 col = _hex_rgba(fg, 250 if fg == FG else 240)
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
+            elif kind == "media":
+                _, oy, title, who, control = op
+                text_ops += [(bx_start, pad + oy, title, f_header, PRIMARY),
+                             (bx_start, pad + oy + f_header.height + px(4), who, f_bullet, SECONDARY)]
+                top = pad + oy + f_header.height + px(4) + f_bullet.height + px(14)
+                text_ops += self._draw_media(canvas, ox, body_right, top, control)
+                btn_global_idx = len(self._btn_hits)
+                draw = ImageDraw.Draw(canvas)
             elif kind == "check":
                 _, oy, bh, i = op
                 size = px(18)
@@ -1933,7 +1977,88 @@ class Card:
             x, y = min((x0 + x1 - w) // 2, pad + card_w - px(6) - w), y1 + px(5)
             draw_glass_pill(img, x, y, w, h, h // 2, fill=(22, 24, 34, 248), border=(255, 255, 255, 60))
             img = render_gdi_texts(img, [(x + px(8), y + px(4), name, f_footer, PRIMARY)])
+        if self._hover_key == ("seek",) and self._seek_hit:     # the time a click would go to
+            name = self.player.clock(self._seek_to())
+            w, h = f_footer.measure(name) + px(16), f_footer.height + px(8)
+            x, y = self._seek_x - w // 2, self._seek_hit[1] - h
+            draw_glass_pill(img, x, y, w, h, h // 2, fill=(22, 24, 34, 248), border=(255, 255, 255, 60))
+            img = render_gdi_texts(img, [(x + px(8), y + px(4), name, f_footer, PRIMARY)])
         return img
+
+    def _draw_media(self, canvas, left, right, y, control):
+        """The timeline, then skips back, previous, play, next and skips ahead. Returns the text to draw."""
+        px, now, texts = self.px, self.player.now, []
+        fnt = gdi_font("regular", px(CAPTION_SIZE))
+        mid = y + px(8)
+        bar0, bar1 = left, right
+        if now.length:
+            end = self.player.clock(now.length)
+            wide = steady_width(end, fnt)       # the time so far is never wider, so the bar stays still
+            at = self.player.clock(now.where())
+            ty = mid - fnt.height // 2
+            texts += steady_ops(left + wide - steady_width(at, fnt), ty, at, fnt, SECONDARY)
+            texts += steady_ops(right - wide, ty, end, fnt, SECONDARY)
+            bar0, bar1 = left + wide + px(10), right - wide - px(10)
+        hov = self._hover_key == ("seek",) and now.can_seek
+        tall = px(6 if hov else 4)
+        draw_glass_pill(canvas, bar0, mid - tall // 2, bar1 - bar0, tall, tall // 2, fill=(255, 255, 255, 52))
+        if now.length:
+            done = round((bar1 - bar0) * now.where() / now.length)
+            draw_glass_pill(canvas, bar0, mid - tall // 2, max(tall, done), tall, tall // 2, fill=(255, 255, 255, 235))
+            if hov:
+                knob = px(12)
+                x = self._seek_x if self._pressed == ("seek",) else bar0 + done
+                draw_glass_pill(canvas, x - knob // 2, mid - knob // 2, knob, knob, knob // 2, fill=(255, 255, 255, 255))
+        if now.can_seek:
+            self._seek_hit = (bar0 - px(4), mid - px(9), bar1 + px(4), mid + px(9), bar0, bar1)
+
+        def state(fn, x, top, w, h):
+            """(mouse over it, held down) for a button, which can be clicked from now on."""
+            key = ("btn", len(self._btn_hits))
+            self._btn_hits.append((x, top, x + w, top + h, fn))
+            return self._hover_key == key, self._hover_key == key == self._pressed
+
+        big, small, gap = px(44), px(34), px(8)
+        cx, cy = (left + right) // 2, y + px(16 + 12 + 22)
+        part = min(px(40), ((right - left - big) // 2 - gap - small - px(10)) // 3)
+
+        def skips(x, icon, amounts):
+            draw_glass_pill(canvas, x, cy - small // 2, part * 3, small, small // 2, fill=(255, 255, 255, 22),
+                            border=(255, 255, 255, 46), top_sheen=(255, 255, 255, 80))
+            number = gdi_font("semibold", px(10))
+            for i, amount in enumerate(amounts):
+                x0, bright = x + i * part, 90
+                if now.can_seek:
+                    over, down = state(lambda amount=amount: control("skip", amount), x0, cy - small // 2, part - 1, small)
+                    bright = 255 if over else 215
+                    if over:
+                        draw_glass_pill(canvas, x0 + px(2), cy - small // 2 + px(2), part - px(4), small - px(4),
+                                        small // 2, fill=(255, 255, 255, 76 if down else 44))
+                mx, text = x0 + part // 2, str(abs(amount))
+                draw_icon(canvas, icon, mx, cy - px(1), px(25), color=(255, 255, 255, bright))
+                texts.append((mx - number.measure(text) // 2, cy - number.height // 2 + px(1), text, number,
+                              (255, 255, 255, bright)))
+
+        skips(left, "back", (-30, -10, -5))
+        x = cx - big // 2 - gap - small
+        for action, x in (("previous", x), ("next", cx + big // 2 + gap)):
+            over, down = state(lambda action=action: control(action), x, cy - small // 2, small, small)
+            if over:
+                draw_glass_pill(canvas, x, cy - small // 2, small, small, small // 2,
+                                fill=(255, 255, 255, 76 if down else 44))
+            draw_icon(canvas, action, x + small // 2, cy, px(18), color=(255, 255, 255, 255 if over else 225))
+        action = "pause" if now.playing else "play"
+        over, down = state(lambda: control(action), cx - big // 2, cy - big // 2, big, big)
+        draw_glass_pill(canvas, cx - big // 2, cy - big // 2, big, big, big // 2,
+                        fill=(255, 255, 255, 190 if down else 255 if over else 232), border=(255, 255, 255, 255))
+        draw_icon(canvas, action, cx, cy, px(22), color=(14, 16, 24, 255))
+        skips(right - part * 3, "ahead", (5, 10, 30))
+        return texts
+
+    def _seek_to(self):
+        """The time under the mouse on the timeline."""
+        *_, bar0, bar1 = self._seek_hit
+        return self.player.now.length * max(0, min(1, (self._seek_x - bar0) / (bar1 - bar0)))
 
     def _hit_at(self, x, y):
         for name, box in (("close", self._close_hit), ("pin", self._pin_hit)):
@@ -1942,6 +2067,8 @@ class Card:
         for i, box in self._tool_hits:
             if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
                 return ("tool", i)
+        if self._seek_hit and self._seek_hit[0] <= x <= self._seek_hit[2] and self._seek_hit[1] <= y <= self._seek_hit[3]:
+            return ("seek",)
         for i, (x0, y0, x1, y1, _) in enumerate(self._btn_hits):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return ("btn", i)
@@ -1959,6 +2086,10 @@ class Card:
         w, h = self._card_size
         self.hover = 0 <= event.x - self.pad < w and 0 <= event.y - self.pad < h
         key = self._hit_at(event.x, event.y)
+        if key == ("seek",):
+            self._seek_x = max(self._seek_hit[4], min(self._seek_hit[5], event.x))
+            if key == self._hover_key:      # its time follows the mouse
+                self._redraw()
         if key != self._hover_key:
             self.root.configure(cursor="hand2" if key else "")
             self._hover_key = key
@@ -1993,6 +2124,10 @@ class Card:
             self.close()
         elif key == ("pin",):
             self.on_pin(self)
+        elif key == ("seek",):
+            self._seek_x = event.x
+            control = next(item[1] for item in self._items if item[0] == "media")
+            control("go_to", self._seek_to())
         elif key and key[0] == "tool":
             self._tools[key[1]][2]()
         elif key and key[0] == "btn":
@@ -2017,7 +2152,7 @@ class Card:
         if self.shown and self._icon == "busy":
             from_size = self._card_size
         self._live.stop()
-        self._items, self._tools = [], []
+        self._items, self._tools, self.player = [], [], None
         self._track = None
         self._has_list = False
         self._icon = icon
@@ -2073,7 +2208,7 @@ class Card:
     def update(self, build, glide=False):
         """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""
         old, before = (self.lw.last_img, *self.lw.rect[:2]), self._place
-        self._items, self._tools, self._has_list = [], [], False
+        self._items, self._tools, self._has_list, self.player = [], [], False, None
         if glide:
             self._hover_key = self._pressed = None
         build()

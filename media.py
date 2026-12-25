@@ -2,7 +2,8 @@
 import asyncio
 import datetime as dt
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 BROWSERS = ("brave", "chrome", "msedge", "edge", "firefox", "vivaldi", "opera")
 # Sites play inside a browser, so Windows only knows the browser's name
@@ -18,9 +19,16 @@ class Playing:
     title: str
     artist: str
     playing: bool
-    position: float         # seconds, now
+    position: float         # seconds, when this was read
     length: float           # seconds, or 0 if it isn't known (a live stream)
     can_seek: bool
+    rate: float = 1
+    at: float = field(default_factory=time.perf_counter)
+
+    def where(self):
+        """The position by now, without asking the app again."""
+        gone = (time.perf_counter() - self.at) * self.rate if self.playing else 0
+        return max(0, min(self.position + gone, self.length))
 
 
 def plain(text):
@@ -66,7 +74,7 @@ async def _read(session):
             position += since * (info.playback_rate or 1)
     return Playing(session.source_app_user_model_id, about.title if about else "", about.artist if about else "",
                    playing, max(0, min(position - start, length)) if length else 0, length,
-                   bool(length and info.controls.is_playback_position_enabled))
+                   bool(length and info.controls.is_playback_position_enabled), info.playback_rate or 1)
 
 
 def now(app=None):

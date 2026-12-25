@@ -103,6 +103,7 @@ class Result:
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     private: bool = False       # its buttons show your own text, so what they say isn't logged
     unlogged: bool = False      # nothing about it is logged, not even its title
+    player: object = None       # a Player, for a card with media controls
     outgoing: object = None     # a message that sends itself unless cancelled: discord_chats.Outgoing
 
 # ---------------------------------------------------------------- apps
@@ -1163,6 +1164,31 @@ def _player(app_id):
     return known or re.sub(r"\.exe$", "", app_id.split("!")[-1].split("\\")[-1], flags=re.I).split(".")[0]
 
 
+class Player:
+    """What the media card shows and does. A press shows at once, and the next read says if it is so."""
+
+    def __init__(self, now):
+        self.now, self.app = now, _player(now.app_id)
+        self.pressed = 0        # when, as the app needs a moment before it reports the change
+
+    def read(self):
+        return media.now(self.now.app_id)
+
+    def do(self, action, seconds=None):
+        return control_media(action, self.now.app_id, seconds)
+
+    def press(self, action, seconds=None):
+        to = self.now.where()
+        if action in ("skip", "go_to"):
+            to = max(0, min(to + seconds if action == "skip" else seconds, self.now.length))
+        playing = {"play": True, "pause": False}.get(action, self.now.playing)
+        self.now = replace(self.now, position=to, playing=playing, at=time.perf_counter())
+        self.pressed = time.perf_counter()
+
+    def clock(self, seconds):
+        return _clock(seconds)
+
+
 def _nothing_playing(app):
     return Result(f"Nothing playing in {app}" if app else "Nothing is playing",
                   ["Or the app doesn't tell Windows about it"], ok=False)
@@ -1198,14 +1224,10 @@ def control_media(action="info", app=None, seconds=None):
     def live():
         time.sleep(0.4)     # the player needs a moment to say what it is on now
         return control_media("info", now.app_id)
-    press = lambda do, *more: lambda: control_media(do, now.app_id, *more)
     where = f"{_clock(now.position)} of {_clock(now.length)}" if now.length else ""
     state = " · ".join(filter(None, (_player(now.app_id), "" if now.playing else "paused", where)))
-    skips = [("−30 s", press("skip", -30)), ("+30 s", press("skip", 30))] if now.can_seek else []
-    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20, row=True, live=live,
-                  buttons=[("Prev", press("previous")), *skips[:1],
-                           ("Pause", press("pause")) if now.playing else ("Play", press("play")),
-                           *skips[1:], ("Next", press("next"))])
+    return Result(now.title or "Something without a title", [x for x in (now.artist, state) if x], seconds=20,
+                  icon="media", live=live, player=Player(now))
 
 
 def media_phrase(words):

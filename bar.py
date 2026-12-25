@@ -54,6 +54,8 @@ CHIP_H = 34                 # idle quick-action pill height
 KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
+PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
+PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
@@ -1622,6 +1624,42 @@ class Bar:
                 return
             router.log_click(label, result.request, on=result.title, **more)
 
+        def book(res):
+            """Remember what a button did, for "undo" and in case the request turns out to be wrong."""
+            router.pressed(res)
+            res.request = result.request
+            if res.changed and res.request is not None:
+                res.request.setdefault("left", []).append(res.changed)
+
+        def control(do, seconds=None):
+            """A media button. The card stays as it is and shows the change at once. No tone, over what is playing."""
+            player = result.player
+            player.press(do, seconds)
+            if card.timer:
+                card.deadline = max(card.deadline, time.perf_counter() + result.seconds)
+            card._redraw(HOVER_MS)
+
+            def work():
+                row = {}
+                with card.working:
+                    res = router._safely(row, lambda: player.do(do, seconds))
+                label = f"{do} {seconds:+.0f}" if do == "skip" else do
+                clicked(label, ok=res.ok, **row)
+                if res.ok:
+                    book(res)
+
+                def show():
+                    if not res.ok:
+                        tone(False)
+                        player.pressed = 0      # it didn't happen, so ask again now
+                        self.show_card(res, spot=card.spot)
+                        return
+                    new, result.undo = not result.undo, res.undo
+                    if new and card.shown and card.player is player:
+                        card.update(build)
+                self.root.after(0, show)
+            threading.Thread(target=work, daemon=True).start()
+
         def press(fn, label, whole=False):
             """whole: it takes back everything the request did."""
             if not (card.pinned or result.live):
@@ -1635,12 +1673,9 @@ class Bar:
                 clicked("(private)" if result.private else label, ok=res is None or res.ok, **row)
                 if res is None:     # nothing to report, e.g. "Open"
                     return
-                router.pressed(res)
                 if whole and res.ok and result.request is not None:
                     result.request.pop("left", None)
-                res.request = result.request
-                if res.changed and res.request is not None:
-                    res.request.setdefault("left", []).append(res.changed)
+                book(res)
                 if res.undid and res.request is not None and res.undid in res.request.get("left", []):
                     res.request["left"].remove(res.undid)
                 if now and now is not res:
@@ -1754,7 +1789,9 @@ class Bar:
             if pending:
                 card.label(result.title, fg=DIM)
                 return
-            if result.phrases:
+            if result.player:
+                card.media(result.player, control)
+            elif result.phrases:
                 card.header(result.title, subtitle="Click to fill in")
                 for text in result.phrases:
                     card.buttons([(text, lambda text=text: try_it(text))])
@@ -1860,6 +1897,7 @@ class Bar:
         if into:
             card.change(build, icon, seconds)
             self.restack()
+            self._follow(card)
             return None
         glide = previous if pin else None
         if not (spot or pin):    # whatever was in the middle moves to the corner
@@ -1874,6 +1912,7 @@ class Bar:
         pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
         fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill,
                             glide_from=glide, quick=quick)
+        self._follow(card)
         if previous:
             previous.close(fade=False)
         if pin:
@@ -1888,6 +1927,44 @@ class Bar:
         if spot and pending:     # a finished one stays put
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON))
         return fold_to
+
+    def _follow(self, card):
+        """Keep a media card on what is playing, also when it is changed in the app itself."""
+        if not card.player or card.following:
+            return
+        card.following = True
+
+        def tick():
+            player = card.player
+            if not card.shown or not player:
+                card.following = False
+                return
+            self.root.after(PLAYER_EVERY_MS, tick)
+            if player.now.playing and not card.lw.animating():
+                card._redraw()
+            pressed = player.pressed
+            if time.perf_counter() - pressed < PLAYER_SETTLE_S or card.working.locked():
+                return
+
+            def read():
+                try:
+                    now = player.read()
+                except Exception:       # the app is closing, or Windows is busy. The next one may work
+                    return
+                self.root.after(0, got, now)
+
+            def got(now):
+                if not card.shown or card.player is not player or player.pressed != pressed:
+                    return      # you pressed something meanwhile, so this is old
+                before = player.now
+                player.now = now or dataclasses.replace(before, position=before.where(), playing=False)
+                same = all(getattr(before, k) == getattr(player.now, k)
+                           for k in ("title", "artist", "playing", "length", "can_seek"))
+                moved = abs(before.where() - player.now.where()) > 1
+                if (not same or moved) and not card.lw.animating():
+                    card._redraw(HOVER_MS)
+            threading.Thread(target=read, daemon=True).start()
+        self.root.after(PLAYER_EVERY_MS, tick)
 
     def show_outgoing(self, result):
         """A message that sends itself when its countdown ends. It has a card of its own, so nothing else you ask can

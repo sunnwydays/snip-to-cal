@@ -158,7 +158,7 @@ The laptop's own screen always works. Other monitors are told over the video cab
 
 ## What is playing
 
-This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has Prev, Pause and Next, and 30 second skips when the app allows them. Live streams and some sites don't.
+This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next in the middle, with skips of 5, 10 and 30 seconds on each side. Click the timeline to jump anywhere; pointing at it shows the time you'd land on. The card keeps one size, and it follows along when you pause or change video in the app itself. Pin it to keep it while you watch. Live streams and some sites don't allow skipping, so those buttons are dimmed.
 
 Plain "pause", "next" and "previous" still press the media key, so they're instant.
 
