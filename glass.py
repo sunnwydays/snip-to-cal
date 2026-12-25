@@ -886,6 +886,10 @@ def _render_icon(name, size, color):
         d.polygon([(p(x), p(y)) for x, y in ((11.6, 0.8), (16.2, 4.1), (11.6, 7.4))], fill=color)
         if name == "back":
             img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    elif name in ("minus", "plus"):
+        line(5.0, 12.0, 19.0, 12.0, w=sw_bold)
+        if name == "plus":
+            line(12.0, 5.0, 12.0, 19.0, w=sw_bold)
     elif name == "pc":      # a pulse line
         poly([(3.2, 12.4), (7.4, 12.4), (10.2, 5.0), (13.8, 19.0), (16.6, 12.4), (20.8, 12.4)])
     elif name == "copy":    # one sheet in front of another
@@ -1322,6 +1326,8 @@ def _hex_rgba(c, alpha=255):
     return (*rgb, alpha)
 
 
+SCROLL_S = 5        # seconds one notch of the wheel skips on a media card
+
 # (narrowest, widest). "list" is anything with a header or rows, "text" a plain card known to need the room.
 CARD_WIDTHS = {"": (280, 410), "text": (410, 410), "list": (468, 468)}
 
@@ -1364,7 +1370,9 @@ class Card:
         self._scroll_max = 0
         self._page = 1
         self._track = None        # (x0, y0, x1, y1, thumb middle) of a long body's scrollbar
-        self.following = False    # something keeps its player up to date
+        self._wheel = 0           # how far it turned since the last whole notch
+        self.wheel_timer = None   # sends what was scrolled
+        self.following = False   # something keeps its player up to date
         self.player = None        # what the media controls on it show: actions.Player
         self._seek_hit = None     # (x0, y0, x1, y1, bar's left, bar's right) of its timeline
         self._seek_x = 0          # where the mouse is on it
@@ -1387,7 +1395,7 @@ class Card:
         self.root.bind("<Motion>", self._on_motion)
         self.root.bind("<Button-1>", self._on_press)
         self.root.bind("<ButtonRelease-1>", self._on_click)
-        self.root.bind("<MouseWheel>", lambda e: self.scroll(-3 if e.delta > 0 else 3))
+        self.root.bind("<MouseWheel>", self._on_wheel)
 
     def px(self, n):
         return int(round(n * self.scale))
@@ -1462,6 +1470,17 @@ class Card:
         self._has_list = True
         self._items.append(("body", text))
 
+    def _on_wheel(self, event):
+        if not self.player:
+            self.scroll(-3 if event.delta > 0 else 3)
+        elif self.hover and self.player.now.can_seek:
+            self._wheel += event.delta      # touchpads send it in small bits
+            notches = int(self._wheel / 120)
+            if notches:
+                self._wheel -= notches * 120
+                control = next(item[1] for item in self._items if item[0] == "media")
+                control("scroll", notches * SCROLL_S)
+
     def scroll(self, lines):
         to = max(0, min(self._scroll_max, self._scroll + lines))
         if to != self._scroll and self.shown:
@@ -1488,8 +1507,8 @@ class Card:
         self._items.append(("label", text, fg, bold, size))
 
     def media(self, player, control):
-        """What is playing, its timeline and its buttons: control(action, seconds). It keeps one size, whatever the
-        app allows, so nothing moves under the mouse."""
+        """What is playing, its timeline and its buttons: control(action, seconds or speed). It keeps one size for an
+        app, whatever that allows, so nothing moves under the mouse. The wheel skips by SCROLL_S."""
         self.player = player
         self.size = self.size or "text"
         self._items.append(("media", control))
@@ -1636,10 +1655,11 @@ class Card:
                 now = self.player.now
                 spare = 0 if any(icon == "undo" for icon, _, _ in self._tools) else px(28)   # it comes with a press
                 title = fit_text_gdi(now.title or "Something without a title", f_header, max_body - close_reserve - spare)
-                who = fit_text_gdi(" · ".join(x for x in (now.artist, self.player.app) if x), f_bullet, max_body)
+                who = fit_text_gdi(" · ".join(x for x in (now.artist, self.player.app) if x), f_bullet,
+                                   max_body - close_reserve - spare - px(16))
                 content_w = max_body
                 ops.append(("media", y, title, who, item[1]))
-                y += f_header.height + px(4) + f_bullet.height + px(14 + 16 + 12 + 44 + 2)
+                y += f_header.height + px(4) + f_bullet.height + px(14 + 16 + 14 + 70 + (12 + 32 if self.player.browser else 0))
             elif kind == "separator":
                 y += px(8)
                 ops.append(("divider", y))
@@ -1896,6 +1916,18 @@ class Card:
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "media":
                 _, oy, title, who, control = op
+                # Both lines are one button, which goes to the window it plays in
+                key = ("btn", len(self._btn_hits))
+                box = (bx_start - px(8), pad + oy - px(5), cx0 - px(6),
+                       pad + oy + f_header.height + px(4) + f_bullet.height + px(5))
+                self._btn_hits.append((*box, lambda control=control: control("show")))
+                over = self._hover_key == key
+                if over:
+                    draw_glass_pill(canvas, box[0], box[1], box[2] - box[0], box[3] - box[1], px(10),
+                                    fill=(255, 255, 255, 42 if key == self._pressed else 24), border=(255, 255, 255, 34))
+                draw_icon(canvas, "open", bx_start + f_bullet.measure(who) + px(13),
+                          pad + oy + f_header.height + px(4) + f_bullet.height // 2, px(13),
+                          color=(255, 255, 255, 255 if over else 165))
                 text_ops += [(bx_start, pad + oy, title, f_header, PRIMARY),
                              (bx_start, pad + oy + f_header.height + px(4), who, f_bullet, SECONDARY)]
                 top = pad + oy + f_header.height + px(4) + f_bullet.height + px(14)
@@ -1986,7 +2018,7 @@ class Card:
         return img
 
     def _draw_media(self, canvas, left, right, y, control):
-        """The timeline, then skips back, previous, play, next and skips ahead. Returns the text to draw."""
+        """The timeline, the buttons under it and, in a browser, the speed. Returns the text to draw."""
         px, now, texts = self.px, self.player.now, []
         fnt = gdi_font("regular", px(CAPTION_SIZE))
         mid = y + px(8)
@@ -2018,41 +2050,61 @@ class Card:
             self._btn_hits.append((x, top, x + w, top + h, fn))
             return self._hover_key == key, self._hover_key == key == self._pressed
 
-        big, small, gap = px(44), px(34), px(8)
-        cx, cy = (left + right) // 2, y + px(16 + 12 + 22)
-        part = min(px(40), ((right - left - big) // 2 - gap - small - px(10)) // 3)
+        def strip(x, top, w, h, cells):
+            """A pill of side-by-side buttons: (icon or "", text, what a click does or None if it can't, chosen)."""
+            draw_glass_pill(canvas, x, top, w, h, h // 2, fill=(255, 255, 255, 22), border=(255, 255, 255, 46),
+                            top_sheen=(255, 255, 255, 80))
+            for i, (icon, text, fn, chosen) in enumerate(cells):
+                x0, x1 = x + w * i // len(cells), x + w * (i + 1) // len(cells)
+                over = down = False
+                if fn:
+                    over, down = state(fn, x0, top, x1 - x0 - 1, h)
+                if over or chosen:
+                    draw_glass_pill(canvas, x0 + px(2), top + px(2), x1 - x0 - px(4), h - px(4), h // 2,
+                                    fill=(255, 255, 255, 96 if down else 72 if chosen else 44))
+                color = (255, 255, 255, 80 if not fn else 255 if over or chosen else 215)
+                mx, my = (x0 + x1) // 2, top + h // 2
+                if icon:
+                    draw_icon(canvas, icon, mx, my - (px(1) if text else 0), px(25 if text else 14), color=color)
+                if text:        # in the icon's ring if there is one
+                    f = gdi_font("semibold", px(10 if icon else CAPTION_SIZE))
+                    texts.append((mx - f.measure(text) // 2, my - f.height // 2 + (px(1) if icon else 0), text, f, color))
 
-        def skips(x, icon, amounts):
-            draw_glass_pill(canvas, x, cy - small // 2, part * 3, small, small // 2, fill=(255, 255, 255, 22),
-                            border=(255, 255, 255, 46), top_sheen=(255, 255, 255, 80))
-            number = gdi_font("semibold", px(10))
-            for i, amount in enumerate(amounts):
-                x0, bright = x + i * part, 90
-                if now.can_seek:
-                    over, down = state(lambda amount=amount: control("skip", amount), x0, cy - small // 2, part - 1, small)
-                    bright = 255 if over else 215
-                    if over:
-                        draw_glass_pill(canvas, x0 + px(2), cy - small // 2 + px(2), part - px(4), small - px(4),
-                                        small // 2, fill=(255, 255, 255, 76 if down else 44))
-                mx, text = x0 + part // 2, str(abs(amount))
-                draw_icon(canvas, icon, mx, cy - px(1), px(25), color=(255, 255, 255, bright))
-                texts.append((mx - number.measure(text) // 2, cy - number.height // 2 + px(1), text, number,
-                              (255, 255, 255, bright)))
-
-        skips(left, "back", (-30, -10, -5))
-        x = cx - big // 2 - gap - small
-        for action, x in (("previous", x), ("next", cx + big // 2 + gap)):
-            over, down = state(lambda action=action: control(action), x, cy - small // 2, small, small)
+        # Two columns. Each skip is right above its opposite, for when you go too far
+        big, small, high = px(48), px(34), px(32)
+        wide = big + 2 * (small + px(8))
+        x2, top = left + wide + px(16), y + px(16 + 14)
+        cx, cy = left + wide // 2, top + high + px(3)
+        for icon, sign, row in (("ahead", 1, top), ("back", -1, top + high + px(6))):
+            strip(x2, row, right - x2, high, [
+                (icon, str(n), (lambda n=n * sign: control("skip", n)) if now.can_seek else None, False)
+                for n in (5, 10, 30)])
+        if self.player.browser:
+            speed, row = self.player.speed, top + 2 * high + px(6 + 12)
+            to = lambda rate: (lambda: control("speed", rate)) if speed and rate != speed else None
+            lower, higher = (self.player.step(by) if speed else 0 for by in (-1, 1))
+            strip(left, row, wide, high, [("minus", "", to(lower), False), ("", "", None, False),
+                                          ("plus", "", to(higher), False)])
+            name, f = f"{speed:.4g}×" if speed else "Speed", gdi_font("semibold", px(CAPTION_SIZE + 1))
+            texts.append((left + (wide - f.measure(name)) // 2, row + (high - f.height) // 2, name, f,
+                          (255, 255, 255, 250 if speed else 80)))
+            strip(x2, row, right - x2, high, [
+                ("", f"{rate:g}×", (lambda rate=rate: control("speed", rate)) if speed else None, rate == speed)
+                for rate in (0.5, 1, 1.5, 2)])
+        for action, x, can in (("previous", left, now.can_previous), ("next", left + wide - small, now.can_next)):
+            over = down = False
+            if can:
+                over, down = state(lambda action=action: control(action), x, cy - small // 2, small, small)
             if over:
                 draw_glass_pill(canvas, x, cy - small // 2, small, small, small // 2,
                                 fill=(255, 255, 255, 76 if down else 44))
-            draw_icon(canvas, action, x + small // 2, cy, px(18), color=(255, 255, 255, 255 if over else 225))
+            draw_icon(canvas, action, x + small // 2, cy, px(18),
+                      color=(255, 255, 255, 80 if not can else 255 if over else 225))
         action = "pause" if now.playing else "play"
         over, down = state(lambda: control(action), cx - big // 2, cy - big // 2, big, big)
         draw_glass_pill(canvas, cx - big // 2, cy - big // 2, big, big, big // 2,
                         fill=(255, 255, 255, 190 if down else 255 if over else 232), border=(255, 255, 255, 255))
-        draw_icon(canvas, action, cx, cy, px(22), color=(14, 16, 24, 255))
-        skips(right - part * 3, "ahead", (5, 10, 30))
+        draw_icon(canvas, action, cx, cy, px(24), color=(14, 16, 24, 255))
         return texts
 
     def _seek_to(self):

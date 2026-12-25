@@ -43,14 +43,14 @@ def parse(text):
         return text[:suffix.start()].strip()
 
 
-def exchange(**data):
-    if not BUSY.acquire(blocking=False):
+def exchange(wait=75, **data):
+    if not BUSY.acquire(timeout=1):     # reading a video's speed takes a moment, a question to Muse much longer
         return {"error": "Still waiting for Muse."}
     try:
         with Client(PIPE, authkey=KEY.read_bytes()) as conn:
             try:
                 conn.send_bytes(json.dumps(data).encode())
-                if conn.poll(75):
+                if conn.poll(wait):
                     return json.loads(conn.recv_bytes(1 << 20))
             except (EOFError, OSError, ValueError):
                 pass
@@ -59,6 +59,12 @@ def exchange(**data):
         return {"error": "Open Brave and click the Jarvis Muse extension to reconnect."}
     finally:
         BUSY.release()
+
+
+def video_speed(title, rate=None):
+    """The speed of the YouTube video with this title, after setting it if a rate is given. Else {"error": ...}."""
+    # An extension from before this existed only sees openTab, and says that tab is closed
+    return exchange(wait=5, speed={"title": title, "rate": rate}, openTab=-1)
 
 
 _tab = None     # the tab of the last answer

@@ -44,6 +44,36 @@ async function runAwake(tab, args, late) {
   }
 }
 
+// Runs in a YouTube page, in its own world so the player's functions are there. Null if it isn't playing this title.
+// With a rate, the player is told as well as the video, so YouTube's own speed menu agrees.
+function videoSpeed(title, rate) {
+  if (!title || navigator.mediaSession?.metadata?.title !== title && !document.title.includes(title)) return null;
+  const videos = [...document.querySelectorAll("video")].filter(v => v.readyState);
+  const video = videos.find(v => !v.paused) || videos[0];
+  if (!video) return null;
+  if (rate) {
+    video.closest(".html5-video-player")?.setPlaybackRate?.(rate);
+    video.playbackRate = rate;
+  }
+  return { rate: video.playbackRate, playing: !video.paused };
+}
+
+// Reads the speed of the video with this title, or sets it when there is a rate.
+async function speed({ title, rate }) {
+  const run = tab => within(1000, chrome.scripting.executeScript({
+    target: { tabId: tab.id }, world: "MAIN", func: videoSpeed, args: [title, null],
+  }).then(([{ result }]) => result && { ...result, tab }).catch(() => null), null);
+  const tabs = await chrome.tabs.query({ url: "https://*.youtube.com/*" });
+  const found = (await Promise.all(tabs.filter(t => !t.discarded && !t.frozen).map(run))).filter(Boolean);
+  const video = found.find(v => v.playing) || found[0];
+  if (!video) return { error: "That video isn't in a YouTube tab." };
+  if (!rate) return { rate: video.rate };
+  const set = await within(1000, chrome.scripting.executeScript({
+    target: { tabId: video.tab.id }, world: "MAIN", func: videoSpeed, args: [title, rate],
+  }).then(([{ result }]) => result), null);
+  return set ? { rate: set.rate } : { error: "YouTube didn't answer." };
+}
+
 async function dispatch(request) {
   const tabs = await chrome.tabs.query({ url: "https://muse.ai/*" });
   if (request.openTab !== undefined) {
@@ -70,6 +100,11 @@ async function dispatch(request) {
 }
 
 async function handle(connection, request) {
+  if (request.speed) {    // nothing to do with Muse, so its badge stays as it is
+    const answer = await speed(request.speed).catch(() => ({ error: "YouTube didn't answer." }));
+    if (port === connection) connection.postMessage({ ...answer, id: request.id });
+    return;
+  }
   if (busy) {
     connection.postMessage({ id: request.id, error: "Muse is busy." });
     return;

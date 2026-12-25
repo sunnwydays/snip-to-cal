@@ -158,7 +158,13 @@ The laptop's own screen always works. Other monitors are told over the video cab
 
 ## What is playing
 
-This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next in the middle, with skips of 5, 10 and 30 seconds on each side. Click the timeline to jump anywhere; pointing at it shows the time you'd land on. The card keeps one size, and it follows along when you pause or change video in the app itself. Pin it to keep it while you watch. Live streams and some sites don't allow skipping, so those buttons are dimmed.
+This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next, with skips of 5, 10 and 30 seconds beside them. Each skip forward is right above the same skip back. Scrolling anywhere on the card skips too: up for 5 seconds forward, down for 5 back, sent as one skip when you stop. Click the timeline to jump anywhere; pointing at it shows the time you'd land on.
+
+Click the title to go to the window it plays in, and in a browser to its tab, even on another desktop.
+
+The card follows along when you pause or change video in the app itself. Pin it to keep it while you watch. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
+
+**Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Jarvis extension](muse.md#video-speed) does, and only on YouTube. Elsewhere the row is dimmed. It can't change while Muse is answering a question.
 
 Plain "pause", "next" and "previous" still press the media key, so they're instant.
 
@@ -379,7 +385,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds, switches to and moves windows |
-| `tabs.py` | Reads and closes browser tabs |
+| `tabs.py` | Reads, switches to and closes browser tabs |
 | `glass.py` | The frosted glass look and the result card |
 | `emoji_dll.py` | Loads `lib/libfribidi-0.dll`, so emoji made of several characters draw as one |
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |

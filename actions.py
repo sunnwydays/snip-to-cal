@@ -1164,25 +1164,104 @@ def _player(app_id):
     return known or re.sub(r"\.exe$", "", app_id.split("!")[-1].split("\\")[-1], flags=re.I).split(".")[0]
 
 
+SPEEDS = 0.25, 3        # slowest and fastest
+_speed = {}             # the last video's title and speed, so a fresh card has it at once
+
+
 class Player:
     """What the media card shows and does. A press shows at once, and the next read says if it is so."""
 
     def __init__(self, now):
         self.now, self.app = now, _player(now.app_id)
         self.pressed = 0        # when, as the app needs a moment before it reports the change
+        self.owed = 0           # seconds scrolled but not sent yet
+        self.browser = any(b in media.plain(now.app_id) for b in media.BROWSERS)
+        # Windows can't set a browser's speed, so our extension does, on YouTube. None while it can't be changed
+        self.speed = _speed.get(now.title)
+        self._tries = 0
+        self._reported = None   # the speed Windows last gave
 
     def read(self):
-        return media.now(self.now.app_id)
+        """(what is playing, its speed), or (None, None) once it is gone. Takes a moment."""
+        now, speed = media.now(self.now.app_id), self.speed
+        if not now:
+            return None, None
+        if now.title != self.now.title:
+            speed, self._tries = None, 0
+        if self.browser and speed is None:
+            self._tries += 1
+            if self._tries < 4 or self._tries % 10 == 0:     # a page can still be loading
+                speed = self._ask(now.title)
+        elif speed and now.playing and self._reported and now.rate != self._reported:
+            # changed on the page. The first report proves nothing: some apps always say 1
+            speed = _speed[now.title] = now.rate
+        if now.playing:
+            self._reported = now.rate
+        return now, speed
 
-    def do(self, action, seconds=None):
-        return control_media(action, self.now.app_id, seconds)
+    def _ask(self, title, rate=None):
+        import muse
+        got = muse.video_speed(title, rate).get("rate")
+        _speed.clear()
+        if got:
+            _speed[title] = got
+        return got
 
-    def press(self, action, seconds=None):
+    def do(self, action, amount=None):
+        if action == "speed":
+            return self._set_speed(self.now.title, amount)
+        if action == "show":
+            return self._show()
+        return control_media(action, self.now.app_id, amount)
+
+    def _set_speed(self, title, rate):
+        was = _speed.get(title)
+        if not self._ask(title, rate):
+            return Result("Couldn't change the speed", ["It works on YouTube, through the Jarvis extension in Brave"],
+                          ok=False)
+        name = f"Speed {rate:g}×"
+        return Result(name, seconds=2, changed=f"“{name}” was already done",
+                      undo=(lambda: self._set_speed(title, was)) if was else None)
+
+    def _show(self):
+        """Go to the window it plays in, and in a browser to its tab, on any desktop."""
+        import tabs
+        import windows
+        title = self.now.title
+        if self.browser:
+            every = tabs.browser_windows()
+            own = [h for h in every if windows.program(h).removesuffix(".exe") in media.plain(self.now.app_id)] or every
+            found = windows._matching(own, title)       # it is the tab in front in one of them
+            for hwnd in [] if found else own:
+                match = tabs.matching(tabs.of(hwnd), title)
+                if match and tabs.select(match[0]):
+                    found = [hwnd]
+                    break
+            if not found:
+                return Result("Couldn't find its tab", [title] if title else [], ok=False)
+        else:
+            found = windows.app_windows(_app_id(self.app) or self.now.app_id)[0]
+            if not found:       # closed to the tray, so starting it again brings it back
+                return open_app(self.app)
+        if not windows.bring_up(found[0]):
+            return Result("Windows didn't let me switch to it", ok=False)
+        return Result(f"Switched to {self.app}", seconds=2, took_focus=True)
+
+    def step(self, by):
+        """The next quarter up or down from the speed it is at."""
+        quarters = self.speed / 0.25
+        to = (math.floor(quarters) + 1 if by > 0 else math.ceil(quarters) - 1) * 0.25
+        return max(SPEEDS[0], min(SPEEDS[1], to))
+
+    def press(self, action, amount=None):
         to = self.now.where()
         if action in ("skip", "go_to"):
-            to = max(0, min(to + seconds if action == "skip" else seconds, self.now.length))
+            to = max(0, min(to + amount if action == "skip" else amount, self.now.length))
+        if action == "speed":
+            self.speed = amount
         playing = {"play": True, "pause": False}.get(action, self.now.playing)
-        self.now = replace(self.now, position=to, playing=playing, at=time.perf_counter())
+        self.now = replace(self.now, position=to, playing=playing, at=time.perf_counter(),
+                           rate=self.speed or self.now.rate)
         self.pressed = time.perf_counter()
 
     def clock(self, seconds):

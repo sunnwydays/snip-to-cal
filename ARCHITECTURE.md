@@ -43,6 +43,6 @@ result → card + short tone
 
 [Ask Muse](docs/muse.md) sends text to the conversation already open in Brave. An explicit name or the `m` shortcut picks this route before Haiku or correction replay. This keeps “again” from repeating a request that might already have changed something in another service.
 
-Brave starts a Python host through Native Messaging. An authenticated Windows named pipe connects the tray to that host so either can restart independently. The extension accesses only muse.ai. It works with the page directly and leaves focus alone unless you ask to open Muse.
+Brave starts a Python host through Native Messaging. An authenticated Windows named pipe connects the tray to that host so either can restart independently. The extension accesses only muse.ai and, to set a video's speed, YouTube. It works with the page directly and leaves focus alone unless you ask to open Muse.
 
 The [request walkthrough](docs/muse.md#follow-one-request) covers reply markers, timeouts and how the card recovers a late answer.

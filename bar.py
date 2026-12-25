@@ -55,6 +55,7 @@ KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
+WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
@@ -1632,18 +1633,37 @@ class Bar:
                 res.request.setdefault("left", []).append(res.changed)
 
         def control(do, seconds=None):
-            """A media button. The card stays as it is and shows the change at once. No tone, over what is playing."""
+            """A media button, or "scroll". seconds is the speed for "speed". The card stays as it is and shows the
+            change at once. No tone, over what is playing."""
             player = result.player
-            player.press(do, seconds)
+            if do == "show":
+                return carry_out(do)
+            if do == "scroll":
+                def send():
+                    owed, player.owed = player.owed, 0
+                    if owed:
+                        carry_out("skip", owed)
+                player.owed += seconds
+                if card.wheel_timer:
+                    self.root.after_cancel(card.wheel_timer)
+                card.wheel_timer = self.root.after(WHEEL_MS, send)
+            elif do == "go_to":
+                player.owed = 0     # it goes to that time, wherever the scrolling got to
+            player.press("skip" if do == "scroll" else do, seconds)
             if card.timer:
                 card.deadline = max(card.deadline, time.perf_counter() + result.seconds)
-            card._redraw(HOVER_MS)
+            card._redraw(0 if do == "scroll" else HOVER_MS)
+            if do != "scroll":
+                carry_out(do, seconds)
+
+        def carry_out(do, seconds=None):
+            player = result.player
 
             def work():
                 row = {}
                 with card.working:
                     res = router._safely(row, lambda: player.do(do, seconds))
-                label = f"{do} {seconds:+.0f}" if do == "skip" else do
+                label = f"{do} {seconds:+.0f}" if do == "skip" else f"{do} {seconds:g}" if do == "speed" else do
                 clicked(label, ok=res.ok, **row)
                 if res.ok:
                     book(res)
@@ -1653,6 +1673,8 @@ class Bar:
                         tone(False)
                         player.pressed = 0      # it didn't happen, so ask again now
                         self.show_card(res, spot=card.spot)
+                        return
+                    if do == "show":
                         return
                     new, result.undo = not result.undo, res.undo
                     if new and card.shown and card.player is player:
@@ -1933,6 +1955,13 @@ class Bar:
         if not card.player or card.following:
             return
         card.following = True
+        reading = threading.Lock()
+
+        def draw(ms):
+            if card.lw.animating():     # don't cut its entrance short
+                self.root.after(50, draw, ms)
+            elif card.shown:
+                card._redraw(ms)
 
         def tick():
             player = card.player
@@ -1943,28 +1972,29 @@ class Bar:
             if player.now.playing and not card.lw.animating():
                 card._redraw()
             pressed = player.pressed
-            if time.perf_counter() - pressed < PLAYER_SETTLE_S or card.working.locked():
+            if time.perf_counter() - pressed < PLAYER_SETTLE_S or card.working.locked() or reading.locked():
                 return
 
             def read():
-                try:
-                    now = player.read()
-                except Exception:       # the app is closing, or Windows is busy. The next one may work
-                    return
-                self.root.after(0, got, now)
+                with reading:
+                    try:
+                        now, speed = player.read()
+                    except Exception:       # the app is closing, or Windows is busy. The next one may work
+                        return
+                self.root.after(0, got, now, speed)
 
-            def got(now):
+            def got(now, speed):
                 if not card.shown or card.player is not player or player.pressed != pressed:
                     return      # you pressed something meanwhile, so this is old
-                before = player.now
+                before, was, player.speed = player.now, player.speed, speed
                 player.now = now or dataclasses.replace(before, position=before.where(), playing=False)
                 same = all(getattr(before, k) == getattr(player.now, k)
-                           for k in ("title", "artist", "playing", "length", "can_seek"))
+                           for k in ("title", "artist", "playing", "length", "can_seek", "can_next", "can_previous"))
                 moved = abs(before.where() - player.now.where()) > 1
-                if (not same or moved) and not card.lw.animating():
-                    card._redraw(HOVER_MS)
+                if not same or moved or was != speed:
+                    draw(HOVER_MS)
             threading.Thread(target=read, daemon=True).start()
-        self.root.after(PLAYER_EVERY_MS, tick)
+        self.root.after(1, tick)
 
     def show_outgoing(self, result):
         """A message that sends itself when its countdown ends. It has a card of its own, so nothing else you ask can

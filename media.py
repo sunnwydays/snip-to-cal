@@ -23,6 +23,8 @@ class Playing:
     length: float           # seconds, or 0 if it isn't known (a live stream)
     can_seek: bool
     rate: float = 1
+    can_next: bool = True
+    can_previous: bool = True
     at: float = field(default_factory=time.perf_counter)
 
     def where(self):
@@ -74,7 +76,8 @@ async def _read(session):
             position += since * (info.playback_rate or 1)
     return Playing(session.source_app_user_model_id, about.title if about else "", about.artist if about else "",
                    playing, max(0, min(position - start, length)) if length else 0, length,
-                   bool(length and info.controls.is_playback_position_enabled), info.playback_rate or 1)
+                   bool(length and info.controls.is_playback_position_enabled), info.playback_rate or 1,
+                   info.controls.is_next_enabled, info.controls.is_previous_enabled)
 
 
 def now(app=None):

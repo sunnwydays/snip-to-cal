@@ -42,6 +42,16 @@ def matching(found, words):
             or [t for t, _ in parts if name in windows._plain(t[0])])
 
 
+def select(tab):
+    """Bring a tab to the front of its window. False if the browser wouldn't."""
+    import uiautomation as auto
+    try:
+        tab[1].GetPattern(auto.PatternId.SelectionItemPattern).Select()
+        return True
+    except Exception:
+        return False
+
+
 def close(hwnd, tab):
     """Press the tab's own close button, which needs no focus. False if it couldn't be closed."""
     import uiautomation as auto
