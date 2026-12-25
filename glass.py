@@ -877,6 +877,9 @@ def _render_icon(name, size, color):
             line(18.8, 5.8, 18.8, 18.2, w=sw_bold)
         if name == "previous":
             img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    elif name == "wheel":       # a mouse, with its wheel
+        d.rounded_rectangle((p(5.6), p(2.6), p(18.4), p(21.4)), radius=p(6.4), outline=color, width=sw)
+        line(12.0, 7.0, 12.0, 10.6, w=sw_bold)
     elif name == "pause":
         for x in (6.4, 13.8):
             d.rounded_rectangle((p(x), p(4.8), p(x + 3.8), p(19.2)), radius=p(1.3), fill=color)
@@ -1326,7 +1329,7 @@ def _hex_rgba(c, alpha=255):
     return (*rgb, alpha)
 
 
-SCROLL_S = 5        # seconds one notch of the wheel skips on a media card
+SCROLL_S = 5        # seconds one notch of the wheel skips on a media card: down is forward, as down a page
 
 # (narrowest, widest). "list" is anything with a header or rows, "text" a plain card known to need the room.
 CARD_WIDTHS = {"": (280, 410), "text": (410, 410), "list": (468, 468)}
@@ -1479,7 +1482,7 @@ class Card:
             if notches:
                 self._wheel -= notches * 120
                 control = next(item[1] for item in self._items if item[0] == "media")
-                control("scroll", notches * SCROLL_S)
+                control("scroll", -notches * SCROLL_S)
 
     def scroll(self, lines):
         to = max(0, min(self._scroll_max, self._scroll + lines))
@@ -1916,9 +1919,10 @@ class Card:
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "media":
                 _, oy, title, who, control = op
+                now = self.player.now
                 # Both lines are one button, which goes to the window it plays in
                 key = ("btn", len(self._btn_hits))
-                box = (bx_start - px(8), pad + oy - px(5), cx0 - px(6),
+                box = (bx_start - px(8), pad + oy - px(5), min(cx0 - px(6), body_right - px(88)),
                        pad + oy + f_header.height + px(4) + f_bullet.height + px(5))
                 self._btn_hits.append((*box, lambda control=control: control("show")))
                 over = self._hover_key == key
@@ -1930,6 +1934,13 @@ class Card:
                           color=(255, 255, 255, 255 if over else 165))
                 text_ops += [(bx_start, pad + oy, title, f_header, PRIMARY),
                              (bx_start, pad + oy + f_header.height + px(4), who, f_bullet, SECONDARY)]
+                if now.can_seek:        # says the wheel works, then how far it went
+                    went = self.player.scrolled
+                    hint, bright = (f"{went:+g}s".replace("-", "−"), 255) if went else (f"Scroll ±{SCROLL_S}s", 150)
+                    f = gdi_font("semibold" if went else "regular", px(CAPTION_SIZE))
+                    hx, hy = body_right - f.measure(hint), pad + oy + f_header.height + px(4) + f_bullet.height // 2
+                    draw_icon(canvas, "wheel", hx - px(10), hy, px(13), color=(255, 255, 255, bright))
+                    text_ops.append((hx, hy - f.height // 2, hint, f, (255, 255, 255, bright)))
                 top = pad + oy + f_header.height + px(4) + f_bullet.height + px(14)
                 text_ops += self._draw_media(canvas, ox, body_right, top, control)
                 btn_global_idx = len(self._btn_hits)

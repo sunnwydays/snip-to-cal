@@ -56,6 +56,7 @@ SECTION_H = 22              # uppercase section label height
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
+SCROLLED_MS = 1200          # how long it then shows how far you scrolled
 TROUBLE_MS = 4000           # how long a media card says what went wrong
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
@@ -1648,6 +1649,15 @@ class Bar:
                 if card.wheel_timer:
                     self.root.after_cancel(card.wheel_timer)
                 card.wheel_timer = self.root.after(WHEEL_MS, send)
+                player.scrolled += seconds
+                now = player.scrolled_at = time.perf_counter()
+
+                def settle():
+                    if player.scrolled_at == now:       # you stopped, so the hint is back
+                        player.scrolled = 0
+                        if card.shown:
+                            card._redraw(HOVER_MS)
+                self.root.after(SCROLLED_MS, settle)
             elif do == "go_to":
                 player.owed = 0     # it goes to that time, wherever the scrolling got to
             player.press("skip" if do == "scroll" else do, seconds)

@@ -56,6 +56,7 @@ BANK = {
         ("mute YouTube", "YouTube volume 30"),
         ("brightness 40", "dim my left monitor", "what's my brightness"),
         ("what's playing", "go back 30 seconds", "skip ahead 1 minute"),
+        ("1.5x speed", "normal speed", "go to the video"),
         ("what's using my RAM", "CPU usage", "PC stats"),
         ("what are my PC specs", "how much battery do I have", "how much storage is left"),
         ("night light on", "night light 40%"),

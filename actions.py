@@ -1175,6 +1175,7 @@ class Player:
         self.now, self.app = now, _player(now.app_id)
         self.pressed = 0        # when, as the app needs a moment before it reports the change
         self.owed = 0           # seconds scrolled but not sent yet
+        self.scrolled = 0       # seconds scrolled in this go, to show
         self.browser = any(b in media.plain(now.app_id) for b in media.BROWSERS)
         # Windows can't set a browser's speed, so our extension does. None while it can't be changed
         self.speed = _speed.get(now.title)
@@ -1246,7 +1247,21 @@ class Player:
                 return open_app(self.app)
         if not windows.bring_up(found[0]):
             return Result("Windows didn't let me switch to it", ok=False)
-        return Result(f"Switched to {self.app}", seconds=2, took_focus=True)
+        return Result(f"Switched to {self.app}", seconds=2, took_focus=True, shows_itself=True)
+
+    def say_speed(self, rate):
+        """Set a speed asked for in words, or go a step "faster" or "slower"."""
+        if not self.browser:
+            return Result(f"{self.app} has no speed to change", ["That works for what plays in the browser"], ok=False)
+        self.speed = self._ask(self.now.title)
+        if not self.speed:
+            return Result("Couldn't change the speed", ["The Jarvis extension in Brave didn't find what is playing"],
+                          ok=False)
+        if rate in ("faster", "slower"):
+            rate = self.step(1 if rate == "faster" else -1)
+        elif not SPEEDS[0] <= rate <= SPEEDS[1]:
+            return Result(f"The speed goes from {SPEEDS[0]}× to {SPEEDS[1]}×", ok=False)
+        return self._set_speed(self.now.title, rate)
 
     def step(self, by):
         """The next quarter up or down from the speed it is at."""
@@ -1276,7 +1291,8 @@ def _nothing_playing(app):
 
 
 def control_media(action="info", app=None, seconds=None):
-    """action: "info" shows what is playing. "skip" moves by seconds, back if below 0, and "go_to" goes to a time."""
+    """action: "info" shows what is playing. "skip" moves by seconds, back if below 0, and "go_to" goes to a time.
+    "show" goes to its window. "speed" takes the speed as seconds, and "faster" and "slower" go a step."""
     if action in media.ACTIONS:
         took = media.do(action, app)
         if took is None:
@@ -1301,6 +1317,10 @@ def control_media(action="info", app=None, seconds=None):
     now = media.now(app)
     if not now:
         return _nothing_playing(app)
+    if action == "show":
+        return Player(now).do("show")
+    if action in ("speed", "faster", "slower"):
+        return Player(now).say_speed(seconds if action == "speed" else action)
 
     def live():
         time.sleep(0.4)     # the player needs a moment to say what it is on now
@@ -1319,6 +1339,22 @@ def media_phrase(words):
              r"what (?:song|track|video) is (?:this|playing)|what(?:'s| is) this (?:song|track)|"
              r"what am i listening to"):
         return call("info")
+    thing = r"(?:(?:the|my|this) )?(?:video|song|track|music|podcast|lecture)"
+    if match(rf"(?:go|switch|jump|take me|bring me)(?: back)? to {thing}|show(?: me)? {thing}|"
+             r"(?:go|switch|jump|take me)(?: back)? to what(?:'s| is) playing"):
+        return call("show")
+    if match(rf"(?:play |make )?(?:it |{thing} )?(?:a (?:bit|little) )?faster|speed (?:it |{thing} )?up(?: {thing})?"):
+        return call("faster")
+    if match(rf"(?:play |make )?(?:it |{thing} )?(?:a (?:bit|little) )?slower|slow (?:it |{thing} )?down(?: {thing})?"):
+        return call("slower")
+    named = {"normal": 1, "regular": 1, "half": 0.5, "double": 2, "one": 1, "two": 2, "three": 3}
+    rate = rf"(\d+(?:\.\d+)?|\.\d+|{'|'.join(named)})(?: ?(?:x|×|times))?"
+    start = r"(?:(?:set|change|put|make|turn) )?(?:the |it |this )?"
+    m = match(rf"(?:(?:play|watch|set|put|go)(?: (?:it|this|{thing}))?(?: back)?(?: at| to| in)? |back to )?(?:the )?{rate} ?speed") or \
+        match(rf"{start}(?:(?:video|playback) )?speed(?: of {thing})?(?: back)?(?: to| at)? {rate}") or \
+        match(rf"(?:play|watch)(?: (?:it|this|{thing}))? (?:at|in) {rate}")
+    if m:
+        return call("speed", seconds=float(named.get(m[1], m[1])))
     length = r"(\d+|a|an) ?(s|secs?|seconds?|m|mins?|minutes?)"
     back = match(rf"(?:go|skip|jump) back(?: by)? {length}|rewind(?: by)? {length}")
     m = back or match(rf"(?:skip|jump|go)(?: ahead| forward)(?: by)? {length}|fast forward(?: by)? {length}|"

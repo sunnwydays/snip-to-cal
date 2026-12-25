@@ -46,6 +46,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "mute Discord", "Brave volume 30", "turn Spotify down" | Changes [that app only](#app-volumes) | No for an app's name |
 | "brightness 40", "dim my left monitor", "what's my brightness" | Sets or shows [screen brightness](#brightness) | No for these forms |
 | "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
+| "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. "Faster" and "slower" go by 0.25 | No for these forms |
+| "go to the video", "switch to the music", "show me the video" | Goes to the window or tab that is playing | No for these forms |
 | "PC stats", "what's using my RAM", "CPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
 | "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |
 | "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
@@ -158,7 +160,7 @@ The laptop's own screen always works. Other monitors are told over the video cab
 
 ## What is playing
 
-This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next, with skips of 5, 10 and 30 seconds beside them. Each skip forward is right above the same skip back. Scrolling anywhere on the card skips too: up for 5 seconds forward, down for 5 back, sent as one skip when you stop. Click the timeline to jump anywhere; pointing at it shows the time you'd land on.
+This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next, with skips of 5, 10 and 30 seconds beside them. Each skip forward is right above the same skip back. Scrolling anywhere on the card skips too: down for 5 seconds forward, up for 5 back, sent as one skip when you stop. A small mouse at the top right says so, and shows how far you went while you scroll. Click the timeline to jump anywhere; pointing at it shows the time you'd land on.
 
 Click the title to go to the window it plays in, and in a browser to its tab, even on another desktop.
 
