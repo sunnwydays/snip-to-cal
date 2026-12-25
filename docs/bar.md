@@ -175,6 +175,8 @@ The laptop's own screen always works. Other monitors are told over the video cab
 
 ## What is playing
 
+[The media card](media.md) has a picture, all the phrases and how it works.
+
 This covers any app that shows up in Windows' media controls, such as Spotify or a video in the browser. With several, it takes one that is playing. The card has previous, play or pause, and next, with skips of 5, 10 and 30 seconds beside them. Each skip forward is right above the same skip back. Scrolling anywhere on the card skips too: down for 5 seconds forward, up for 5 back, sent as one skip when you stop. A small mouse at the top right says so, and shows how far you went while you scroll. Click the timeline to jump anywhere; pointing at it shows the time you'd land on.
 
 Click the title to go to the window it plays in, and in a browser to its tab, even on another desktop.
