@@ -212,7 +212,8 @@ class Spot:
         own = of_window(self.hwnd, self.box)
         if own and _in_sight(self.hwnd, box, through_glass=False) == [box]:
             with contextlib.suppress(win32ui.error):        # the screen can't be read for a moment, as when an admin prompt is up
-                return _similar(of_screen(box), own)
+                seen = of_screen(box)
+                return _similar(seen, own) and _shows_something(own) >= _shows_something(seen)      # a dark app is close to black too
         return bool(own) and _shows_something(own)      # with something over it there is nothing to compare with
 
     @windows._true_pixels()
