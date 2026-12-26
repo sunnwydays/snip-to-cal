@@ -3,6 +3,7 @@
 It only sees text and pictures it is handed, so it can be tried on made-up ones.
 """
 import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -11,12 +12,15 @@ from PIL import ImageChops
 
 SETTLE_S = 8            # nothing moved for this long at the start: wait for a change, not an end
 SIGN_S = 6              # "100%" or "Upload complete" has to stay this long to count
+WAIT_S = 4              # it was quiet, and something changed: this long to see whether that is only the beginning
 LINE_S = 15             # in a terminal that isn't back at its prompt, where more lines can follow
 QUIET_S = (20, 180)     # with no other sign, it stopped after 3 times the longest pause so far, within these
 SLOW_S = 60             # at least this long for a terminal, which can go quiet halfway
 STUCK_S = 900           # "45%" or "Processing" that hasn't moved for this long
 STATUS_LEN = 100        # a longer line is a sentence that happens to have "done" in it
 FEW = 6                 # up to this many lines, any of them can say how it's going
+NEAR = 3                # a line that changes where it is moves up at most this many lines between two looks
+WORDY = 18              # this many words that read like sentences are something to read, not how it's going
 
 _FAILED = (r"errors?|err!|fail(?:ed|ures?|ing)|fatal|exception|traceback|aborted|cancell?ed|crashed|denied|rejected|timed out|"
            r"unable to|(?:could|can|did|was)(?: ?not|n['’]?t)|not responding|stopped working|went wrong|interrupted")
@@ -25,8 +29,9 @@ _DONE = (r"done|complete|completed|finished|success|successful|successfully|succ
          r"(?:with )?code:? 0")
 FAILED = re.compile(rf"(?<!\w)(?:{_FAILED})(?!\w)", re.I)
 DONE = re.compile(rf"(?<!\w)(?:{_DONE})(?!\w)", re.I)
-# "0 errors", "no failures", "errors: 0"
-_NONE = re.compile(rf"\b(?:0|no|zero|without(?: any)?)\s+(?:\w+\s+)?(?:{_FAILED})(?!\w)|(?<!\w)(?:{_FAILED})\s*[:=]\s*0\b", re.I)
+# "0 errors", "no failures", "errors: 0", and "Error(s)" on its own, which lost its number when it was read
+_NONE = re.compile(rf"\b(?:0|no|zero|without(?: any)?)\s+(?:\w+\s+)?(?:{_FAILED})(?!\w)|(?<!\w)(?:{_FAILED})\s*[:=]\s*0\b|"
+                   r"^\W*(?:errors|error\(s\)|failures)\W*$", re.I)
 # "we'll tell you when it's ready", "almost done", "isn't saved"
 _NOT_YET = re.compile(rf"(?:\b(?:when|once|until|till|if|after|before|almost|nearly|not|never|be|being|get|getting)|n['’]t)\b"
                       rf"[^.!\n]{{0,40}}?(?<!\w)(?:{_DONE})(?!\w)", re.I)
@@ -41,10 +46,17 @@ BUSY = re.compile(
 _DOING = re.compile(r"\b[a-z]{2,}ing\b", re.I)
 _PERCENT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s?%")
 _COUNT = re.compile(r"(?<![\d/.,:-])(\d+(?:\.\d+)?) ?([kmgt]i?b)? ?(?:/|of|out of) ?(\d+(?:\.\d+)?) ?([kmgt]i?b)?(?![\d/:-])", re.I)
-# A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code>" is often just "PS C:".
-_SHELL = r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*>$|^PS(?: [A-Z]:)?$|^\S+@\S+.*[$#]$|[❯➜λ]$"      # only a terminal says these
+# A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code>" can be just "PS C:".
+_PATH = r"^(?:[^<>|]{0,30}\) ?)?(?:PS )?[A-Z]:\\[^<>|]*"        # "(.venv) PS C:\code"
+_SHELL = (rf"{_PATH}>$|^PS(?: [A-Z]:)?$|^\S+@\S+.*[$#]$|[❯➜λ]$|"      # only a terminal says these
+          r"\bgit: ?\([^()]+\)(?: \S{1,2})?$")
 PROMPT = re.compile(rf"{_SHELL}|(?:^|[\w~/\])\s])[$#]$|\bpress any key\b", re.I)
-_COMMAND = re.compile(r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*(?<![-=])> ?\S|^PS [A-Z]: \S|^\S*[$❯➜λ] \S|^\S+@\S+[#$] \S")
+_COMMAND = re.compile(rf"{_PATH}(?<![-=])> ?\S|^PS [A-Z]: \S|^PS [a-z.]|^\S*[$❯➜λ] \S|^\S+@\S+[^$#]*[#$] \S")
+_SMALL = frozenset("""a about after again all also am an and any are as at be because been before being both but by can could did
+                   do does each every few for from had has have he her here him his how i if in into is it its just let ll may
+                   me might more most must my no not of on once only or other our out over she should since so some still such
+                   t than that the their them then there these they this those through to too under until up us ve very was we
+                   were what when where which while who will with without would you your""".split())
 _ASKS = re.compile(r"[\[(]y(?:es)?(?:/no?)?[\])]\W*$|\b(?:password|passphrase)\b.*:$|\b(?:proceed|continue|overwrite|sure)\b.*\?\W*$", re.I)
 
 
@@ -56,10 +68,13 @@ class Sign:
 
 
 def tidy(text):
-    """Text read off a picture, with the usual slips in numbers put right: "100%" is read as "1000/0" or "løø%"."""
+    """Text read off a picture, with the usual slips put right: "100%" is read as "1000/0" or "løø%", "C:\\code" as "C: \\code"."""
+    text = re.sub(r"\b([A-Z]) ?: ?(?=\\)", r"\1:", text)
+    text = re.sub(r"(?<=[\w>.]) ?\\ ?(?=[\w.])", r"\\", text) if re.search(r"\b[A-Z]:\\", text) else text
     text = re.sub(r"(?<!\S)([\doøl]{1,3}?)[0oø]/[0oø](?!\S)", r"\1%", text, flags=re.I)
+    text = re.sub(r"(?<!\S)(\d{1,2})/0(?!\S)", r"\1%", text)
     number = lambda m: re.sub("[Il|]", "1", re.sub("[OoøØ@Q]", "0", m[0]))
-    return re.sub(r"(?<!\S)[\dOoøØ@QIl|]{1,3}(?= ?%| (?:warn|err|fail|min|sec|pass|of \d))", number, text, flags=re.I)
+    return re.sub(r"(?<![^\s(\[,:])[\dOoøØ@QIl|]{1,3}(?= ?%| (?:warn|err|fail|min|sec|pass|of \d))", number, text, flags=re.I)
 
 
 def _shares(line):
@@ -78,15 +93,52 @@ def _shape(line):
 
 
 def _alike(a, b):
-    """The same line, though text read off a picture comes out a little different each time."""
-    if a == b or re.findall(r"\d+", a) != re.findall(r"\d+", b):
-        return a == b
+    """The same line, though text read off a picture comes out a little different each time. "a.zip uploading" and
+    "a.zip uploaded" are two."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > max(3, len(a) / 10) or re.findall(r"\d+", a) != re.findall(r"\d+", b) \
+            or any(bool(p.search(a)) != bool(p.search(b)) for p in (FAILED, DONE)):
+        return False
     match = SequenceMatcher(None, a, b)
     return match.real_quick_ratio() >= 0.8 and match.quick_ratio() >= 0.8 and match.ratio() >= 0.8
 
 
-def _times(line, lines):
-    return sum(_alike(line, s) for s in lines)
+def _reads(lines):
+    """How many words this is, if it reads like sentences: a third of them are small ones. Otherwise 0."""
+    words = re.findall(r"[^\W\d_]+", " ".join(lines).lower())
+    return len(words) if sum(w in _SMALL for w in words) >= len(words) / 3 else 0
+
+
+def _writing(lines):
+    """The lines that are something to read: a few sentences, wrapped so that one goes on in the next line."""
+    kinds = Counter(map(_shape, lines))
+    found, part, odd = set(), [], False
+    for line, after in zip(lines, [*lines[1:], ""]):
+        part.append(line)
+        if after[:1].islower():
+            odd = False
+        elif after and not odd and line[-1] not in ".!?:" and _reads([line]) >= 6:
+            odd = True          # a name or a number starts the next line. Twice in a row is a log
+        else:
+            if _reads(part) >= WORDY and all(kinds[_shape(s)] == 1 for s in part):
+                found |= set(part)
+            part, odd = [], False
+    return found
+
+
+def _grows(a, b, same=_alike):
+    """How many words b adds to a, if it is a with more after it. Typing a command doesn't count."""
+    if len(b) <= len(a) or not any(x == y for x, y in zip(a.split()[:3], b.split())) or _COMMAND.search(b):
+        return 0
+    return len(re.findall(r"[^\W\d_]{2,}", b[len(a):])) if same(a, b[:len(a)]) else 0
+
+
+def _set_apart(lines):
+    """What only one of these lines has, a word or its shape: which line that is."""
+    has = [{*line.split(), (_shape(line),)} for line in lines]
+    times = Counter(key for keys in has for key in keys)
+    return {key: i for i, keys in enumerate(has) for key in keys if times[key] == 1}
 
 
 class Judge:
@@ -99,15 +151,19 @@ class Judge:
     def __init__(self, until="done", log=False, exact=True):
         self.asked = self.until = until
         self.log, self.exact = log, exact
+        self.same = str.__eq__ if exact else _alike
         self.patience = 1       # goes up each time you say to keep watching
         self.kept = False       # you did, though it looked done
         self.lines = None
+        self.writing = set()    # the lines that are something to read
         self.prompt = False     # a terminal that has been waiting for a command since you asked
 
     def _start(self, now):
         self.started = self.changed_at = self.text_at = now
         self.longest, self.moved, self.restless, self.apart = 0, False, False, 0
-        self.shares, self.going, self.was_busy, self.mutable = [], [], False, set()
+        self.shares, self.going, self.kinds, self.was_busy = [], set(), [], False      # going: the kinds of numbers that move
+        self.moving = set()     # lines that change where they are, such as "a.zip 45%"
+        self.growth, self.prose = 0, False      # writing that grows by some words at a time, such as a chat reply
         self.known = {s: 0 for s in self.lines}         # what it said when you asked, until that is gone
         self.first = list(self.lines)
         self.prompt = self._at_prompt()
@@ -118,66 +174,149 @@ class Judge:
         return bool(self.lines and PROMPT.search(self.lines[-1]))
 
     def _live(self):
-        """The lines that say how it's going: all of a short text, else the last ones and those that change in place."""
-        last = 1 if self.log else 3 if len(self.lines) > FEW else FEW
-        lines = [s for i, s in enumerate(self.lines) if i >= len(self.lines) - last or _shape(s) in self.mutable]
-        return list({_shape(s): s for s in lines}.values())     # of "10%", "20%", "30%" under each other, the last
+        """The lines that say how it's going: all of a short text, else the last ones, and those that change in place."""
+        last = 0 if self.prose else 1 if self.log else 3 if len(self.lines) > FEW else FEW
+        lists = set() if self.log else self._lists()        # "a1.zip 45%", "a2.zip 12%": all of them count
+        lines = {}
+        for i, s in enumerate(self.lines):
+            beside = self._kind(s) in lists
+            if i >= len(self.lines) - last or s in self.moving or beside:
+                lines[i if beside else _shape(s)] = s       # of "10%", "20%", "30%" under each other, the last
+        return list(lines.values())
+
+    def _kind(self, line):
+        """What sort of number the line has: the same for "b1.zip 45%" and "b2.zip 12%". None without one."""
+        if not _shares(line):
+            return None
+        shape = _shape(line)
+        kind = next((k for k in self.kinds if self.same(k, shape)), None)       # names are read a little differently
+        if kind is None:
+            self.kinds = [*self.kinds[-50:], shape]
+        return kind or shape
+
+    def _lists(self):
+        """The kinds of numbers that change where they are."""
+        return {self._kind(s) for s in self.moving} - {None}
+
+    def _numbers(self, line):
+        """Each number in the line: how far along, how it is written, and its kind."""
+        return [(share, text, (self._kind(line), i)) for i, (share, text) in enumerate(_shares(line))]
 
     def _read(self, text, now):
         old, self.lines = self.lines, [s for s in (" ".join(s.split()) for s in text.splitlines()) if s][-80:]
         lines = self.lines
+        self.writing = _writing(lines)
         self.log = self.log or any(_COMMAND.search(s) for s in lines) or bool(lines and re.search(_SHELL, lines[-1], re.I))
         if old is None:
             self._start(now)
         elif lines != old:
             self.text_at = now
-            up = sum(a in lines[:i] for i, a in enumerate(old)) >= 0.5 * len(old)
-            same = sum(a == b for a, b in zip(old, lines))
-            if len(lines) == len(old) and not up:
-                self.mutable |= {_shape(b) for a, b in zip(old, lines) if a != b and (self.exact or not _alike(a, b))
-                                 and SequenceMatcher(None, a, b).ratio() >= 0.5}
-            elif len(lines) > FEW and len(old) > 1 and (up or (len(lines) > len(old) and same >= 0.6 * (len(old) - 1))):
-                self.log = True     # lines moved up, or more came below
+            self._follow(old, lines)
             if not self._at_prompt():
                 self.prompt = False
             here = set(lines)
-            self.known = {s: gone for s, gone in ((s, 0 if s in here or _times(s, lines) else gone + 1)
+            self.known = {s: gone for s, gone in ((s, 0 if s in here or self._times(s, lines) else gone + 1)
                                                   for s, gone in self.known.items()) if gone < 2}
-        shares = [share for line in self._live() for share in _shares(line)]
+        # Beside the ones that move, "b2.zip 0%" has yet to start, but "b2.zip 12%" had stopped before you asked.
+        lists = self._lists()
+        shares = [share for line in self._live() for share in self._numbers(line)
+                  if line in self.moving or share[0] in (0, 1) or share[2][0] not in lists]
         if len(shares) == len(self.shares):
-            self.going = [g or a[0] != b[0] for g, a, b in zip(self.going, self.shares, shares)]
-        else:
-            self.going = [False] * len(shares)
+            self.going |= {b[2] for a, b in zip(self.shares, shares) if a[0] != b[0] or a[2] in self.going}
         self.shares = shares
+
+    def _follow(self, old, lines):
+        """What became of each line since the last look: is this a log, which lines change where they are, and is it
+        writing that grows?"""
+        was, now = set(old), set(lines)
+        gone, fresh = [i for i, a in enumerate(old) if a not in now], [i for i, b in enumerate(lines) if b not in was]
+        same = {(i, j) for i in gone for j in fresh if self.same(old[i], lines[j])}     # read a little differently
+        up = sum(a in lines[:i] or any(k == i and j < i for k, j in same) for i, a in enumerate(old))
+        still = sum(a == b or (i, i) in same for i, (a, b) in enumerate(zip(old, lines)))
+        if len(lines) > FEW and len(old) > 1 and (
+                up >= 0.5 * len(old) or (len(lines) > len(old) and still >= 0.6 * (len(old) - 1))):
+            self.log = True         # lines moved up, or more came below
+
+        gone, fresh = [i for i in gone if i not in {i for i, _ in same}], [j for j in fresh if j not in {j for _, j in same}]
+        # A new version of a line that is gone: close to where that was, and only these two have some word or shape. In a
+        # log that runs on there are none, bar the odd one by chance.
+        one, other = _set_apart(old), _set_apart(lines)
+        pairs = {(one[key], other[key]) for key in one.keys() & other.keys() if abs(one[key] - other[key]) <= NEAR}
+        if len(lines) == len(old) and len(gone) <= 2:
+            pairs |= {(i, i) for i in gone}
+        pairs = [(i, j) for i, j in pairs if i in gone and j in fresh and not _grows(old[i], lines[j], self.same) and (
+            old[i].split()[0] == lines[j].split()[0] or SequenceMatcher(None, old[i], lines[j]).ratio() >= 0.5)]
+        changed = {j for _, j in pairs} if 2 * len(pairs) >= len(fresh) else set()
+        self.moving = {lines[j] for j in changed | {j for i, j in same if old[i] in self.moving}} | (self.moving & now)
+
+        added = max((_grows(old[i], lines[j], self.same) for i in gone for j in fresh), default=0)
+        if added and _reads(lines) >= WORDY:
+            self.growth = 6
+        elif added >= 3:
+            self.growth = min(6, self.growth + 2)
+        elif set(fresh) - changed:
+            self.growth = max(0, self.growth - 1)
+        self.prose = self.growth >= 4 or (self.prose and self.growth > 0)
+
+    def _times(self, line, lines):
+        return sum(self.same(line, s) for s in lines)
 
     def _is_new(self, line):
         """It wasn't there when you asked, or is there once more."""
-        return _times(line, self.lines) > _times(line, [s for s in self.first if s in self.known])
+        return self._times(line, self.lines) > self._times(line, [s for s in self.first if s in self.known])
 
     def _says(self, pattern):
-        """A new short line with one of these words."""
-        for line in reversed(self.lines[-4:] if self.log else self.lines):
-            if self.log and _COMMAND.search(line):      # "git commit -m 'Fix the failed build'"
+        """A new short line with one of these words. In writing they mean nothing."""
+        if self.prose:
+            return None
+        for i in reversed(range(max(0, len(self.lines) - 4) if self.log else 0, len(self.lines))):
+            line = self.lines[i]
+            if len(line) > STATUS_LEN or line in self.writing or not pattern.search(line) or \
+                    (self.log and _COMMAND.search(line)):       # "git commit -m 'Fix the failed build'"
                 continue
-            plain = _NOT_YET.sub(" ", _NONE.sub(" ", line))
-            if len(line) <= STATUS_LEN and pattern.search(plain) and self._is_new(line):
+            whole = f"{self.lines[i - 1]} {line}" if i and line[0].islower() else line      # "we'll tell you when", "it's done"
+            if pattern.search(_NOT_YET.sub(" ", _NONE.sub(" ", whole))) and self._is_new(line):
                 return line
+
+    def _news(self):
+        """A new line that says how it ended."""
+        for kind, pattern in (("failed", FAILED), ("done", DONE)):
+            if line := self._says(pattern):
+                return Sign(kind, line)
+
+    def _beside(self, line):
+        """It is one of several, and another one has changed: "b.zip uploading", now that a.zip is uploaded."""
+        words = {m[0].lower() for m in BUSY.finditer(line)}
+        return any(words & {m[0].lower() for m in BUSY.finditer(s)} and not self._times(s, self.lines) for s in self.first)
+
+    def _last_word(self, line):
+        """It stands below everything that was going on in a log, and isn't about one of several, such as "a1b2: Pull complete"."""
+        below = self.lines[len(self.lines) - self.lines[::-1].index(line):]
+        return self.log and line not in self.moving and not any(
+            self._busy(s) or any(kind in self.going and share < 1 for share, _, kind in self._numbers(s)) for s in below)
+
+    def _busy(self, line):
+        """It says that something is going on."""
+        if DONE.search(_NOT_YET.sub(" ", line)):
+            return False
+        if line in self.writing:        # "We're building your project", but not "you can start by building"
+            return bool(line[0].isupper() and BUSY.search(" ".join(line.split()[:3])))
+        return bool(BUSY.search(line) or _NOT_YET.search(line) or (line in self.moving and _DOING.search(line)))
 
     @property
     def number(self):
-        """The number that has been moving and isn't there yet, such as "45%"."""
-        return next((text for g, (share, text) in zip(self.going, self.shares) if g and share < 1), None)
+        """The number that has been moving and isn't there yet, such as "45%", or one of its kind that has yet to start."""
+        return next((text for share, text, kind in self.shares if kind in self.going and share < 1), None)
 
     @property
     def doing(self):
         """A line such as "Uploading holiday.mp4" or "Almost done"."""
-        return next((s for s in self._live() if not DONE.search(_NOT_YET.sub(" ", s)) and
-                     (BUSY.search(s) or _NOT_YET.search(s) or (_shape(s) in self.mutable and _DOING.search(s)))), None)
+        return next(filter(self._busy, self._live()), None)
 
     @property
     def progress(self):
         """What to show while waiting: "45%", or "" if there is no number."""
-        return next((text for share, text in self.shares if share < 1 and "%" in text), None) or self.number or ""
+        return next((text for share, text, _ in self.shares if share < 1 and "%" in text), None) or self.number or ""
 
     # ------------------------------------------------------------ what that means
 
@@ -203,46 +342,49 @@ class Judge:
         self.was_busy = self.was_busy or bool(self.number or doing)
         if not (settling or self.moved or self.kept or doing or self.progress or self.log):
             self.until = "changes"
+        elif self.asked == "done" and (self.number or self.prose):
+            self.until = "done"         # you asked before it began
         if self.until == "done":
             return self._end(now, doing)
         if away or (self.exact and text is not None):
-            return self._change(away)
+            return self._change(now, away)
         self.apart = 0
 
     def _fresh(self):
         """What it says now and didn't at the start."""
-        return [s for s in self.lines if not _times(s, self.first) and (self.exact or re.search(r"[^\W\d_]{3}", s))]
+        return [s for s in self.lines if not self._times(s, self.first) and (self.exact or re.search(r"[^\W\d_]{3}", s))]
 
-    def _change(self, away):
+    def _change(self, now, away):
         fresh = self._fresh()
         self.apart = self.apart + 1 if fresh or (self.exact and self.lines != self.first) or (away and not self.restless) else 0
-        if self.apart >= 2:     # not just for a moment
+        # Not just for a moment. If you asked for the end, see first whether it goes on from here.
+        if self.apart >= 2 and (self.asked == "changes" or now - self.changed_at >= WAIT_S or self.apart >= 6):
             return Sign("changed", next((s for s in reversed(fresh) if len(s) <= STATUS_LEN), ""))
 
     def _end(self, now, doing):
         still, quiet = now - self.text_at, now - self.changed_at
         least, most = QUIET_S
-        if not self.number and any(g and share >= 1 and "%" in text for g, (share, text) in zip(self.going, self.shares)) \
-                and (quiet >= least * self.patience if doing else still >= SIGN_S):     # "Uploading 100%" may not be all
-            if line := self._says(FAILED):
-                return Sign("failed", line)
-            return Sign("done", self._says(DONE) or "100%")
+        label = bool(doing) and self.moved and not self._is_new(doing)      # there all along while the rest moved
+        calm, busy = quiet >= least * self.patience, self.number or doing or self.prose
         ended = self.moved and self._at_prompt() and not self.prompt
-        if still >= (LINE_S if self.log and not ended else SIGN_S) and (ended or not (self.number or doing)):
-            if line := self._says(FAILED):
-                return Sign("failed", line)
-            if line := self._says(DONE):
-                return Sign("done", line)
-            if ended or (self.was_busy and self.moved and not self.log and (self.exact or self._fresh())):
-                return Sign("done")
-            if self.log and self.moved and _ASKS.search(self.lines[-1]):
+        news = self._news() if still >= SIGN_S else None
+        if not self.number and any(kind in self.going and share >= 1 and "%" in text for share, text, kind in self.shares) \
+                and (calm if doing else still >= SIGN_S):       # "Uploading 100%" may not be all
+            return news or Sign("done", "100%")
+        if still >= (LINE_S if self.log and not ended else SIGN_S):
+            if news and (ended or not busy or self._last_word(news.words) or (
+                    not self.number and quiet >= (least if label else SLOW_S) * self.patience and not self._beside(doing))):
+                return news
+            gone = self.was_busy and self.moved and not (busy or self.log)      # what it said about going on
+            if ended or (gone and (self.exact or (quiet >= min(1.5 * self.longest, SLOW_S) and self._fresh()))):
+                return Sign("done")         # off a picture it may only have been misread, so see whether it moves again
+            if self.log and self.lines and self.moved and not (self.number or doing) and _ASKS.search(self.lines[-1]):
                 return Sign("asks", self.lines[-1])
-        label = doing and self.moved and not self._is_new(doing)        # there all along while the rest moved
-        if self.number or (doing and not label and not self.log):
+        if (self.number and (not self.log or self.number in "".join(self.lines[-1:]))) or (doing and not label and not self.log):
             return Sign("stuck", self.number or doing) if quiet >= STUCK_S * self.patience else None
-        if self.log and _COMMAND.search(self.lines[-1]):       # it has nothing to say yet, or you're still typing it
+        if self.log and self.lines and _COMMAND.search(self.lines[-1]):        # it has nothing to say yet, or you're still typing it
             return None
-        if doing or self.log:
+        if doing or (self.log and not self.prose):
             least = SLOW_S
         if self.moved and quiet >= min(max(least, 3 * self.longest), most) * self.patience:
             return Sign("stopped")
@@ -250,7 +392,7 @@ class Judge:
     def shares_a_line(self, text):
         """Some of what it said last is still in this text, whatever the numbers are now."""
         now = [_shape(" ".join(s.split())) for s in text.splitlines()]
-        return any(_times(_shape(s), now) for s in self.lines if s)
+        return any(_alike(_shape(s), line) for s in self.lines for line in now)
 
     def carry_on(self, now):
         """You said to keep watching: what it says now is no longer news. Something has to move first, and then be quiet
