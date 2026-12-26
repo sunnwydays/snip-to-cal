@@ -41,6 +41,8 @@ def _lasting(tool, args, said, schemas):
         return False
     if tool == "control_pc" and args.get("action") in ("lock", "sleep", "hibernate"):     # only ever from the exact phrases
         return False
+    if tool == "search_web" and "{clipboard}" not in args["query"] and key(args["query"]) not in key(said):
+        return False    # reworded, which Haiku no longer should
     if tool == "read_schedule":
         return args.get("date") in ("today", "tomorrow") and not re.search(r"\d|day\b|next|last|week", said, re.I)
     # a year or month Haiku added itself belongs to the day it was asked

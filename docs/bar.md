@@ -34,8 +34,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
-| "search YouTube for ramen", "YouTube ramen", "YouTube video about ramen" | Searches YouTube. Works for any site in your [shortcuts](#shortcuts) | No |
-| "is it going to snow tomorrow" | Haiku turns it into a browser search | Yes |
+| "search YouTube for ramen", "YouTube, ramen", "YouTube video about ramen" | Searches YouTube for your exact words. Works for any site in your [shortcuts](#shortcuts) | No |
+| "is it going to snow tomorrow" | Haiku opens a browser search for your words | Yes |
 | "open github.com" | Opens the website | No |
 | "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases |

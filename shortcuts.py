@@ -184,6 +184,27 @@ def resolve(shortcut, typed, text):
 LEFTOVER = re.compile(r"(?:for|about|of|on|videos?)?", re.I)      # nothing to search for yet
 
 
+def _name(s):
+    """A pattern for the site's name. Dictation may write "You Tube"."""
+    return r"\s?".join(map(re.escape, re.split(r"(?<=[a-z])(?=[A-Z])", s.name)))
+
+
+def in_their_words(text, url):
+    """The address for Haiku's search of a site, but with what was said: from "just one board game YouTube" it drops
+    "just one", which is the game's name. url as it is when text doesn't end with the site, or means the copied text."""
+    if actions.CLIPBOARD in url:
+        return url
+    text = re.sub(r"[.!?\s]+$", "", text.strip())
+    for s in load():
+        if s.kind != "url" or s.target == GOOGLE or not url.startswith(s.target.split("%s")[0]):
+            continue
+        m = re.fullmatch(rf"(?:please\s+|can you\s+)?(?:(?:play|watch|open|put on|find|show|search|look up)\s+"
+                         rf"(?:me\s+|up\s+|for\s+)?)?(.+?)[,:.;]?\s+(?:on\s+)?{_name(s)}", text, re.I)
+        if m and not copied(m[1]):
+            return s.target.replace("%s", quote_plus(m[1]))
+    return url
+
+
 def site_search(text):
     """(shortcut, query) for "search YouTube for ramen", "search ramen on YouTube", "YouTube ramen" and the like, else None.
     The query is "" for just "search YouTube"."""
@@ -191,9 +212,8 @@ def site_search(text):
     for s in load():
         if s.kind != "url" or s.target == GOOGLE:       # Google has its own phrases, in actions.web_query
             continue
-        # dictation may write "You Tube"
-        name = r"\s?".join(map(re.escape, re.split(r"(?<=[a-z])(?=[A-Z])", s.name)))
-        prep = r"(?:\s+(?:for|about|of|on))?"
+        name = _name(s)
+        prep = r"[,:.;]?(?:\s+(?:for|about|of|on))?"      # dictation writes a pause as "YouTube, ramen"
         for pattern in (
                 rf"(?:search(?: up)?|look up)(?: for)?\s+(.+?)\s+on\s+{name}",
                 rf"(?:(?:search(?: up)?(?: for)?|look up|find(?: me)?|show me)\s+)?(?:an?\s+|some\s+)?"

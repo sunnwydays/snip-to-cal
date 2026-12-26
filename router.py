@@ -123,7 +123,7 @@ TOOLS = [
           time={**STR, "description": "HH:MM 24h, '' with in_minutes. A bare hour from 1 to 7 is pm"}),
     _tool("list_reminders", "Show the reminders still to pop up, to check or cancel them."),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
-          query={**STR, "description": "A good search query"}),
+          query={**STR, "description": "What they want searched, in their exact words"}),
     _tool("tell_joke", "Tell the user a joke.",
           joke={**STR, "description": "A short, clean joke, about their topic if they name one"}),
     _tool("move_windows", "Put windows on a side or corner of the screen, or minimize, maximize or restore them, or "
@@ -238,7 +238,10 @@ for _row in _logged:     # all of it, not just what is recent
 NEW_REQUEST = _tool("new_request", "The new words are a separate request, not about the earlier one.")
 
 SYSTEM = """You route one spoken or typed request to a tool. Always call a tool; never answer in text.
-The text comes from dictation, so expect misheard words and fix obvious ones.
+The text comes from dictation, so expect misheard words when working out which tool, app, project, file or course they mean.
+Searches (search_web, or a site's search with open_url), notes, reminders and messages keep the user's exact words: never
+fix, shorten, reword or add to them, even if they look odd or like filler, which may be part of a name. Leave out only the
+words that say what to do or where, such as "search", "on YouTube" or "add to Buy".
 Use one tool per task. Only call several when the user clearly asks for several things.
 Never use a near miss: if no tool really does it, use cant_do.
 
@@ -287,7 +290,8 @@ Examples:
 - "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
 - "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
 - "let me see my buy list on Dash" -> open_dash category "Buy"
-- "is it going to rain tomorrow" -> search_web "rain forecast tomorrow"
+- "is it going to rain tomorrow" -> search_web "is it going to rain tomorrow"
+- "only up game YouTube" -> open_url "https://www.youtube.com/results?search_query=only+up+game"
 - "shut up the music" -> control_pc "play_pause"
 - "shut down my laptop" -> cant_do other
 - "set volume to 30" -> set_volume level 30
@@ -831,6 +835,8 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
             by_haiku = not calls
             if by_haiku:
                 calls = ask_haiku(words)
+                if len(calls) == 1 and calls[0][0] == "open_url":
+                    calls = [("open_url", {"url": shortcuts.in_their_words(words, calls[0][1]["url"])})]
         if by_haiku:
             row["haiku_s"] = round(time.time() - t0, 1)
             row["caching"] = True   # rows with haiku_s but not this are from before caching
