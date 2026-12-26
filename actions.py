@@ -130,7 +130,22 @@ def _load_apps():
     import win32com.client
     pythoncom.CoInitialize()
     folder = win32com.client.Dispatch("Shell.Application").NameSpace("shell:AppsFolder")
-    _apps["list"] = [(i.Name, i.Path) for i in folder.Items()]
+    _apps["list"] = _prefer_programs([(i.Name, i.Path) for i in folder.Items()])
+
+
+def _prefer_programs(found):
+    """A pinned folder doesn't hide a program of the same name, and "Blender" means the newest "Blender N.N"."""
+    programs = {n.casefold() for n, i in found if not os.path.isdir(i)}
+    found = [(n, i) for n, i in found if n.casefold() not in programs or not os.path.isdir(i)]
+    newest = {}
+    for n, i in found:
+        m = re.fullmatch(r"(.+?) (\d+(?:\.\d+)+)", n)
+        if m:
+            version = tuple(map(int, m[2].split(".")))
+            key = m[1].casefold()
+            if key not in newest or version > newest[key][0]:
+                newest[key] = version, i
+    return [(n, newest[n.casefold()][1] if n.casefold() in newest else i) for n, i in found]
 
 
 def apps(wait=True):

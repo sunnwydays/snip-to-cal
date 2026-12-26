@@ -337,6 +337,8 @@ If the guess is wrong, click the **Wrong app** button at the top of the card and
 
 To see or change everything it learned, right-click the tray icon and choose **Edit app nicknames**.
 
+A program beats a pinned folder with the same name, and where both "Blender" and "Blender 5.3" are installed, "Blender" opens the newest.
+
 ## When it gets one wrong
 
 Say "no, I meant my to-dos", press the **flag** on the card, or click **Fix** beside a recent request and say what you meant. **Wrong** and **Wrong app** only show when Haiku picked the action; for anything that ran without it, use **Fix**. Haiku picks again. Something unrelated just runs, and Esc drops it.
