@@ -42,8 +42,9 @@ _DOING = re.compile(r"\b[a-z]{2,}ing\b", re.I)
 _PERCENT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s?%")
 _COUNT = re.compile(r"(?<![\d/.,:-])(\d+(?:\.\d+)?) ?([kmgt]i?b)? ?(?:/|of|out of) ?(\d+(?:\.\d+)?) ?([kmgt]i?b)?(?![\d/:-])", re.I)
 # A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code>" is often just "PS C:".
-PROMPT = re.compile(r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*>$|^PS(?: [A-Z]:)?$|(?:^|[\w~/\])\s])[$#❯➜λ]$|\bpress any key\b", re.I)
-_COMMAND = re.compile(r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*> ?\S|^PS [A-Z]: \S|^\S*[$❯➜λ] \S|^\S+@\S+[#$] \S")
+_SHELL = r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*>$|^PS(?: [A-Z]:)?$|^\S+@\S+.*[$#]$|[❯➜λ]$"      # only a terminal says these
+PROMPT = re.compile(rf"{_SHELL}|(?:^|[\w~/\])\s])[$#]$|\bpress any key\b", re.I)
+_COMMAND = re.compile(r"^(?:\(\S+\) ?)?(?:PS )?[A-Z]:\\[^<>|]*(?<![-=])> ?\S|^PS [A-Z]: \S|^\S*[$❯➜λ] \S|^\S+@\S+[#$] \S")
 _ASKS = re.compile(r"[\[(]y(?:es)?(?:/no?)?[\])]\W*$|\b(?:password|passphrase)\b.*:$|\b(?:proceed|continue|overwrite|sure)\b.*\?\W*$", re.I)
 
 
@@ -101,6 +102,7 @@ class Judge:
         self.patience = 1       # goes up each time you say to keep watching
         self.kept = False       # you did, though it looked done
         self.lines = None
+        self.prompt = False     # a terminal that has been waiting for a command since you asked
 
     def _start(self, now):
         self.started = self.changed_at = self.text_at = now
@@ -124,7 +126,7 @@ class Judge:
     def _read(self, text, now):
         old, self.lines = self.lines, [s for s in (" ".join(s.split()) for s in text.splitlines()) if s][-80:]
         lines = self.lines
-        self.log = self.log or any(_COMMAND.search(s) for s in lines)
+        self.log = self.log or any(_COMMAND.search(s) for s in lines) or bool(lines and re.search(_SHELL, lines[-1], re.I))
         if old is None:
             self._start(now)
         elif lines != old:
@@ -155,6 +157,8 @@ class Judge:
     def _says(self, pattern):
         """A new short line with one of these words."""
         for line in reversed(self.lines[-4:] if self.log else self.lines):
+            if self.log and _COMMAND.search(line):      # "git commit -m 'Fix the failed build'"
+                continue
             plain = _NOT_YET.sub(" ", _NONE.sub(" ", line))
             if len(line) <= STATUS_LEN and pattern.search(plain) and self._is_new(line):
                 return line
@@ -197,7 +201,7 @@ class Judge:
             self.moved, self.changed_at = True, now
         doing = self.doing
         self.was_busy = self.was_busy or bool(self.number or doing)
-        if not (settling or self.moved or self.kept or doing or self.progress or (self.log and not self.prompt)):
+        if not (settling or self.moved or self.kept or doing or self.progress or self.log):
             self.until = "changes"
         if self.until == "done":
             return self._end(now, doing)
@@ -234,6 +238,8 @@ class Judge:
         label = doing and self.moved and not self._is_new(doing)        # there all along while the rest moved
         if self.number or (doing and not label and not self.log):
             return Sign("stuck", self.number or doing) if quiet >= STUCK_S * self.patience else None
+        if self.log and _COMMAND.search(self.lines[-1]):       # it has nothing to say yet, or you're still typing it
+            return None
         if doing or self.log:
             least = SLOW_S
         if self.moved and quiet >= min(max(least, 3 * self.longest), most) * self.patience:

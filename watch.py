@@ -183,6 +183,10 @@ class Judged(Watch):
     def until(self):
         return self.judge.until
 
+    @property
+    def goal(self):
+        return "until your next command is done" if self.judge.prompt and self.until == "done" else super().goal
+
     def _keep_on(self):
         self.judge.carry_on(self.clock)
 
@@ -204,6 +208,11 @@ class Judged(Watch):
     @property
     def _was_going(self):
         return self.judge.lines is not None and (self.judge.moved or self.judge.was_busy)
+
+    def _closed(self):
+        going = self._was_going
+        return News(self._start_of("closed"), "So it’s probably done" if going else "So I stopped watching it", good=going,
+                    then=GONE, picture=self.picture)
 
 
 class Page(Watch):
@@ -369,8 +378,7 @@ class Box(Judged):
     def _cannot_see(self, why):
         since = self._saw(False)
         if why == watch_window.CLOSED:
-            return News(self._start_of("closed"), "So it’s probably done" if self._was_going else "So I stopped watching it",
-                        good=self._was_going, then=GONE, picture=self.picture)
+            return self._closed()
         self.frozen = self.frozen + since if why == watch_window.FROZEN else 0
         self.trouble = {watch_window.MINIMIZED: "I can’t see it while it’s minimized",
                         watch_window.COVERED: "I can’t see it while it’s covered",
@@ -397,21 +405,26 @@ class Terminal(Judged):
 
     def __init__(self, hwnd, until="done"):
         super().__init__("the terminal", until, log=True)
-        self.hwnd, self.text, self.same = hwnd, None, ("terminal", hwnd)
+        self.hwnd, self.text, self.lost, self.same = hwnd, None, 0, ("terminal", hwnd)
 
+    @contextlib.contextmanager
     def _thread(self):
         import uiautomation as auto
-        return auto.UIAutomationInitializerInThread()
+        with auto.UIAutomationInitializerInThread():
+            with contextlib.suppress(Exception):        # right away, as it reads the tab that is open now
+                self.text = watch_window.terminal(self.hwnd)
+            yield
 
     def _look(self):
         if not win32gui.IsWindow(self.hwnd):
-            return News("The terminal closed", "So I stopped watching it", good=False, then=GONE)
+            return self._closed()
         self.text = self.text or watch_window.terminal(self.hwnd)
         try:
-            text = self.text()
+            text, self.lost = self.text(), 0
         except Exception:
-            self.text = None        # another tab of it is open, or it redrew itself
-            raise
+            self._saw(False)
+            self.lost += 1      # its tab closed. Finding the text again would give another tab's
+            return self._closed() if self.lost == 3 else None
         self._saw(True)
         news = self._judged(text=text)
         if news and news.line == "It looks finished":
