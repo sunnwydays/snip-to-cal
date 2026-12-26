@@ -22,6 +22,7 @@ import actions
 import downloads
 import muse
 import pcstats
+import printer
 import tabs
 import watch_window
 import windows
@@ -504,6 +505,8 @@ def watch(what="", until="done", front=None):
     files = downloads.going() if until == "done" and "download" in what.lower() else []
     if files:
         return _started(*map(Download, files[:4]))
+    if printer.available() and printer.mentions_print(what):
+        return printer.watch_print()
     if chat == "Claude" and re.search(r"\bcode\b", what, re.I):
         if not hwnd or win32gui.GetClassName(hwnd) not in watch_window.TERMINALS:
             return Result("Claude Code tells you by itself", ["You get an alert here when it’s done or needs you"])
@@ -745,6 +748,8 @@ def phrase(text):
             if what == "this" and "download" in words:      # "when it's downloaded"
                 what = "the download"
             return "watch", {"what": what, "until": until}
+    if found := printer.watch_phrase(words):
+        return found
     if m := _STOP.fullmatch(words):
         what = m["what"] or m["which"]
         return "stop_watching", {"what": None if what in ("this", "that", "it", "everything", "for me") else what}

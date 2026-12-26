@@ -69,6 +69,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "tell me when this is done", "let me know when the download finishes", "tell me when Claude is done" | [Waits for it](#waiting-for-something), then pops up | No for these forms |
 | "tell me when this changes", "watch this for changes" | The same, but pops up at the first change | No for these forms |
 | "what are you waiting for?", "stop watching" | Shows what it's waiting for, or stops | No |
+| "how's my print", "printer status", "is my print done" | Shows live [3D printer status](#3d-printer) (only when paired/enabled) | No for these forms |
+| "tell me when my print is done", "watch my print" | Watches the active 3D print and pops up when it finishes, pauses or fails | No for these forms |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -288,6 +290,15 @@ Say "tell me when this is done" while you're in the thing you mean, then go do s
 - **Private.** Nothing it sees goes to Haiku or into the log. It forgets what it was waiting for when Jarvis quits or restarts.
 
 Pages need the [Brave extension](muse.md#enable-muse-in-brave), version 1.3 or newer. Without it, and in other browsers, it sees a page only while no window covers it. See [how it decides and what was tested](waiting.md).
+
+## 3D printer
+
+Optional read-only status and print watching for a Bambu Lab printer on your local Wi-Fi. It turns on automatically when a printer is paired in Bambu Studio (or configured in `connectors.json` / env vars), and stays hidden otherwise. To turn it off manually, add `"printer": false` to `connectors.json`.
+
+- **Status:** "how's my print", "printer status", "is my print done" or "what's printing" shows state, progress, time left, ETA, layer, stage, nozzle/bed temperatures and any error/HMS warnings. Only fields reported by the printer are shown.
+- **Watching:** "tell me when my print is done" (or **Notify when done** on an active print card) puts it in the waiting pill and pops up on finish, failure, pause or error. **Open** launches Bambu Studio.
+- **Read only:** the only message sent to the printer is Bambu's `pushall` status request. Your access code is never logged, cached, displayed or sent anywhere else.
+- **Optional connectors:** `connectors.json` (gitignored) can enable or disable optional connectors (`true`, `false`, or `{"enabled": true, ...}`). For a printer without Bambu Studio installed, set `serial`, `access_code`, and optional `ip`/`name`.
 
 ## Undo and again
 
@@ -529,6 +540,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | `watch_cards.py` | The card, the pill and the popup for what it's waiting for |
 | `picker.py` | Dims the screen so you can drag a box |
 | `downloads.py` | Finds the files a browser is downloading |
+| `connectors.py` | Enables or disables optional connectors via `connectors.json` |
+| `printer.py` | Optional read-only Bambu Lab 3D printer status and print watching (`data/bambu.cert` for TLS) |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |

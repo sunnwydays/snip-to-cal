@@ -27,3 +27,5 @@ ai_cache.json
 ai_cache.tmp
 ai_dismissed.json
 ai_dismissed.tmp
+connectors.json
+printer_cache.json

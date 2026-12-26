@@ -22,3 +22,4 @@ winrt-Windows.Storage.Streams
 pycaw
 psutil
 vosk
+paho-mqtt

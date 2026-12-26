@@ -23,6 +23,7 @@ import memory
 import muse
 import pcstats
 import pointing
+import printer
 import repos
 import shortcuts
 import watch
@@ -286,9 +287,16 @@ TOOLS = [
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
-corrections.ENUMS.update((t["name"], k) for t in TOOLS for k, v in t["input_schema"]["properties"].items()
+PRINTER_TOOL = _tool("printer_status", "Show live 3D printer status: state, progress, time left, layer, nozzle and bed "
+                                       "temperatures, and errors. Read only.", strict=False)
+PRINTER_EXAMPLES = (
+    '\n- "how\'s my print" or "is the 3D printer done" -> printer_status'
+    '\n- "tell me when my print is done" -> watch what "my print", until "done"'
+)
+
+corrections.ENUMS.update((t["name"], k) for t in (*TOOLS, PRINTER_TOOL) for k, v in t["input_schema"]["properties"].items()
                          if "enum" in v)
-SCHEMAS = {t["name"]: t["input_schema"] for t in TOOLS}
+SCHEMAS = {t["name"]: t["input_schema"] for t in (*TOOLS, PRINTER_TOOL)}
 for _row in _logged:     # all of it, not just what is recent
     memory.note(_row, SCHEMAS)
 NEW_REQUEST = _tool("new_request", "The new words are a separate request, not about the earlier one.")
@@ -497,6 +505,15 @@ def _first_answer(ask):
     return answer, number
 
 
+def _active_tools(fix=False):
+    tools = TOOLS + ([PRINTER_TOOL] if printer.available() else [])
+    return tools + [NEW_REQUEST] if fix else tools
+
+
+def _active_system():
+    return SYSTEM + (PRINTER_EXAMPLES if printer.available() else "")
+
+
 def ask_haiku(text, fix=None, examples=True, row=None):
     """[(tool name, input)] for the request. With fix, text corrects the request described there. row is its log row."""
     now = dt.datetime.now(ZoneInfo(TZ))
@@ -514,10 +531,10 @@ def ask_haiku(text, fix=None, examples=True, row=None):
     if told:    # or it tells the same one every time
         changing += "\nJokes already told, so tell a different one: " + " / ".join(told[-10:])
     # The tools and SYSTEM are the same every time, so they are cached (docs/caching.md). Keep what changes after them.
-    system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+    system = [{"type": "text", "text": _active_system(), "cache_control": {"type": "ephemeral", "ttl": "1h"}},
               {"type": "text", "text": changing}]
     msg, number = _first_answer(lambda: client().messages.create(
-        model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
+        model=MODEL, max_tokens=2000, system=system, tools=_active_tools(fix),
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
         messages=[{"role": "user", "content": corrections.question(fix, text) if fix else text}]))
     if row is not None and number > 1:
@@ -585,6 +602,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.ask_screen(words, shot)
     if name == "show_me":
         return pointing.show_me(args.get("goal") or words, shot, client())
+    if name == "printer_status":
+        return printer.status()
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
     if name == "read_schedule":
@@ -822,7 +841,8 @@ def _direct(text):
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
     said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
-        or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text)
+        or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text) \
+        or printer.phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -888,6 +908,7 @@ def nearly_ready(text, call=None):
     name, args = calls[0]
     return (name in LOOKS
             or name == "ai_usage" and ai_usage.has_cached_usage()
+            or name == "printer_status" and printer.has_live_status()
             or name in ("read_notes", "read_schedule") and actions.has_list(name, args)
             or name == "pc_info" and (args.get("show", "usage") not in ("usage", "cpu", "gpu") or pcstats.prepared())
             or name == "control_media" and args.get("action", "info") == "info"
@@ -913,7 +934,7 @@ def card_size(text, call=None):
         return "list"
     name, args = calls[0]
     if (name in ("read_notes", "read_schedule", "add_note", "complete_note", "show_help", "answer", "ask_screen",
-                 "tell_joke", "check_discord", "send_discord", "ai_usage")
+                 "tell_joke", "check_discord", "send_discord", "ai_usage", "printer_status")
             or name == "pc_info" and args.get("show", "usage") not in ("battery", "storage")
             or name == "close_tabs" and args.get("which") != "current"
             or name == "run_git" and args.get("action") in ("status", "log")

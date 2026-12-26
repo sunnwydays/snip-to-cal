@@ -1066,6 +1066,13 @@ def _render_icon(name, size, color):
         line(2.9, 12, 2.9, 12)
         line(21.1, 12, 21.1, 12)
         d.ellipse((p(9.0), p(9.0), p(15.0), p(15.0)), outline=color, width=sw)
+    elif name == "printer":     # a 3D printer: gantry frame, toolhead, nozzle and bed
+        poly([(4.2, 20.0), (4.2, 4.2), (19.8, 4.2), (19.8, 20.0)])
+        line(4.2, 9.5, 19.8, 9.5)
+        d.rounded_rectangle((p(9.5), p(7.0), p(14.5), p(12.2)), radius=p(1.0), outline=color, width=sw)
+        line(12.0, 12.2, 12.0, 14.3, w=sw_bold)
+        line(6.2, 17.0, 17.8, 17.0)
+        line(3.2, 20.0, 20.8, 20.0)
     elif name == "app":
         d.rounded_rectangle((p(3.5), p(4.2), p(20.5), p(19.8)), radius=p(3.0), outline=color, width=sw)
         line(3.9, 9.0, 20.1, 9.0)
@@ -2133,7 +2140,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule", "timer", "media", "pc", "watch"):
+            elif self._icon in ("list", "schedule", "timer", "media", "pc", "watch", "printer"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))

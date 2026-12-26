@@ -19,6 +19,8 @@ from pathlib import Path
 import requests
 import win32event
 
+import printer
+
 MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 
@@ -44,6 +46,8 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
          "battery", "battery life", "storage", "disk space", "disk usage",
          "AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
+if printer.available():
+    CARDS += ("printer", "printer status", "print status", "how's my print", "check my print")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow",
         "check discord")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS

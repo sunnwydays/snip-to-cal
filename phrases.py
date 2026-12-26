@@ -119,9 +119,16 @@ def pick(last=()):
     """(phrases for one card, what to skip on the next one). Those in last are skipped,
     so each staple gets a different wording."""
     staples = [random.choice([w for w in wordings if w not in last]) for wordings in STAPLES]
+    import printer
+    bank = dict(BANK)
+    if printer.available():
+        bank["3D printer"] = [
+            ("how's my print", "printer status", "is my print done"),
+            ("tell me when my print is done",),
+        ]
     chosen = []
-    for area in random.sample(list(BANK), len(BANK)):
-        fresh = [feature for feature in BANK[area] if feature not in last]
+    for area in random.sample(list(bank), len(bank)):
+        fresh = [feature for feature in bank[area] if feature not in last]
         if fresh and len(chosen) < RANDOM:
             chosen.append(random.choice(fresh))
     return staples + [random.choice(feature) for feature in chosen], chosen + staples
