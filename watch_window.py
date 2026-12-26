@@ -211,7 +211,8 @@ class Spot:
         """Some programs draw straight to the screen, and their own picture is black."""
         own = of_window(self.hwnd, self.box)
         if own and _in_sight(self.hwnd, box, through_glass=False) == [box]:
-            return _similar(of_screen(box), own)
+            with contextlib.suppress(win32ui.error):        # the screen can't be read for a moment, as when an admin prompt is up
+                return _similar(of_screen(box), own)
         return bool(own) and _shows_something(own)      # with something over it there is nothing to compare with
 
     @windows._true_pixels()
