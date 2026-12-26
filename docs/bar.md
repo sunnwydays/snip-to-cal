@@ -423,7 +423,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |
 | `pcstats.py` | CPU, GPU, RAM, battery, storage and specs |
-| `ai_usage.py` | Standalone Claude, Codex and Antigravity usage rings plus agent done/needs-input corner alerts (yields when AI Usage Tracker is open) |
+| `ai_usage.py` | Standalone Claude, Codex and Antigravity usage rings plus agent done/needs-input corner alerts (done clears after 1 minute, needs input after 30; yields when AI Usage Tracker is open) |
 | `reminders.py` | Saved popup reminders |
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |

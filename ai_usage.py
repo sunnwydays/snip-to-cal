@@ -1149,7 +1149,8 @@ def read_alerts(
     *,
     status_dir: Path | None = None,
     now_ts: float | None = None,
-    done_ttl_sec: int = 1800,
+    done_ttl_sec: int = 60,
+    needs_input_ttl_sec: int = 1800,
     ag_db_paths: list[Path] | tuple[Path, ...] | None = None,
     claude_projects_dir: Path | None = None,
     codex_dir: Path | None = None,
@@ -1192,7 +1193,7 @@ def read_alerts(
         except (TypeError, ValueError):
             continue
 
-        if (now_ms - ts_ms) > done_ttl_sec * 1000:
+        if (now_ms - ts_ms) > (done_ttl_sec if status == "done" else needs_input_ttl_sec) * 1000:
             continue
 
         provider = str(raw.get("provider") or "claude_code").strip()
