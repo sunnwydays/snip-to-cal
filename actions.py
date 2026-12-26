@@ -2070,8 +2070,28 @@ def in_repo(folder):
     return os.path.exists(os.path.join(folder, ".git")) or (parent != folder and in_repo(parent))
 
 
-def find_files(any_of, also, extensions, folders_only):
-    """One name search for any_of, plus everything inside folders that match; ranked by also."""
+OPEN_NAMED = re.compile(r"(?:please |can you |could you )?open(?: up)? (?:my |the )?(.+?)(?: (?:folder|file))?"
+                        r"(?: please)?[.!?\s]*", re.I)
+# Kinds that do something when opened, so they are listed for you to pick instead
+RUNS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr",
+        ".reg", ".lnk", ".url", ".py", ".pyw", ".jar"}
+
+
+def _called(paths, said):
+    """Of the paths, those with exactly the name in "open my <name>", with or without its ending. Folders that are
+    git repos win over other folders."""
+    import windows
+    m = OPEN_NAMED.fullmatch(said.strip())
+    wanted = windows._plain(m[1]) if m else ""
+    found = [p for p in paths if wanted and wanted in (windows._plain(os.path.basename(p)), windows._plain(Path(p).stem))]
+    if all(os.path.isdir(p) for p in found):
+        found = [p for p in found if os.path.exists(os.path.join(p, ".git"))] or found
+    return found
+
+
+def find_files(any_of, also, extensions, folders_only, said=""):
+    """One name search for any_of, plus everything inside folders that match; ranked by also. Lists them, but
+    "open my <name>" opens it if just one has that name."""
     clean = lambda w: re.sub(r'[<>|"!*?:;\\/]', " ", w).strip()
     any_of = [w for w in map(clean, any_of) if w]
     if not any_of:
@@ -2089,6 +2109,13 @@ def find_files(any_of, also, extensions, folders_only):
         if is_junk(path) or not any(has_word(w, os.path.basename(path)) for w in any_of):
             continue
         hits.setdefault(path, os.path.isdir(path))
+    called = _called([p for p, is_dir in hits.items() if (is_dir if folders_only else not exts or (
+        not is_dir and os.path.splitext(p)[1].lower().lstrip(".") in exts))], said)
+    if len(called) == 1 and (hits[called[0]] or os.path.splitext(called[0])[1].lower() not in RUNS):
+        open_path(called[0])
+        return Result(f"Opened {os.path.basename(called[0])}", seconds=2, took_focus=True)
+    if len(called) > 1 and all(hits[p] for p in called):     # below, folders of the same name count once
+        return Result("Which one?", files=called[:MAX_FILES], seconds=20)
     for folder in [p for p, is_dir in hits.items() if is_dir]:
         for root, dirs, names in os.walk(folder):
             dirs[:] = [d for d in dirs if not is_junk("x:\\" + d)]
