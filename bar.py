@@ -83,6 +83,7 @@ TIMER_LINGER_S = 0.35   # it stays open this long after the mouse leaves
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
+OUR_KEYS = 0x4A525653       # marks keys that press_for_hooks sends
 DICTATED_MS = 150           # dictated text shows this long before it is sent
 VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
 LOCAL_COMMANDS = True       # while the bar is open, voice_commands.py listens for short commands beside Wispr Flow
@@ -112,11 +113,12 @@ def set_focus(hwnd):
         return False
 
 
-def press_keys(*keys):
+def press_keys(*keys, mark=0):
+    """mark is a number that hooks can tell these presses by."""
     for key in keys:
-        win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), 0, 0)
+        win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), 0, mark)
     for key in reversed(keys):
-        win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), win32con.KEYEVENTF_KEYUP, 0)
+        win32api.keybd_event(key, win32api.MapVirtualKey(key, 0), win32con.KEYEVENTF_KEYUP, mark)
 
 
 def held(*keys):
@@ -185,6 +187,59 @@ def _press_unseen(key):
     finally:
         user32.UnregisterHotKey(None, 1)
     return True
+
+
+def taken(modifiers, key):
+    """Whether another app has this shortcut."""
+    user32 = ctypes.windll.user32
+    if not user32.RegisterHotKey(None, 1, modifiers | MOD_NOREPEAT, key):
+        return True
+    user32.UnregisterHotKey(None, 1)
+    return False
+
+
+def press_for_hooks(*keys):
+    """Press a shortcut that only keyboard hooks such as Wispr Flow's see: no window, and no app that has the shortcut.
+
+    Our own hook passes each key on to the other hooks, then stops it there, before Windows looks for a shortcut.
+    Call it from a short-lived thread: the hook needs a message loop.
+    """
+    user32 = ctypes.WinDLL("user32")        # our own copy, so the argument types stay here
+    proc_type = ctypes.WINFUNCTYPE(wintypes.LPARAM, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, proc_type, wintypes.HINSTANCE, wintypes.DWORD]
+    user32.SetWindowsHookExW.restype = wintypes.HHOOK
+    user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallNextHookEx.restype = wintypes.LPARAM
+    user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+    left = [2 * len(keys)]      # each goes down and up
+
+    def seen(code, event, data):
+        passed = user32.CallNextHookEx(None, code, event, data)
+        # data points at KBDLLHOOKSTRUCT: key, scan code, flags, time, then the mark. Yours go through untouched
+        if code >= 0 and ctypes.cast(data + 16, ctypes.POINTER(ctypes.c_size_t))[0] == OUR_KEYS:
+            left[0] -= 1
+            return 1
+        return passed
+
+    proc = proc_type(seen)
+    hook = user32.SetWindowsHookExW(win32con.WH_KEYBOARD_LL, proc, win32api.GetModuleHandle(None), 0)
+    if not hook:
+        return
+    try:
+        press_keys(*keys, mark=OUR_KEYS)
+        msg, end = wintypes.MSG(), time.time() + 1
+        while left[0] and time.time() < end:
+            user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, win32con.PM_REMOVE)
+            time.sleep(0.002)
+    finally:
+        user32.UnhookWindowsHookEx(hook)
+
+
+def press_dictate():
+    """Press Wispr Flow's shortcut. While Windows Terminal is open it has Win+` too, and would drop down over the bar."""
+    mods = {win32con.VK_LWIN: win32con.MOD_WIN, win32con.VK_CONTROL: win32con.MOD_CONTROL,
+            win32con.VK_MENU: win32con.MOD_ALT, win32con.VK_SHIFT: win32con.MOD_SHIFT}
+    (press_for_hooks if taken(sum(mods[k] for k in DICTATE[:-1]), DICTATE[-1]) else press_keys)(*DICTATE)
 
 
 def hook_button(button):
@@ -988,7 +1043,7 @@ class Bar:
         elif held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL, *(key for _, key in HOTKEYS.values())):
             self.root.after(15, self._press_dictate)    # with Alt still down it would be another shortcut
         else:
-            press_keys(*DICTATE)
+            threading.Thread(target=press_dictate, daemon=True).start()
             self.listening = not self.listening
 
     def drop_dictation(self):
@@ -1007,7 +1062,7 @@ class Bar:
 
         def work():
             if not press_unseen(win32con.VK_ESCAPE) and recording:  # another app has Esc: its shortcut stops it, but pastes
-                press_keys(*DICTATE)
+                press_dictate()
         threading.Thread(target=work, daemon=True).start()
 
     def heard(self):

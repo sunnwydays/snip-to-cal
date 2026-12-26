@@ -475,6 +475,7 @@ Words Haiku has handled successfully before [skip it next time](voice-and-learni
 - **Cards were cut off** when an answer arrived while the card was still sliding in.
 - **Fast typing lagged.** The rows now update once your typing catches up.
 - **"Notepad" opened a second window.** It now switches to the open one.
+- **Windows Terminal dropped down and closed the bar.** While Terminal is open it has Win+` too, the shortcut the bar presses to start Wispr Flow. If another app has the shortcut, the bar now lets only keyboard hooks such as Wispr Flow's see it.
 - **Glass, focus and motion.** The bar and cards use Win32 layered windows. Windows Magnifier lets the glass follow the background while keeping these windows visible in screenshots. See [UI challenges](ui-challenges.md) for the drawing code, animation timings and performance checks.
 
 ## How it was tested
