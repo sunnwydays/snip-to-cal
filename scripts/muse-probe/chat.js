@@ -26,11 +26,15 @@ async function askInChat(question, url, tag, startBy) {
   if (!question) return { error: "Empty question." };
   const stillSending = () => visible('[role="status"]').some(el => /still sending/i.test(el.innerText));
   const pending = { error: "Muse is still sending. Check the chat before asking again." };
+  const stillWorking = () => visible('button, [role="button"]').some(el =>
+    /^(stop|stop generating)$/i.test((el.ariaLabel || el.title || el.innerText).trim()));
+  // The last reply is shown as soon as its end line appears, so Muse may still be finishing it.
+  const waitBy = startBy + 10000;
+  while ((stillSending() || stillWorking()) && Date.now() < waitBy) await pause(500);
   if (stillSending()) return pending;
-  if (visible('button, [role="button"]').some(el =>
-      /^(stop|stop generating)$/i.test((el.ariaLabel || el.title || el.innerText).trim()))) {
-    return { error: "Muse is still working on a message." };
-  }
+  if (stillWorking()) return { error: "Muse is still working on a message." };
+  if (!current()) return { error: "The Muse chat changed. Check the tab." };
+  if (Date.now() > waitBy + 2000) return { error: "Muse woke up too late, so nothing was sent. Ask again." };
 
   const boxes = visible('textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
   if (boxes.length !== 1) return { error: "Check that Muse is signed in and a chat is open." };
@@ -64,7 +68,7 @@ async function askInChat(question, url, tag, startBy) {
       && !el.disabled && el.ariaDisabled !== "true");
     if (buttons.length !== 1 || (box.form && buttons[0].form !== box.form)) continue;
     buttons[0].click();
-    const deadline = Date.now() + 60000;
+    const deadline = startBy + 55000;    // any wait above comes out of this
     while (Date.now() < deadline) {
       await pause(500);
       if (location.href !== url) break;
