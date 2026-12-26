@@ -85,7 +85,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "tell me a joke" | Shows one, with a Copy button. Skips the last ten it told | Yes |
 | "add the item on screen to Buy" | Reads the item from the screen and adds it to Dash | Yes, with the screenshot |
 
-Clicking the tray icon opens the bar too. Its right-click menu has **Copy text**, **What can I say?** and **Start with Windows**.
+Clicking the tray icon opens the bar too. Its right-click menu has **Edit** (bookmarks, shortcuts, app nicknames, Discord names and corrections), **What can I say?** and **Start with Windows**.
 
 **Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, and shutting down. The bar says so and logs the request.
 
@@ -300,7 +300,7 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 **Show in Discord.** The arrow at the top of any Discord card, or saying "show in Discord", switches to Discord (starting it if it's closed) and goes to the chat the card is about. Opening a chat there marks it as read.
 
-**Short names.** Right-click the tray icon, choose **Edit Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
+**Short names.** Right-click the tray icon, choose **Edit › Discord names** and add a line for each. The value is a username, or a channel's link from **Copy Link** in Discord.
 
 ```json
 {
@@ -345,7 +345,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 - Windows voice typing puts words in one at a time, so saying "search" or "todo" first turns the shortcut on. Wispr Flow's text arrives all at once and is sent as it is.
 - Notes are saved word for word, so "Friday" stays text. For anything with a time, use the bar normally.
 
-To change them, right-click the tray icon and choose **Edit shortcuts** (`shortcuts.json`). Changes work as soon as you save. Each one has a `name` and one of these:
+To change them, right-click the tray icon and choose **Edit › Shortcuts** (`shortcuts.json`). Changes work as soon as you save. Each one has a `name` and one of these:
 
 | | |
 | --- | --- |
@@ -367,7 +367,7 @@ Say or type a bookmark's name, with or without "open", and its website opens wit
 - **Localhost:** "localhost" is port 3000. "localhost 5127", or any other port, works too.
 - **Apps with the same name:** the bookmark wins. "Claude" is the app, and "Claude website" or "Claude in my browser" is the site.
 - **Add one:** copy the link, then say "bookmark this as circuits notes" or "save this link as circuits notes". "Undo" removes it. A name you already use opens the new link instead.
-- **Change them:** right-click the tray icon and choose **Edit bookmarks** (`bookmarks.json`). Each line is `"Google Drive, Drive": "https://drive.google.com"`, with other names after commas. Changes work as soon as you save. Once the file exists, it is the whole list.
+- **Change them:** right-click the tray icon and choose **Edit › Bookmarks** (`bookmarks.json`). Each line is `"Google Drive, Drive": "https://drive.google.com"`, with other names after commas. Changes work as soon as you save. Once the file exists, it is the whole list.
 
 Haiku sees the names, not the addresses, so it can work out other wordings.
 
@@ -385,7 +385,7 @@ On a "Modern Standby" PC, "sleep" turns the screen off, which puts it into stand
 
 If the guess is wrong, click the **Wrong app** button at the top of the card and choose the right one. Esc forgets the guess without saving another. Choosing a lower app from the list also teaches it: that app comes first for those words next time.
 
-To see or change everything it learned, right-click the tray icon and choose **Edit app nicknames**.
+To see or change everything it learned, right-click the tray icon and choose **Edit › App nicknames**.
 
 A program beats a pinned folder with the same name, and where both "Blender" and "Blender 5.3" are installed, "Blender" opens the newest.
 
@@ -396,7 +396,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click **Fix** be
 - When the new action works, the card says it saved what you meant, with **Undo save**.
 - The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.
 - The wrong action isn't reversed. The card says what was left in Dash or an agent's box.
-- To see or change what's saved, right-click the tray icon and choose **Edit corrections** (`corrections.json`).
+- To see or change what's saved, right-click the tray icon and choose **Edit › Corrections** (`corrections.json`).
 - Put course codes and names that dictation mishears in `words.txt`, one per line.
 - `.venv\Scripts\python scripts\replay_corrections.py` asks Haiku for each saved phrase again, runs nothing, and lists what now comes out differently.
 

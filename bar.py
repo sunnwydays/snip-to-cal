@@ -1625,14 +1625,6 @@ class Bar:
         if hold:
             self.root.after(HOLD_MS, give_up)
 
-    def copy_text(self):
-        """The tray's "Copy text": the same as saying it, with the card in the corner."""
-        def work():
-            result = self.handle("copy text", None, None)
-            if not result.quiet:    # quiet: the snip was cancelled
-                self.root.after(0, lambda: (tone(result.ok), self.show_card(result)))
-        threading.Thread(target=work, daemon=True).start()
-
     def clear_screen(self):
         """Take the bar and the card off the screen before a snip. Called from a request's thread."""
         done = threading.Event()

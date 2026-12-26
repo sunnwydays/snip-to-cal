@@ -90,12 +90,13 @@ def main():
 
     icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Jarvis", pystray.Menu(
         pystray.MenuItem("Open the bar", lambda: bar.root.after(0, bar.toggle), default=True),
-        pystray.MenuItem("Copy text", lambda: bar.root.after(0, bar.copy_text)),
-        pystray.MenuItem("Edit app nicknames", lambda: edit(actions.NICKNAMES, "{}")),
-        pystray.MenuItem("Edit bookmarks", lambda: edit(bookmarks.FILE, bookmarks.as_text(bookmarks.DEFAULTS))),
-        pystray.MenuItem("Edit shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),
-        pystray.MenuItem("Edit Discord names", lambda: edit(discord_chats.FILE, "{}")),
-        pystray.MenuItem("Edit corrections", lambda: edit(corrections.FILE, "[]")),
+        pystray.MenuItem("Edit", pystray.Menu(
+            pystray.MenuItem("Bookmarks", lambda: edit(bookmarks.FILE, bookmarks.as_text(bookmarks.DEFAULTS))),
+            pystray.MenuItem("Shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),
+            pystray.MenuItem("App nicknames", lambda: edit(actions.NICKNAMES, "{}")),
+            pystray.MenuItem("Discord names", lambda: edit(discord_chats.FILE, "{}")),
+            pystray.MenuItem("Corrections", lambda: edit(corrections.FILE, "[]")),
+        )),
         pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
         pystray.MenuItem("Start with Windows", lambda: toggle_startup(), checked=lambda item: STARTUP.exists()),
         pystray.Menu.SEPARATOR,
