@@ -76,6 +76,7 @@ BANK = {
         ("summarize this", "translate this"),
         ("draft a reply",),
         ("copy text",),
+        ("where's the settings button", "where should I click to change the settings"),
         ("what's on my clipboard", "what did I copy before this"),
         ("add this to my calendar", "save the ECE345 midterm"),
         ("add what I copied to my calendar",),

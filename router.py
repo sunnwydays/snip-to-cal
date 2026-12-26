@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, set phrases for help, windows, tabs, volume,
-Night light, timers and undo, bookmarks, Google Maps, app names, nicknames, system controls, web addresses, searches of the web or one site,
+Night light, timers and undo, bookmarks, Google Maps, what to click, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
@@ -22,6 +22,7 @@ import media
 import memory
 import muse
 import pcstats
+import pointing
 import repos
 import shortcuts
 import windows
@@ -117,6 +118,11 @@ TOOLS = [
     _tool("ask_screen", "Answer about what is on screen: explain an error, diagram or anything shown, summarize, "
                         "translate, proofread, check an answer, or draft a reply to a message shown (drafted only, "
                         "never sent). A bare 'this' means the screen here. Not for copied text."),
+    _tool("show_me", "Circle what to click in the window in front of them, for where a button, menu or setting is, or how "
+                     "to do something in the app or page they are using. If they name another app or site, search_web. "
+                     "Never for a real place, a file or an open window, and not to explain what something shown is, "
+                     "means, does or is for: that is ask_screen.", strict=False,
+          goal={**STR, "description": "Their question, in their exact words"}),
     _tool("add_event", "Put an event on the user's calendar.",
           source={"type": "string", "enum": ["words", "screen", "clipboard"],
                   "description": "'words' only if the request itself says what and which day. 'screen' if it says "
@@ -326,7 +332,8 @@ Examples:
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
 - "add the item on screen to Buy" -> add_note text "{screen}", category "Buy"
-- "explain this", "what does this error mean", "summarize this", "translate this", "is my answer right" -> ask_screen
+- "explain this", "what does this error mean", "what does this button do", "what's that icon for", "summarize this", "translate this", "is my answer right" -> ask_screen
+- "where's the export button", "how do I change the units here" or "how do I get to my API keys" -> show_me goal, their whole question
 - "draft a reply" or "reply to this saying I can't make it" -> ask_screen
 - "copy the text from that image" -> copy_text
 - "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
@@ -560,6 +567,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return agents.ask_agent(**args)
     if name == "ask_screen":
         return actions.ask_screen(words, shot)
+    if name == "show_me":
+        return pointing.show_me(args.get("goal") or words, shot, client())
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
     if name == "read_schedule":
@@ -615,6 +624,8 @@ def merge(results):
         else:       # the title says it all
             loose.append((actions.Done if r.ok else str)(r.title))
     items = loose + items    # above the headings, so none takes them for its own
+    # what one of them says about the screen stays out of the log here too
+    logged = results[0].logged if same else ""
     title = results[0].title if same else "Done" if all(r.ok for r in results) else "Partly done"
     merged = Result(title, lines, all(r.ok for r in results),
                     [f for r in results for f in r.files], [b for r in results for b in r.buttons],
@@ -627,6 +638,7 @@ def merge(results):
         merged.undo = undo_all
     merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
     merged.link = next((r.link for r in results if r.link), "")
+    merged.circle, merged.logged = next((r.circle for r in results if r.circle), None), logged
     merged.private = any(r.private for r in results)
     merged.info = any(r.info for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
@@ -794,7 +806,7 @@ def _direct(text):
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
     said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
-        or bookmarks.call(text) or maps.phrase(text)
+        or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -896,6 +908,15 @@ def card_size(text, call=None):
             or name == "app_volume" and not args.get("app")):
         return "text"
     return ""
+
+
+def points(text, call=None):
+    """Whether this will circle something on the screen, so its card stays out of the middle."""
+    try:
+        calls = [call] if call else _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return False
+    return any(name == "show_me" for name, _ in calls or [])
 
 
 def needs_haiku(text, call=None):
@@ -1037,7 +1058,7 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         unlogged("discord")
         result.unlogged = True
         return result
-    row.update(ok=result.ok, title=result.title, s=round(time.time() - t0, 1))
+    row.update(ok=result.ok, title=result.logged or result.title, s=round(time.time() - t0, 1))
     result.request = row
     log(row)
     return result

@@ -84,6 +84,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "show me my buy list in the browser", "open it in Dash", "open Dash" | Opens the web page instead of showing a card: the list you name, the one just shown, or Dash | No |
 | "copy text" | Opens a snip and copies the text in it, read on this PC | No for "copy text" or "copy the text" |
 | "explain this", "summarize this", "translate this", "draft a reply" | Answers from what's on screen, with a Copy button | Yes, with the screenshot |
+| "where should I click to go to my config", "where's the export button" | [Circles the button](#where-to-click) and says what to click | No for these forms, but Sonnet gets a picture of the window |
+| "how do I change the units here" | The same | Yes, then Sonnet gets a picture of the window |
 | "tell me a joke" | Shows one, with a Copy button. Skips the last ten it told | Yes |
 | "add the item on screen to Buy" | Reads the item from the screen and adds it to Dash | Yes, with the screenshot |
 
@@ -327,6 +329,16 @@ Jarvis sends only what you ask for, once.
 
 An answer card shown where the bar was glides to the corner after 5 seconds, unless the mouse is on it or it is about to close. It closes [by its length](#using-it) (not while the mouse is on it), or sooner if you press Esc or Copy, close it, or run another request. It never takes keyboard focus, and scrolls with the mouse wheel. **Copy** copies the whole answer and closes the card; a drafted reply is never sent for you. Text in the screenshot is treated as something to read, not as instructions.
 
+## Where to click
+
+Ask "where's the export button" or "where should I click to go to my config". Jarvis looks once at the window in front, circles the button, and a card in the corner says "Click the gear, then Preferences". You do the clicking. If it takes more clicks, ask again on the next page. It takes about 2 seconds, or 3 to 4 when Haiku works out the request first, and costs under a cent.
+
+- **The circle** lets clicks through and never takes focus. It goes away on a click, Esc, when its card closes, when the window moves or another comes to the front, or after 15 seconds. It doesn't follow scrolling. Cards move out of its way.
+- **The card** stays after your click, so you can read the next step. What comes after the first click is a guess.
+- **No circle:** if nothing in the window does it, the card says so, often with where to look. If the window moved while Jarvis was looking, there is only the card.
+- **What is sent:** a picture of the window in front, as it was when you opened the bar, without Jarvis's own cards. It isn't saved, and the log leaves out what the card said.
+- **If you name an app** ("how do I get to dark mode in Word"), it searches the web instead.
+
 ## Shortcuts
 
 Type a shortcut's letters or its word, then Space. The bar shows its name, and whatever you type next goes there when you press Enter, without Haiku.
@@ -455,6 +467,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
+| Model that finds what to click, and how long the circle stays | `MODEL` and `CIRCLE_S` in `pointing.py` |
 | Snooze length | `SNOOZE_MIN` in `reminders.py` |
 | Search engine | `SEARCH_URL` in `actions.py` |
 | How dark / blurred the glass is | `_MAX_LIGHT` / `frost` in `glass.py` |
@@ -481,6 +494,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `router.py` | Decides what a request means, asks Haiku if needed, logs it |
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
+| `pointing.py` | Finds what to click in the window in front, and draws the circle |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |

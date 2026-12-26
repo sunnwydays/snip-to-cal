@@ -7,6 +7,7 @@ import ctypes
 import dataclasses
 import datetime as dt
 import io
+import itertools
 import math
 import re
 import threading
@@ -31,6 +32,7 @@ import corrections
 import discord_chats
 import muse
 import pcstats
+import pointing
 import reminders
 import router
 import shortcuts
@@ -78,6 +80,7 @@ AI_ALERT_LINGER_S = 0.4
 AI_PRESENCE_REFRESH_S = 60
 AI_REFRESH_MS = 5 * 60 * 1000
 MAX_AI_ALERTS = 4
+CIRCLE_MS = 40          # how often the circle looks at the mouse, Esc and the window
 TIMER_MS = 60           # how often the countdown looks at the clock and the mouse
 TIMER_CARD_S = 5        # a new timer or reminder's card shows this long, then shrinks to a pill
 TIMER_LINGER_S = 0.35   # it stays open this long after the mouse leaves
@@ -423,6 +426,10 @@ class Bar:
         self.entry.bind("<FocusOut>", self._on_focus_out)
         for ev in ("<KeyRelease>", "<Home>", "<End>", "<Control-a>"):
             self.entry.bind(ev, lambda e: self.root.after_idle(self._cursor_moved))
+
+        # around what to click. Clicks go through it, and it never takes focus
+        self.circle_lw = LayeredWindow(self.root, no_focus_flag=True, click_through=True)
+        self.circled = None     # (x0, y0, x1, y1) it covers while it is up, which cards keep clear of
 
         actions.before_snip = self.clear_screen
 
@@ -1009,6 +1016,7 @@ class Bar:
             self.reset(fixing, correcting)
         if not self.pill_lw.shown:
             self.take_shot(front)
+        self.hide_circle()
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
@@ -1128,6 +1136,7 @@ class Bar:
         """Keep the window's whole monitor in memory. It is saved only if a request uses it."""
         try:
             self.shot = capture_monitor(hwnd)
+            self.shot.info["window"] = pointing.look(hwnd)      # for show_me, as it may move before you ask
         except (win32gui.error, win32ui.error):  # e.g. an admin prompt is up
             self.shot = None
             return
@@ -1586,9 +1595,10 @@ class Bar:
         self._quick_control = control in actions.KEYS or hold
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "open_bookmark", "open_maps", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
-        stay = not asking_muse and not discord and (stay or self._quick_control)
+        pointing_at = not wrong and router.points(text, call)
+        stay = not asking_muse and not discord and not pointing_at and (stay or self._quick_control)
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
-        corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
+        corner = asking_muse or bool(wrong) or pointing_at or router.needs_haiku(text, call)
         self.sent_at, self.sent_middle = time.time(), not corner
         self.sent_size = "" if wrong else router.card_size(text, call)
 
@@ -1682,6 +1692,7 @@ class Bar:
             return
         tone(result.ok)
         fold_to = None
+        circle = self.place_circle(result.circle, in_bar) if result.circle else None
         if result.ok and result.shows_itself and not (result.notes or result.saved or result.guess):
             if self.card and self.card._icon == "busy":
                 self.card.close()
@@ -1691,6 +1702,47 @@ class Bar:
             fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
             self.close(give_back=not result.took_focus, fold_to=fold_to)
+        if circle:
+            self.restack()
+            self.show_circle(circle, result.circle, self.card)
+
+    # ---- the circle around what to click
+
+    def place_circle(self, target, in_bar):
+        """(image, x, y) of the circle, or None if the window isn't as it was. Cards keep clear of it from now on."""
+        self.hide_circle()
+        front = win32gui.GetForegroundWindow()
+        if self.pill_lw.shown and not in_bar or windows.seen_rect(target["hwnd"]) != target["at"] \
+                or not (in_bar or front == target["hwnd"]):
+            return None
+        img, x, y = pointing.draw(target["box"], self.px)
+        self.circled = x, y, x + img.width, y + img.height
+        return img, x, y
+
+    def show_circle(self, circle, target, card):
+        self.circle_lw.present(*circle)
+        self.circle_lw.lift()
+        keys = win32con.VK_LBUTTON, win32con.VK_RBUTTON, win32con.VK_ESCAPE
+        clicked_now(*keys)      # forget the click or key that came before it
+        self._watch_circle(self.circled, target, card, time.perf_counter() + pointing.CIRCLE_S, keys, held(*keys))
+
+    def _watch_circle(self, mine, target, card, end, keys, was_down):
+        """It goes on a click, Esc, when its card goes, or when the window moves or isn't in front any more."""
+        if self.circled is not mine:        # gone, or another has taken its place
+            return
+        down = held(*keys)
+        front = win32gui.GetForegroundWindow()
+        if (clicked_now(*keys) or down and not was_down or not card.shown or time.perf_counter() > end
+                or front not in (0, target["hwnd"], self.pill_lw.hwnd)     # the bar may still be handing focus back
+                or windows.seen_rect(target["hwnd"]) != target["at"]):
+            self.hide_circle()
+            return
+        self.root.after(CIRCLE_MS, self._watch_circle, mine, target, card, end, keys, down)
+
+    def hide_circle(self):
+        if self.circled:
+            self.circled = None
+            self.circle_lw.hide(fade=True)
 
     def open_path(self, path):
         try:
@@ -1709,22 +1761,33 @@ class Bar:
 
     def arrange(self, card):
         """How far left of the corner and above it a card goes: pins at the bottom, then the reminders, the
-        countdown and the latest answer. A full column starts another to its left."""
+        countdown and the latest answer. A full column starts another to its left, and none covers the circle."""
         room = self.root.winfo_screenheight() - self.px(64)
         gap = self.px(10)
         aside = lift = widest = 0
-        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card):
-            if c is card:
-                break
-            if not c or not c.shown or c.spot:
-                continue
+        others = (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card)
+        before = [c for c in itertools.takewhile(lambda c: c is not card, others) if c and c.shown and not c.spot]
+        for c in (*before, card):
             w, h = c._card_size
             if lift and lift + h > room:
                 aside, lift, widest = aside + widest + gap, 0, 0
-            lift, widest = lift + h + gap, max(widest, w)
-        if lift and lift + card._card_size[1] > room:
-            aside, lift = aside + widest + gap, 0
+            aside, lift = self._clear_of_circle(w, h, aside, lift, room, gap)
+            if c is not card:
+                lift, widest = lift + h + gap, max(widest, w)
         return aside, lift
+
+    def _clear_of_circle(self, w, h, aside, lift, room, gap):
+        """Where a card of this size goes so the circle isn't under it: above it, or left of it if there is no room."""
+        if not self.circled:
+            return aside, lift
+        x0, y0, x1, y1 = self.circled
+        right, bottom = self.root.winfo_screenwidth() - self.px(16) - aside, room - lift
+        if x0 >= right or x1 <= right - w or y0 >= bottom or y1 <= bottom - h:
+            return aside, lift
+        above = room - y0 + gap
+        if above + h <= room:
+            return aside, above
+        return aside + right - x0 + gap, lift
 
     def restack(self):
         """Move every card in the corner to where it now belongs."""
@@ -1804,7 +1867,7 @@ class Bar:
         def clicked(label, **more):
             if result.unlogged:
                 return
-            router.log_click(label, result.request, on=result.title, **more)
+            router.log_click(label, result.request, on=result.logged or result.title, **more)
 
         def book(res):
             """Remember what a button did, for "undo" and in case the request turns out to be wrong."""

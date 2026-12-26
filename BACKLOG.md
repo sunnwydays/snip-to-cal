@@ -90,7 +90,7 @@ Start read-only on a synthetic course site. Demonstrate the assignment lookup tw
 - **Local speech.** Hold a key to talk without opening the bar. Compare a small Whisper model with Parakeet on the laptop’s i7-1260P, 16 GB of RAM and no NVIDIA GPU.
 - **“Hey Jarvis.”** After local speech works, try openWakeWord locally. Measure battery use before deciding whether to run only on AC power. The earlier 5–10% estimate was a guess.
 - **Spoken replies.** Try one sentence with the result first.
-- **Mouse and keyboard control.** Evaluate OpenAI Skydive before building a controller.
+- **Mouse and keyboard control.** Circling what to click is built. Having Jarvis make the clicks is planned and parked in `plans/12-get-me-there.md` (Parts 2 and 3). Evaluate OpenAI Skydive before building it.
 
 ## Windows
 
