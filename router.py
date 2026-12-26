@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import actions
 import agents
+import ai_usage
 import corrections
 import discord_chats
 import media
@@ -723,6 +724,30 @@ def shows_itself(text, call=None):
                         "switch_desktop", "start_timer")
         or calls[0][0] == "set_brightness" and any(calls[0][1].get(k) is not None for k in ("level", "change"))
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
+
+
+# Tools that only put something on a card, and usually have it within bar.py's HOLD_MS
+LOOKS = {"answer", "show_help", "show_clipboard", "list_reminders", "list_windows", "audio_info"}
+
+
+def nearly_ready(text, call=None):
+    """Whether the answer is a card that should come at once, so the bar can wait for it instead of showing a
+    loading card. Nothing that acts on a window: the bar still has the focus then."""
+    if not call and corrections.is_correction(text):
+        return False
+    try:
+        calls = [call] if call else _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return False
+    if not calls or len(calls) != 1:
+        return False
+    name, args = calls[0]
+    return (name in LOOKS
+            or name == "ai_usage" and ai_usage.has_cached_usage()
+            or name == "pc_info" and args.get("show", "usage") not in ("usage", "cpu", "gpu")     # these measure first
+            or name == "control_media" and args.get("action", "info") == "info"
+            or name == "app_volume" and not args.get("app")
+            or name == "set_brightness" and args.get("level") is None and args.get("change") is None)
 
 
 def card_size(text, call=None):

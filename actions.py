@@ -1232,15 +1232,6 @@ def ai_usage(provider=None, *, fresh=False):
     return Result("AI usage", [f"{AI_TOOLS[provider]} isn’t installed"] if missing else [], rings=pools, **shared)
 
 
-def is_ai_usage_request(text, call=None):
-    """True when this request opens the AI usage card without Haiku."""
-    if call:
-        return call[0] == "ai_usage"
-    words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
-    words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
-    return ai_usage_phrase(words) is not None
-
-
 def ai_usage_phrase(words):
     """(tool, input) for set phrases about AI quota usage."""
     match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))

@@ -2459,7 +2459,7 @@ class Card:
             pw, ph = source.width - 2 * pad, source.height - 2 * pad
             margin = self.pad - pad
             box = (-margin, -margin, source.width + margin, source.height + margin)
-            if (self._quick or icon == "busy") and pw > w and ph == h:
+            if pw > w and ph == h:      # a loading card, or one line of text
                 clear, _ = glass_surface(pw, ph, ph // 2, backdrop=strip, pad=pad)
                 # Match the card's larger shadow margin without scaling the search bar.
                 collapse = source.crop(box), clear.crop(box)

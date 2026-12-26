@@ -55,6 +55,7 @@ ROW, TALL_ROW = 42, 54      # one and two line rows
 CHIP_H = 34                 # idle quick-action pill height
 KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
+HOLD_MS = 150               # the bar waits this long for a card that is nearly ready, before a loading card replaces it
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
@@ -1500,10 +1501,8 @@ class Bar:
         else:
             control = None if wrong else actions.system_phrase(text)
         discord = not call and not wrong and discord_chats.parse(text) is not None
-        instant_ai = (not wrong and not asking_muse and not discord
-                      and actions.is_ai_usage_request(text, call)
-                      and ai_usage.has_cached_usage())
-        self._quick_control = control in actions.KEYS or instant_ai
+        hold = not wrong and not asking_muse and not discord and router.nearly_ready(text, call)
+        self._quick_control = control in actions.KEYS or hold
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         stay = not asking_muse and not discord and (stay or self._quick_control)
@@ -1511,6 +1510,18 @@ class Bar:
         corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
         self.sent_at, self.sent_middle = time.time(), not corner
         self.sent_size = "" if wrong else router.card_size(text, call)
+
+        def load():
+            """Put a loading card where the bar is, or in the corner. Returns where the results fold to."""
+            fold_to = self.show_card(actions.Result(text, seconds=30), pending=True,
+                                     spot=None if corner else self.spot(), from_bar=True, size=self.sent_size)
+            waiting = self.card
+            if not corner:
+                left = INSTANT_S - (time.time() - self.sent_at)
+                self.root.after(int(left * 1000), lambda: self.card is waiting and waiting.shown
+                                and self.show_card(actions.Result(text, seconds=30), pending=True))
+            return fold_to
+
         if stay:
             self.request += 1
             self.typed += 1
@@ -1529,12 +1540,7 @@ class Bar:
             if asking_muse:
                 self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True, size=self.sent_size)
             elif not snipping and (wrong or not router.shows_itself(text, call)):
-                fold_to = self.show_card(actions.Result(text, seconds=30), pending=True,
-                                         spot=None if corner else self.spot(), from_bar=True, size=self.sent_size)
-                waiting = self.card
-                if not corner:
-                    self.root.after(int(INSTANT_S * 1000), lambda: self.card is waiting and waiting.shown
-                                    and self.show_card(actions.Result(text, seconds=30), pending=True))
+                fold_to = load()
             self.close(fade=not snipping, fold_to=fold_to)
         request, start = self.request, time.time()
 
@@ -1543,6 +1549,13 @@ class Bar:
             result = self.handle(text, call, shot, **more)
             self.root.after(0, lambda: self.done(result, request, stay, start, corner))
         threading.Thread(target=work, daemon=True).start()
+
+        def give_up():
+            if request == self.request and self.waiting:    # else it is answered, or you closed the bar
+                self._quick_control = False
+                self.close(fold_to=load())
+        if hold:
+            self.root.after(HOLD_MS, give_up)
 
     def copy_text(self):
         """The tray's "Copy text": the same as saying it, with the card in the corner."""
@@ -1600,7 +1613,8 @@ class Bar:
             if self.card and self.card._icon == "busy":
                 self.card.close()
         else:
-            spot = self.spot() if took <= INSTANT_S and not (left or corner) else None
+            reopened = self.pill_lw.shown and not in_bar     # the card would cover it
+            spot = self.spot() if took <= INSTANT_S and not (left or corner or reopened) else None
             fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
             self.close(give_back=not result.took_focus, fold_to=fold_to)

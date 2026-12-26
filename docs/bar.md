@@ -131,7 +131,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Cards never take keyboard focus.
+**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. For cards that are usually ready at once (what's playing, sums, help, clipboard, RAM, windows, reminders and volumes), the bar waits up to 0.15 seconds and turns straight into the card, with no loading card in between. If you open the bar again before an answer comes, the answer goes to the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Cards never take keyboard focus.
 
 **How long it stays.** Cards go quickly; pin what you want to keep. Resting the mouse on one keeps it open until 3 seconds after you leave it. A card that opens under the mouse doesn't count until you move.
 
@@ -385,6 +385,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Seconds to listen for dismissal, or 0 to turn it off | `VOICE_DISMISS_S` in `bar.py` |
 | Hear short commands without Wispr Flow, or `False` to turn it off | `LOCAL_COMMANDS` in `bar.py` |
 | Which commands, which mic, and how much quiet ends one | `PHRASES`, `MIC`, `QUIET_MS` and `LONGER_MS` in `voice_commands.py` |
+| How long the bar waits for a card that is nearly ready, and for which ones | `HOLD_MS` in `bar.py`, `nearly_ready()` in `router.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
