@@ -56,6 +56,7 @@ Left over from a brainstorm on December 26, 2026.
 | Find a page you had open | “That soldering page from last week” | Search Brave’s history file on this PC by title. Nothing has to go to Haiku. |
 | Copy as LaTeX, a table or code | Snip an equation and paste it as LaTeX | The snip would go to Haiku, unlike Copy text. Compare a few equations with the originals. |
 | QR code card | “QR this link” shows a code to scan with a phone | Needs a small library. Check that a phone can scan it off a dark card. |
+| Answer Claude from a card | When Claude asks you to pick an option, the choices show on a card and one click answers | Parked because it’s a lot of work for one tool, and Codex and Antigravity would need their own way. For Claude, a `PreToolUse` hook on `AskUserQuestion` can give the answer. A test outside VS Code waited 12 seconds and took it. |
 
 ## Teach Jarvis by demonstration
 
