@@ -1617,12 +1617,28 @@ def already_seen(alerts: list[dict]) -> list[dict]:
     return [a for a in alerts if is_showing(a, exe, title)]
 
 
+def _in_vscode_tab(session: dict) -> bool:
+    """Whether a Claude chat last ran in the VS Code extension. One from a terminal would run twice if opened there."""
+    fp = _find_claude_jsonl(Path.home() / ".claude" / "projects", session["session_id"], session["cwd"])
+    try:
+        said = fp.read_bytes() if fp else b""
+    except OSError:
+        return False
+    key = b'"entrypoint":"'     # inside a message its quotes would be escaped, so this is only ever the real one
+    return said[said.rfind(key):].startswith(key + b'claude-vscode"')
+
+
 def focus_session(session: dict) -> bool:
-    """Bring the window corresponding to an agent alert to the foreground."""
+    """Bring up the window an agent alert is about and, for a Claude chat in VS Code, go to its tab."""
     hwnd = find_session_hwnd(session)
     if not hwnd:
         return False
     try:
-        return bool(windows.bring_up(hwnd))
+        if not windows.bring_up(hwnd):
+            return False
     except Exception:
         return False
+    if session["provider"] == "claude_code" and windows.program(hwnd) == "code.exe" and _in_vscode_tab(session):
+        import agents       # it imports actions, which imports this file
+        agents.show_claude_chat(hwnd, session["session_id"])
+    return True

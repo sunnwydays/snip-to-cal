@@ -201,6 +201,13 @@ def _bring_forward(hwnd, allowed):
     if not _wait(lambda: win32gui.GetForegroundWindow() == hwnd, 3):
         raise Problem("Windows wouldn't bring VS Code forward", "Nothing was filled in")
 
+
+def show_claude_chat(hwnd, session_id):
+    """Go to a Claude chat's tab in this window, or open it again if it was closed. VS Code gives a link to the
+    window used last, so wait until that is this one."""
+    if _wait(lambda: win32gui.GetForegroundWindow() == hwnd, 3):
+        _run_code("--open-url", "--", "vscode://anthropic.claude-code/open?session=" + quote(session_id, safe=""))
+
 # ---------------------------------------------------------------- the chat boxes
 
 
