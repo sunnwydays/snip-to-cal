@@ -293,7 +293,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="leave">
 <div class="names"><span>On your PC</span><span></span><span>Where it goes</span></div>
 <div class="hop"><div class="box "><b>Your words</b><p>With your app names, Dash categories, word list and corrections</p></div><div class="via">When no check matches, or you’re correcting something</div><div class="box ai"><b>The AI</b></div></div>
-<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it.</div><div class="box ai"><b>The AI</b></div></div>
+<div class="hop"><div class="box "><b>The screenshot</b><p>Kept in memory</p></div><div class="via">Only for a question about the screen, or an event or item taken from it. “Where should I click” sends just the window in front.</div><div class="box ai"><b>The AI</b></div></div>
 <div class="hop"><div class="box "><b>Copied text</b><p>Read only when you point at it</p></div><div class="via">Only for calendar events from what you copied</div><div class="box ai"><b>The AI</b></div></div>
 <div class="hop"><div class="box "><b>Copied text</b><p>For a search, a link or a note</p></div><div class="via">Goes just where you asked, and the AI never sees it</div><div class="box "><b>The browser or Dash</b></div></div>
 <div class="hop"><div class="box "><b>Events and notes</b><p></p></div><div class="via">When you add, show, tick off or undo something</div><div class="box "><b>Google Calendar or Dash</b></div></div>
@@ -318,7 +318,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="help"><div class="box "><code>corrections.py</code><p>Saves and replays what you meant.</p><span class="disk"><code>corrections.json</code> what you said, what it did, what you meant<br><code>words.txt</code> names dictation gets wrong. You write this one</span></div><div class="box "><code>agents.py</code><p>Fills in questions for Claude, Codex and Antigravity.</p></div></div>
 <div class="down">A tool and its details</div>
 <div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps<br><code>bookmarks.json</code> websites you open by name</span></div>
-<div class="help"><div class="box "><code>screen.py</code><p>Reads the screen and answers questions about it.</p></div><div class="box "><code>windows.py</code><p>Finds, switches to and closes windows.</p></div><div class="box "><code>reminders.py</code><p>Keeps the popup reminders.</p><span class="disk"><code>reminders.json</code> popups still to come</span></div></div>
+<div class="help"><div class="box "><code>screen.py</code><p>Reads the screen and answers questions about it.</p></div><div class="box "><code>pointing.py</code><p>Finds what to click and circles it.</p></div><div class="box "><code>windows.py</code><p>Finds, switches to and closes windows.</p></div><div class="box "><code>reminders.py</code><p>Keeps the popup reminders.</p><span class="disk"><code>reminders.json</code> popups still to come</span></div></div>
 <div class="down">A result</div>
 <div class="box now main alone"><b>Back to <code>bar.py</code></b><p>Shows the card.</p></div>
 </div>

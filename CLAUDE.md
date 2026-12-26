@@ -33,6 +33,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
+- "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Jarvis circles; it never clicks.
 - Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
 - The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
 

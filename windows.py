@@ -4,6 +4,7 @@ import ctypes
 import os
 import re
 import time
+from ctypes import wintypes
 
 import pythoncom
 import win32api
@@ -294,6 +295,25 @@ def _true_pixels():
         yield
     finally:
         _user32.SetThreadDpiAwarenessContext(before)
+
+
+@_true_pixels()
+def seen_rect(hwnd):
+    """The edges you can see of a window, in real pixels. None if it is closed or minimized."""
+    if not win32gui.IsWindow(hwnd) or win32gui.IsIconic(hwnd):
+        return None
+    seen = wintypes.RECT()
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(seen), 16) == 0:
+        return seen.left, seen.top, seen.right, seen.bottom
+    try:
+        return win32gui.GetWindowRect(hwnd)
+    except win32gui.error:
+        return None
+
+
+@_true_pixels()
+def true_screen(monitor):
+    return win32api.GetMonitorInfo(monitor)["Monitor"]
 
 
 def screen_of(hwnd):

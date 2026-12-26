@@ -482,6 +482,21 @@ def capture_behind(x, y, w, h):
     return _behind.grab(int(x), int(y), max(1, int(w)), max(1, int(h)))
 
 
+def behind_ours(area):
+    """[(rectangle, what is under it)] for each window of ours that is up in this area. Main thread only."""
+    import win32gui
+    found = []
+    for hwnd in _OURS:
+        if win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd):
+            x0, y0, x1, y1 = win32gui.GetWindowRect(hwnd)
+            box = max(x0, area[0]), max(y0, area[1]), min(x1, area[2]), min(y1, area[3])
+            if box[0] < box[2] and box[1] < box[3]:
+                img = capture_behind(box[0], box[1], box[2] - box[0], box[3] - box[1])
+                if img:
+                    found.append((box, img))
+    return found
+
+
 class LiveBackdrop:
     """The blurred screen behind a window, kept up to date while the window is open."""
 
@@ -1389,7 +1404,7 @@ def _grow_frames(pill, clear, card, empty, strip, backdrop, radius, sheet=None):
 class LayeredWindow:
     """Borderless, topmost, per-pixel alpha Win32 window backed by a tk.Toplevel."""
 
-    def __init__(self, parent=None, no_focus_flag=False):
+    def __init__(self, parent=None, no_focus_flag=False, click_through=False):
         self.win = tk.Toplevel(parent) if parent else tk.Tk()
         self.win.withdraw()
         self.win.overrideredirect(True)
@@ -1403,6 +1418,9 @@ class LayeredWindow:
         ex |= win32con.WS_EX_LAYERED
         if no_focus_flag:
             ex |= win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW
+        self.always_through = click_through     # clicks always go to what is under it
+        if click_through:
+            ex |= win32con.WS_EX_TRANSPARENT
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, ex)
         _OURS.add(self.hwnd)
         self.shown = False
@@ -1501,7 +1519,8 @@ class LayeredWindow:
         self._leaving = leaving
         style = win32gui.GetWindowLong(self.hwnd, win32con.GWL_EXSTYLE)
         flag = win32con.WS_EX_TRANSPARENT
-        win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
+        win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE,
+                               style | flag if leaving or self.always_through else style & ~flag)
 
     def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, from_bar=None,
                 morph=None, on_presented=None):
