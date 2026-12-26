@@ -25,7 +25,8 @@ NAMES = {("open_app", "name"), ("close_app", "name"), ("read_notes", "category")
          ("open_maps", "origin"), ("open_maps", "mode"),
          ("close_tabs", "match"), ("open_project", "name"), ("run_git", "project"),
          ("open_terminal", "project"), ("pin_window", "name"),
-         ("set_audio_device", "name"), ("app_volume", "app"), ("control_media", "app")}
+         ("set_audio_device", "name"), ("app_volume", "app"), ("control_media", "app"),
+         ("watch", "what"), ("stop_watching", "what")}
 
 
 def is_correction(text):
