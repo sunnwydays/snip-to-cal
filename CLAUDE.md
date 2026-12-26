@@ -28,6 +28,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - Explicit Muse or Arlo requests go through `muse.py` before tool routing. Keep them out of history and replay.
 - Discord requests go through `discord_chats.py`, which talks to the BetterDiscord plugin in `scripts/discord/` through `discord_link.py`. Keep names and message text out of the log, history, corrections and replay, never send twice, and never give a received message to Haiku.
 - `_direct` in `router.py` handles exact phrases without Haiku; the first match wins. Anything else goes to Haiku, which only picks a tool. A function does the work.
+- `voice_commands.py` hears a fixed list of media commands beside Wispr Flow. Keep it to harmless ones that `SYSTEM_PHRASES` handles, and keep its "phrase with anything after it" rule, or long sentences set it off.
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.

@@ -782,10 +782,11 @@ def _save(fix, calls, row, result):
         result.notes.append("Couldn't save it: check corrections.json")
 
 
-def handle(text, call=None, shot=None, wrong=None):
+def handle(text, call=None, shot=None, wrong=None, local=False):
     """Do the request and return a Result. Never raises. With call, run that tool instead of working it out.
     shot is the screen as an image; it is saved only if the request uses it.
-    wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request."""
+    wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request.
+    local: voice_commands.py heard it, which the log says so misfires can be counted."""
     # Only explicit handoffs go to Muse. Skip history, replay and screen/clipboard expansion.
     if not call and not wrong and (question := muse.parse(text)) is not None:
         return _safely({}, lambda: muse.ask(question))
@@ -796,6 +797,8 @@ def handle(text, call=None, shot=None, wrong=None):
         result.unlogged = True
         return result
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
+    if local:
+        row["local"] = True
     front = windows.front      # as it was when this was asked, whatever you do while it runs
     if not wrong and not call and corrections.is_correction(text):
         wrong = _last_request()

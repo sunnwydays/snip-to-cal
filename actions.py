@@ -585,7 +585,7 @@ SILENT_ACTIONS = {"volume_up", "volume_down", "mute", "lock", "sleep", "hibernat
 SYSTEM_PHRASES = {phrase: action for action, phrases in {
     "volume_up": "volume up|turn up the volume|turn the volume up|louder",
     "volume_down": "volume down|turn down the volume|turn the volume down|quieter",
-    "mute": "mute|unmute", "play_pause": "play|pause|play pause|resume",
+    "mute": "mute|unmute", "play_pause": "play|pause|play pause|resume|unpause",
     "next": "next|next song|next track|skip|skip song",
     "previous": "previous|previous song|previous track|last song",
     "lock": "lock|lock my pc|lock the pc|lock my computer|lock the computer|lock the screen",

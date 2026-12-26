@@ -32,6 +32,7 @@ import reminders
 import router
 import shortcuts
 import suggest
+import voice_commands
 import voice_dismiss
 import windows
 from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
@@ -74,6 +75,7 @@ CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
 DICTATED_MS = 150           # dictated text shows this long before it is sent
 VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
+LOCAL_COMMANDS = True       # while the bar is open, Windows listens for "pause", "volume up" and so on beside Wispr Flow
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -253,6 +255,7 @@ class Bar:
         self.length = 0         # of the text before the latest edit
         self.sending = None     # the timer that sends dictated text
         self.listening = False  # our presses of the shortcut have left Wispr Flow recording
+        self.commands = voice_commands.Listener(lambda words: self.root.after(0, self._command_heard, words))
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
         self.quick = suggest.TypedFiles()
         self.card = None
@@ -910,6 +913,7 @@ class Bar:
             if self.waiting or not self.can_dictate():
                 self.close()
             else:
+                self.listen_for_commands()
                 self.dictate()      # the second tap stops Wispr Flow, which then puts the text in
             return
         if not ours:
@@ -932,6 +936,8 @@ class Bar:
         set_focus(self.pill_lw.hwnd)
         self.entry.focus_force()
         self._reset_caret()
+        if speak and not (fixing or correcting):
+            self.listen_for_commands()      # already on if the hotkey opened it
         if speak and not fixing and self.dictating is None:
             self.dictate()
         problem = shortcuts.take_problem()
@@ -963,6 +969,7 @@ class Bar:
 
     def drop_dictation(self):
         """Make Wispr Flow drop what it's hearing or about to paste. Works wherever focus is, and no window gets the Esc."""
+        self.commands.stop()
         if self.dictating is None and not self.listening:
             return
         recording, self.dictating, self.listening = self.listening, None, False
@@ -1001,6 +1008,22 @@ class Bar:
             self.pick_person(row)
         else:
             self.submit()
+
+    def listen_for_commands(self):
+        if LOCAL_COMMANDS:
+            self.commands.start()
+
+    def _command_heard(self, words):
+        """Windows heard a whole command from its short list, so send it without waiting for Wispr Flow."""
+        if not self.pill_lw.shown or self.waiting or self.sending or self.fixing or self.correcting \
+                or self.shortcut or self.text.get():
+            return      # typed, already sent, or part of something else
+        self.drop_dictation()       # first, so Wispr Flow isn't started once Alt is up
+        if held(win32con.VK_MENU, win32con.VK_SHIFT, win32con.VK_CONTROL):
+            self.root.after(15, self._command_heard, words)     # with Alt still down, a media key is another shortcut
+            return
+        self.entry.insert(0, words)
+        self.submit(local=True)
 
     def escape(self, _event):
         self.escaped_at = time.time()
@@ -1078,6 +1101,8 @@ class Bar:
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
         self._quick_control = False
+        if fixing or correcting:
+            self.commands.stop()
         self.shortcut = self.found = None
         self.hover_idx = -1
         self._clear_hover = False
@@ -1404,7 +1429,7 @@ class Bar:
 
     # ---- requests
 
-    def submit(self, _event=None):
+    def submit(self, _event=None, local=False):
         self.refresh()
         if self.waiting or self.pick < 0:
             return
@@ -1443,9 +1468,9 @@ class Bar:
         discord = self.shortcut and self.shortcut.kind == "discord"     # what you type there isn't logged
         if row.call and text and text != (row.ask or row.title) and not discord:    # a row picked instead of the typed words
             router.log_click("row", typed=text, picked=row.title)
-        self.send(row.ask or row.title, row.call)
+        self.send(row.ask or row.title, row.call, local)
 
-    def send(self, text, call=None):
+    def send(self, text, call=None, local=False):
         wrong, self.correcting = self.correcting, None
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot
@@ -1496,7 +1521,8 @@ class Bar:
         request, start = self.request, time.time()
 
         def work():
-            result = self.handle(text, call, shot, wrong=wrong) if wrong else self.handle(text, call, shot)
+            more = {"wrong": wrong} if wrong else {"local": True} if local else {}
+            result = self.handle(text, call, shot, **more)
             self.root.after(0, lambda: self.done(result, request, stay, start, corner))
         threading.Thread(target=work, daemon=True).start()
 
@@ -2423,11 +2449,15 @@ class Bar:
                 # After Alt, this stops the app in front opening its menu. After the button, it lets us take focus.
                 if button or msg.lParam & win32con.MOD_ALT:
                     press_keys(UNUSED_KEY)
+                if not self.pill_lw.shown:      # before the bar is drawn, so the first word isn't missed
+                    self.listen_for_commands()
                 self.root.after(0, self.toggle)
 
     def run(self):
         self.root.after(1000, self.check_reminders)
         self.root.after(1000, self.check_timers)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
+        if LOCAL_COMMANDS:
+            self.commands.load()
         threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
         self.root.mainloop()

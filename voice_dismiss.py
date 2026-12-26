@@ -31,6 +31,24 @@ def listen(seconds, stop, heard):
         stop.set()
 
 
+def load(name, phrases, events):
+    """Windows' recognizer for a fixed list of phrases, on the default mic and not listening yet.
+    Keep all that is returned for as long as it is used."""
+    recognizer = com.gencache.EnsureDispatch("SAPI.SpInprocRecognizer")
+    sapi = com.constants
+    recognizer.State = sapi.SRSInactive
+    recognizer.Recognizer = recognizer.GetRecognizers("Language=409").Item(0)
+    recognizer.AudioInputStream = com.Dispatch("SAPI.SpMMAudioIn")
+    context = recognizer.CreateRecoContext()
+    grammar = context.CreateGrammar()
+    rule = grammar.Rules.Add(name, sapi.SRATopLevel | sapi.SRADynamic, 1)
+    for phrase in phrases:
+        rule.InitialState.AddWordTransition(None, phrase)
+    grammar.Rules.Commit()
+    grammar.CmdSetRuleState(name, sapi.SGDSActive)
+    return recognizer, com.WithEvents(context, events), context, grammar
+
+
 def _recognize(deadline, stop, heard):
     class Events:
         def OnHypothesis(self, stream, position, result):
@@ -42,19 +60,8 @@ def _recognize(deadline, stop, heard):
         def OnRecognition(self, stream, position, kind, result):
             heard.append(com.Dispatch(result).PhraseInfo.GetText().strip().casefold())
 
-    recognizer = com.gencache.EnsureDispatch("SAPI.SpInprocRecognizer")
+    recognizer, events, *_kept = load("dismiss", PHRASES, Events)
     sapi = com.constants
-    recognizer.State = sapi.SRSInactive
-    recognizer.Recognizer = recognizer.GetRecognizers("Language=409").Item(0)
-    recognizer.AudioInputStream = com.Dispatch("SAPI.SpMMAudioIn")
-    context = recognizer.CreateRecoContext()
-    grammar = context.CreateGrammar()
-    rule = grammar.Rules.Add("dismiss", sapi.SRATopLevel | sapi.SRADynamic, 1)
-    for phrase in PHRASES:
-        rule.InitialState.AddWordTransition(None, phrase)
-    grammar.Rules.Commit()
-    grammar.CmdSetRuleState("dismiss", sapi.SGDSActive)
-    events = com.WithEvents(context, Events)
     try:
         if stop.is_set() or time.monotonic() >= deadline:
             return
