@@ -65,7 +65,7 @@ START = [
 
 def hint_rows():
     """The line of shortcuts at the bottom. Buy works when typed but isn't listed."""
-    return [Row(s.icon, "Add todo" if (s.kind, s.target) == ("add_to", "Todo") else s.name, shortcut=s)
+    return [Row(s.icon, s.listed, shortcut=s)
             for s in shortcuts.load() if (s.kind, s.target) != ("add_to", "Buy")]
 
 

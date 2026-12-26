@@ -83,7 +83,7 @@ TIMER_CARD_S = 5        # a new timer or reminder's card shows this long, then s
 TIMER_LINGER_S = 0.35   # it stays open this long after the mouse leaves
 TYPING_PAUSE_MS = 250       # wait before searching files as you type
 CARET_BLINK_MS = 530
-ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
+ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on, and the letters that turn one on
 OUR_KEYS = 0x4A525653       # marks keys that press_for_hooks sends
 DICTATED_MS = 150           # dictated text shows this long before it is sent
 VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
@@ -383,6 +383,7 @@ class Bar:
         self.f_name = gdi_font("regular", self.px(BODY_SIZE))
         self.f_name_sel = gdi_font("semibold", self.px(BODY_SIZE))
         self.f_path = gdi_font("regular", self.px(CAPTION_SIZE))
+        self.f_key = gdi_font("semibold", self.px(CAPTION_SIZE))    # a shortcut's letters, inside its name
         self.f_chip = gdi_font("regular", self.px(13))
         self.f_section = gdi_font("semibold", self.px(11))
         self.f_nick = gdi_font("regular", self.px(11))
@@ -672,7 +673,7 @@ class Bar:
                 y += px(6)
                 kx = 0
                 for i, row in keys:
-                    kw = px(8) + self._key_width(row) + px(6) + self.f_path.measure(row.title) + px(10)
+                    kw = self._key_width(row)
                     if kx and kx + kw > inner_w:
                         kx, y = 0, y + px(KEY_H)
                     ops.append(("key", i, row, kx, y, kw))
@@ -758,14 +759,19 @@ class Bar:
                     down = self._sheet_pressed == ("row", i)
                     draw_glass_pill(canvas, x0, y0, kw, kh, kh // 2, fill=(255, 255, 255, 60 if down else 34),
                                     border=(255, 255, 255, 60))
-                cap_w, cap_y = self._key_width(row), y0 + (kh - cap_h) // 2
-                draw_glass_pill(canvas, x0 + px(8), cap_y, cap_w, cap_h, px(5), fill=(255, 255, 255, 18),
-                                border=(255, 255, 255, 40))
                 color = PRIMARY if lit else (255, 255, 255, 165)
-                text_ops.append((x0 + px(8) + (cap_w - self.f_nick.measure(row.shortcut.key)) // 2,
-                                 cap_y + (cap_h - self.f_nick.height) // 2, row.shortcut.key, self.f_nick, color))
-                text_ops.append((x0 + px(8) + cap_w + px(6), y0 + (kh - self.f_path.height) // 2,
-                                 row.title, self.f_path, color))
+                tx, parts = x0 + px(12), row.shortcut.key_parts()
+                if not parts:       # the letters aren't in the name, so they go in a keycap before it
+                    cap_w, cap_y = self._cap_width(row), y0 + (kh - cap_h) // 2
+                    draw_glass_pill(canvas, tx, cap_y, cap_w, cap_h, px(5), fill=(255, 255, 255, 18),
+                                    border=(255, 255, 255, 40))
+                    text_ops.append((tx + (cap_w - self.f_nick.measure(row.shortcut.key)) // 2,
+                                     cap_y + (cap_h - self.f_nick.height) // 2, row.shortcut.key, self.f_nick, ACCENT))
+                    tx += cap_w + px(6)
+                for part, on in parts or [(row.title, False)]:
+                    font = self.f_key if on else self.f_path
+                    text_ops.append((tx, y0 + (kh - font.height) // 2, part, font, ACCENT if on else color))
+                    tx += font.measure(part)
                 self.hits.append((x0, y0, x0 + kw, y0 + kh, i))
             elif kind == "row":
                 _, i, row, oy, rh = op
@@ -874,6 +880,13 @@ class Bar:
         return render_gdi_texts(canvas, text_ops)
 
     def _key_width(self, row):
+        """Width of a shortcut on the line at the bottom."""
+        parts = row.shortcut.key_parts()
+        cap = 0 if parts else self._cap_width(row) + self.px(6)
+        return cap + self.px(24) + sum((self.f_key if on else self.f_path).measure(part)
+                                       for part, on in parts or [(row.title, False)])
+
+    def _cap_width(self, row):
         """Width of the keycap with a shortcut's letters."""
         return max(self.px(18), self.f_nick.measure(row.shortcut.key) + self.px(12))
 

@@ -3,6 +3,7 @@
 
 They live in shortcuts.json, which the tray menu opens. Until that file exists, DEFAULTS are used.
 """
+import itertools
 import json
 import re
 from dataclasses import dataclass
@@ -42,6 +43,24 @@ class Shortcut:
             return self.chat["title"]
         return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "maps": "Google Maps", "find": "Find files",
                 "muse": "Ask Muse", "discord": "Discord"}[self.kind]
+
+    @property
+    def listed(self):
+        """Its name on the line at the bottom of the bar, picked so the key's letters are in it."""
+        return "Search" if self.target == GOOGLE else "Google Maps" if self.kind == "maps" else self.name
+
+    def key_parts(self):
+        """That name as [(text, whether it is part of the key)], or None if the key's letters aren't in it, in order.
+        Letters that start a word are tried first: the Y and T of YouTube, the G and M of Google Maps."""
+        name = self.listed
+        starts = [i for i, c in enumerate(name) if i == 0 or c.isupper() or not name[i - 1].isalnum()]
+        for places in (starts, range(len(name))):
+            left = iter(places)
+            lit = [next((i for i in left if name[i].lower() == letter), None) for letter in self.key]
+            if None not in lit:
+                return [("".join(c for _, c in part), on)
+                        for on, part in itertools.groupby(enumerate(name), lambda at: at[0] in lit)]
+        return None
 
     @property
     def hint(self):
