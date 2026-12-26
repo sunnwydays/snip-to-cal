@@ -2,7 +2,8 @@
 
 Reads Antigravity live via `agy usage --json`, Codex from its newest session rate_limits
 snapshot, and Claude Code live from Anthropic using its saved login, falling back to
-an estimate from local JSONL logs calibrated by ai_usage.json.
+an estimate from local JSONL logs calibrated by ai_usage.json. A tool that isn't installed
+is left out, and one whose usage can't be known has no numbers and says why in "error".
 Agent alerts come from ~/.claude/claude-status/*.json and yield while ai-usage-tracker runs.
 """
 from __future__ import annotations
@@ -193,6 +194,67 @@ def fmt_age(updated_at_ms: int, now_ts: float | None = None) -> str:
 
 # ---------------------------------------------------------------- usage reading
 
+SIGN_IN = "Sign in"
+UNUSED = "Not used yet"
+UNAVAILABLE = "Unavailable"
+OWN_FOLDERS = {"claude-status"}     # made in .claude by this app, so no sign of Claude Code
+
+
+def _pool(key: str, label: str, error: str | None = None) -> dict:
+    """A provider's usage, unknown until filled in. est marks numbers worked out from logs."""
+    return {
+        "key": key,
+        "label": label,
+        "rem_5h": None,
+        "resets_5h_at": None,
+        "rem_7d": None,
+        "resets_7d_at": None,
+        "error": error,
+        "est": False,
+    }
+
+
+def _installed(folder: Path, program: str | None) -> bool:
+    """Whether a tool left its folder, or its program (None to not look) is on PATH."""
+    try:
+        if any(p.name not in OWN_FOLDERS for p in folder.iterdir()):
+            return True
+    except OSError:
+        pass
+    return bool(program and shutil.which(program))
+
+
+def _has_logs(root: Path) -> bool:
+    return next(root.rglob("*.jsonl"), None) is not None
+
+
+def _claude_signed_out(cred_path: Path) -> bool:
+    """True only when there is surely no login: an expired token is still signed in."""
+    try:
+        oauth = json.loads(cred_path.read_text(encoding="utf-8")).get("claudeAiOauth")
+        return not (oauth and oauth.get("accessToken"))
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _codex_signed_out(folder: Path) -> bool:
+    """True only when there is surely no login. Codex can also keep it in Windows' credential store."""
+    try:
+        auth = json.loads((folder / "auth.json").read_text(encoding="utf-8"))
+        return not any(v for k, v in auth.items() if k not in ("auth_mode", "last_refresh"))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError):
+        return False
+    try:
+        config = (folder / "config.toml").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return True
+    return not re.search(r'^\s*cli_auth_credentials_store\s*=\s*["\'](?:keyring|auto)', config, re.M)
+
+
 def _find_agy_bin(agy_bin: str | Path | None = None) -> str | None:
     if agy_bin:
         p = Path(agy_bin)
@@ -204,20 +266,11 @@ def _find_agy_bin(agy_bin: str | Path | None = None) -> str | None:
     return str(candidate) if candidate.is_file() else None
 
 
-def _read_antigravity(agy_bin: str | Path | None = None) -> dict:
-    pool = {
-        "key": "antigravity",
-        "label": "Antigravity",
-        "rem_5h": None,
-        "resets_5h_at": None,
-        "rem_7d": None,
-        "resets_7d_at": None,
-        "error": None,
-    }
+def _read_antigravity(agy_bin: str | Path | None = None) -> dict | None:
     bin_path = _find_agy_bin(agy_bin)
     if not bin_path:
-        pool["error"] = "Unavailable"
-        return pool
+        return None
+    pool = _pool("antigravity", "Antigravity")
     try:
         res = subprocess.run(
             [bin_path, "usage", "--json"],
@@ -230,12 +283,12 @@ def _read_antigravity(agy_bin: str | Path | None = None) -> dict:
             check=False,
         )
         if res.returncode != 0 or not res.stdout.strip():
-            pool["error"] = "Unavailable"
+            pool["error"] = UNAVAILABLE
             return pool
         data = json.loads(res.stdout)
         groups = ((data.get("command") or {}).get("data") or {}).get("groups") or []
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        pool["error"] = "Unavailable"
+        pool["error"] = UNAVAILABLE
         return pool
 
     gemini_buckets = []
@@ -273,26 +326,18 @@ def _read_antigravity(agy_bin: str | Path | None = None) -> dict:
             pool["resets_7d_at"] = reset
 
     if pool["rem_5h"] is None and pool["rem_7d"] is None:
-        pool["error"] = "Unavailable"
+        pool["error"] = UNAVAILABLE
     return pool
 
 
-def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None) -> dict:
+def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None) -> dict | None:
     now = int(time.time() if now_ts is None else now_ts)
     root = Path(codex_root) if codex_root is not None else Path.home() / ".codex" / "sessions"
-    pool = {
-        "key": "codex",
-        "label": "Codex",
-        "rem_5h": 100.0,
-        "resets_5h_at": None,
-        "rem_7d": 100.0,
-        "resets_7d_at": None,
-        "error": None,
-    }
-    if not root.exists():
-        pool["error"] = "No Codex logs"
-        pool["rem_5h"] = None
-        pool["rem_7d"] = None
+    if not _installed(root.parent, "codex" if codex_root is None else None):
+        return None
+    pool = _pool("codex", "Codex")
+    if _codex_signed_out(root.parent):
+        pool["error"] = SIGN_IN
         return pool
 
     files: list[tuple[float, Path]] = []
@@ -337,6 +382,7 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
             continue
 
     if latest is None:
+        pool["error"] = UNAVAILABLE if files else UNUSED
         return pool
 
     rl = latest[1]
@@ -361,6 +407,8 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
             pool["rem_7d"] = _clamp(100.0 - float(secondary["used_percent"]))
             pool["resets_7d_at"] = s_resets
 
+    if pool["rem_5h"] is None and pool["rem_7d"] is None:
+        pool["error"] = UNAVAILABLE
     return pool
 
 
@@ -524,19 +572,17 @@ def _read_claude(
     claude_root: str | Path | None = None,
     now_ts: int | None = None,
     config_path: Path = CONFIG_FILE,
-) -> dict:
+) -> dict | None:
     now = int(time.time() if now_ts is None else now_ts)
     root = Path(claude_root) if claude_root is not None else Path.home() / ".claude" / "projects"
-    pool = {
-        "key": "claude",
-        "label": "Claude",
-        "rem_5h": 100.0,
-        "resets_5h_at": None,
-        "rem_7d": 100.0,
-        "resets_7d_at": None,
-        "error": None,
-    }
-    live = _fetch_claude_live(root.parent / ".credentials.json")
+    if not _installed(root.parent, "claude" if claude_root is None else None):
+        return None
+    pool = _pool("claude", "Claude")
+    cred_path = root.parent / ".credentials.json"
+    if _claude_signed_out(cred_path):
+        pool["error"] = SIGN_IN
+        return pool
+    live = _fetch_claude_live(cred_path)
     if live:
         for key, (used, resets_at) in live.items():
             if resets_at is not None and resets_at <= now:
@@ -544,12 +590,6 @@ def _read_claude(
             pool[f"rem_{key}"] = _clamp(100.0 - used)
             pool[f"resets_{key}_at"] = resets_at
         return pool
-    if not root.exists():
-        pool["error"] = "No Claude logs"
-        pool["rem_5h"] = None
-        pool["rem_7d"] = None
-        return pool
-
     cfg = load_config(config_path)
     limits = cfg.get("limits") or DEFAULT_CLAUDE_CONFIG["limits"]
     anc = cfg.get("reset_anchors") or DEFAULT_CLAUDE_CONFIG["reset_anchors"]
@@ -581,6 +621,11 @@ def _read_claude(
                 if prev is None or val[0] >= prev[0]:
                     merged[dk] = val
             rejected_all.extend(rej)
+
+    if not merged and not rejected_all:     # nothing to estimate from, which isn't the same as nothing used
+        pool["error"] = UNAVAILABLE if _has_logs(root) else UNUSED
+        return pool
+    pool["est"] = True
 
     # A logged rejection gives a real 5h reset time: nothing before it counts in the next window.
     last_5h = max((r for t, r, _ in rejected_all if t == "five_hour"), default=None)
@@ -629,32 +674,23 @@ def read_usage(
     agy_bin: str | Path | None = None,
     config_path: Path = CONFIG_FILE,
 ) -> list[dict]:
-    """Return usage pool dicts for 'all' (Claude, Codex, Antigravity) or one provider."""
+    """Usage pool dicts for 'all' or one provider, without the tools that aren't installed."""
     now = int(time.time() if now_ts is None else now_ts)
     want = (provider or "all").strip().lower()
     if want == "claude":
-        return [_read_claude(claude_root, now, config_path)]
-    if want == "codex":
-        return [_read_codex(codex_root, now)]
-    if want == "antigravity":
-        return [_read_antigravity(agy_bin)]
-
-    ag_box: list[dict] = []
-    t = threading.Thread(target=lambda: ag_box.append(_read_antigravity(agy_bin)), daemon=True)
-    t.start()
-    claude = _read_claude(claude_root, now, config_path)
-    codex = _read_codex(codex_root, now)
-    t.join(timeout=13)
-    antigravity = ag_box[0] if ag_box else {
-        "key": "antigravity",
-        "label": "Antigravity",
-        "rem_5h": None,
-        "resets_5h_at": None,
-        "rem_7d": None,
-        "resets_7d_at": None,
-        "error": "Unavailable",
-    }
-    return [claude, codex, antigravity]
+        found = [_read_claude(claude_root, now, config_path)]
+    elif want == "codex":
+        found = [_read_codex(codex_root, now)]
+    elif want == "antigravity":
+        found = [_read_antigravity(agy_bin)]
+    else:
+        ag_box: list[dict | None] = []
+        t = threading.Thread(target=lambda: ag_box.append(_read_antigravity(agy_bin)), daemon=True)
+        t.start()
+        found = [_read_claude(claude_root, now, config_path), _read_codex(codex_root, now)]
+        t.join(timeout=13)
+        found.append(ag_box[0] if ag_box else _pool("antigravity", "Antigravity", UNAVAILABLE))
+    return [p for p in found if p]
 
 
 def _apply_expiry(pools: list[dict], now_ts: int) -> list[dict]:
@@ -680,7 +716,7 @@ def load_disk_cache(path: Path = CACHE_FILE) -> tuple[list[dict] | None, float]:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         pools = raw.get("pools")
         at = float(raw.get("at") or 0.0)
-        if isinstance(pools, list) and len(pools) == 3 and all(isinstance(p, dict) and "key" in p for p in pools):
+        if isinstance(pools, list) and all(isinstance(p, dict) and "key" in p for p in pools):
             return pools, at
     except (OSError, ValueError, TypeError, AttributeError):
         pass
@@ -730,7 +766,7 @@ def get_cached_usage(*, now_ts: int | None = None, cache_path: Path = CACHE_FILE
 
 
 def refresh_cache(*, min_age_s: float = 0.0, cache_path: Path = CACHE_FILE) -> list[dict]:
-    """Fetch fresh usage for all 3 providers (coalesced) and persist to memory + disk cache."""
+    """Fetch fresh usage for every installed tool (coalesced) and persist to memory + disk cache."""
     with _REFRESH_LOCK:
         now_f = time.time()
         with _CACHE_LOCK:
@@ -757,6 +793,7 @@ def pools_signature(pools: list[dict]) -> tuple:
             None if p.get("rem_7d") is None else round(float(p["rem_7d"])),
             p.get("resets_7d_at"),
             p.get("error"),
+            p.get("est"),
         )
         for p in pools
     )

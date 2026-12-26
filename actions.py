@@ -1209,28 +1209,27 @@ def pc_info_phrase(words):
 
 # ---------------------------------------------------------------- AI usage
 
-_AI_ALIASES = (
-    "claude", "claud", "cloud",
-    "codex", "codecs",
-    "antigravity", "anti gravity", "gemini",
-)
+_AI_ALIASES = {
+    "claude": "claude", "claud": "claude", "cloud": "claude",
+    "codex": "codex", "codecs": "codex",
+    "antigravity": "antigravity", "anti gravity": "antigravity", "gemini": "antigravity",
+}
+AI_TOOLS = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
 
 
 def ai_usage(provider=None, *, fresh=False):
-    """Remaining 5-hour and 7-day quota for Claude, Codex and Antigravity."""
-    if fresh:
-        pools = ai_quota.refresh_cache()
-        stale = None
-    else:
-        pools, age = ai_quota.get_cached_usage()
-        if pools is None:
-            pools = ai_quota.refresh_cache()
-            stale = None
-        else:
-            stale = (lambda: ai_usage(fresh=True)) if age >= ai_quota.STALE_S else None
-    do_refresh = lambda: ai_usage(fresh=True)
-    return Result("AI usage", rings=pools, live=do_refresh, refresh=do_refresh, stale_refresh=stale,
-                  seconds=LOOK_S, icon="pc")
+    """Remaining 5-hour and 7-day quota for the installed ones of Claude, Codex and Antigravity.
+    provider is the one that was asked about, named if it isn't installed."""
+    do_refresh = lambda: ai_usage(provider, fresh=True)
+    pools, age = (None, 0) if fresh else ai_quota.get_cached_usage()
+    if pools is None:
+        pools, age = ai_quota.refresh_cache(), 0
+    shared = dict(live=do_refresh, refresh=do_refresh, seconds=LOOK_S, icon="pc",
+                  stale_refresh=do_refresh if age >= ai_quota.STALE_S else None)
+    if not pools:
+        return Result("No AI tools found", ["I looked for Claude Code, Codex and Antigravity."], **shared)
+    missing = provider in AI_TOOLS and provider not in {p["key"] for p in pools}
+    return Result("AI usage", [f"{AI_TOOLS[provider]} isn’t installed"] if missing else [], rings=pools, **shared)
 
 
 def is_ai_usage_request(text, call=None):
@@ -1250,12 +1249,13 @@ def ai_usage_phrase(words):
             match(r"how(?:'s| is) my (?:ai|a i) (?:usage|quota)") or \
             match(r"how much (?:ai|a i) (?:usage|quota) do i have(?: left)?"):
         return "ai_usage", {}
-    prov = "|".join(_AI_ALIASES)
-    if (match(rf"{ask}(?:{prov})(?: code)? (?:usage|quota|limits?)")
-            or match(rf"{ask}(?:usage|quota) (?:for|on|of) (?:{prov})(?: code)?")
-            or match(rf"how much (?:{prov})(?: code)?(?: usage| quota)? (?:do i have(?: left)?|is left|left)")
-            or match(rf"how(?:'s| is) my (?:{prov})(?: code)? (?:usage|quota)")):
-        return "ai_usage", {}
+    prov = f"({'|'.join(_AI_ALIASES)})"
+    named = (match(rf"{ask}{prov}(?: code)? (?:usage|quota|limits?)")
+             or match(rf"{ask}(?:usage|quota) (?:for|on|of) {prov}(?: code)?")
+             or match(rf"how much {prov}(?: code)?(?: usage| quota)? (?:do i have(?: left)?|is left|left)")
+             or match(rf"how(?:'s| is) my {prov}(?: code)? (?:usage|quota)"))
+    if named:
+        return "ai_usage", {"provider": _AI_ALIASES[named[1]]}
     return None
 
 # ---------------------------------------------------------------- what is playing

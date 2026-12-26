@@ -1637,7 +1637,7 @@ class Card:
         self._items.append(("pill", time, more, dot))
 
     def rings(self, pools):
-        """Concentric usage rings (outer 7d, inner 5h) for one or more AI providers."""
+        """Concentric usage rings (outer 7d, inner 5h) for one or more AI providers. One without numbers says why."""
         self._has_list = True
         self._items.append(("rings", list(pools)))
 
@@ -2086,17 +2086,22 @@ class Card:
                         p.get("rem_7d"), p.get("rem_5h"),
                         pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
                     )
-                    if p.get("error"):
-                        ew = f_header.measure("—")
-                        text_ops.append((col_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
+                    middle, f_mid = ("—", f_header) if p.get("error") else ("est." if p.get("est") else "", f_sub)
+                    if middle:
+                        text_ops.append((col_cx - f_mid.measure(middle) // 2, ring_cy - f_mid.height // 2,
+                                         middle, f_mid, SECONDARY))
                     ly = top + f_btn.height + px(8) + ring_d + px(10)
+                    if p.get("error"):      # why there are no numbers, in place of them
+                        why = fit_text_gdi(p["error"], f_sub, max_col)
+                        text_ops.append((col_cx - f_sub.measure(why) // 2, ly, why, f_sub, SECONDARY))
+                        continue
                     for tag, rem, rst, is_outer in (
                         ("5h", p.get("rem_5h"), p.get("resets_5h_at"), False),
                         ("7d", p.get("rem_7d"), p.get("resets_7d_at"), True),
                     ):
                         dot_col = _ring_color(rem, is_outer)
                         pct_str = "—" if rem is None else f"{rem:.0f}%"
-                        r_str = "" if p.get("error") else _fmt_ring_reset(rst)
+                        r_str = _fmt_ring_reset(rst)
                         tail = f" · {r_str}" if r_str else ""
                         tag_s = f"{tag} "
                         w_dot = px(10)
