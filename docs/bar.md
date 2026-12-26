@@ -339,6 +339,8 @@ Ask "where's the export button" or "where should I click to go to my config". Ja
 - **What is sent:** a picture of the window in front, as it was when you opened the bar, without Jarvis's own cards. It isn't saved, and the log leaves out what the card said.
 - **If you name an app** ("how do I get to dark mode in Word"), it searches the web instead.
 
+How it works, and what was tested: [where-to-click.md](where-to-click.md).
+
 ## Shortcuts
 
 Type a shortcut's letters or its word, then Space. The bar shows its name, and whatever you type next goes there when you press Enter, without Haiku.
