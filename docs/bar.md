@@ -241,6 +241,7 @@ Only plain pull, push, fetch, status and log run by themselves. Any other comman
 - **Pull** only adds GitHub's commits on top of yours. If it would overwrite work you haven't committed, nothing changes and the card lists the files. "Undo" takes a pull back, unless you've since changed the same files or committed.
 - **When you and GitHub both have new commits**, it tries the merge without touching your files. If it would conflict, the card lists the files with **Open in VS Code**. If not, **Merge them** does it.
 - **Push** never forces and can't be undone. It pushes the current branch, only to the branch of the same name.
+- **The card** after a pull, push or fetch shows only the 3 newest commits, a line each. "git log" lists them in full.
 - **Status** goes by the last fetch, so "git fetch" first shows what is new on GitHub.
 - **Signing in:** Jarvis never asks for a password. If GitHub wants one, the card opens a terminal with the command typed.
 

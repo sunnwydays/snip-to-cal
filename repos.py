@@ -25,6 +25,7 @@ TOOLS = {"run_git", "open_terminal"}
 GIT = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
 LOCAL_S, NET_S, CHANGE_S = 20, 120, 300     # longest wait for git: on this PC, with GitHub, and while it changes files
 RECENT = 8                                  # commits listed by "git log"
+FEW, ONE_LINE = 3, 46                       # commits shown after a pull, push or fetch, and letters of each
 TERMINAL = "CASCADIA_HOSTING_WINDOW_CLASS"  # Windows Terminal's windows
 OPEN_S = 5                                  # longest wait for one to open
 
@@ -190,6 +191,14 @@ def _list(title, folder, rows, **more):
                   **{"seconds": LOOK_S, **more})
 
 
+def _glance(title, folder, commits, note="", **more):
+    """A small card after a pull, push or fetch: the newest few commits, a line each. "git log" lists them in full."""
+    rows = [text if len(text) <= ONE_LINE else text[:ONE_LINE - 1].rstrip() + "…" for text, _ in commits[:FEW]]
+    left = len(commits) - FEW
+    return Result(title, items=rows, subtitle=folder.name, seconds=LOOK_S,
+                  footer=" · ".join(filter(None, [f"+ {left} more" if left > 0 else "", note])), **more)
+
+
 def _button(action, folder):
     return action.capitalize(), lambda: _do(action, folder)
 
@@ -254,8 +263,8 @@ def _bring_in(folder, now, how):
         return Result("Pull undone", [f"{folder.name} is back to how it was."], undid=changed)
     changed = f"{folder.name} was pulled"
     files = _git(folder, "diff", "--shortstat", before, after)[1].strip().partition(",")[0]
-    return _list(f"Pulled {_count(now.behind, 'commit')}", folder, _commits(folder, f"{before}..{now.upstream}"),
-                 lines=[files] if files else [], undo=undo, changed=changed)
+    return _glance(f"Pulled {_count(now.behind, 'commit')}", folder, _commits(folder, f"{before}..{now.upstream}"),
+                   files, undo=undo, changed=changed)
 
 
 def _apart(folder, now, title):
@@ -300,8 +309,8 @@ def _push(folder):
     if flag == "=":
         return _nothing_to_push(folder, now)
     sent = _commits(folder, what.split()[0]) if ".." in what else _commits(folder, "-1")
-    return _list(f"Pushed {_count(len(sent), 'commit')}" if ".." in what else "Pushed the branch", folder, sent,
-                 lines=[f"To {now.branch} on GitHub"], changed=f"{folder.name} was pushed")
+    return _glance(f"Pushed {_count(len(sent), 'commit')}" if ".." in what else "Pushed the branch", folder, sent,
+                   f"to {now.branch}", changed=f"{folder.name} was pushed")
 
 
 def _nothing_to_push(folder, now):
@@ -314,8 +323,8 @@ def _fetch_new(folder):
     now = _state(folder)
     if not now.behind:
         return Result("Nothing new on GitHub", [folder.name])
-    return _list(f"{_count(now.behind, 'new commit')} on GitHub", folder, _commits(folder, f"HEAD..{now.upstream}"),
-                 buttons=[_button("pull", folder)])
+    return _glance(f"{_count(now.behind, 'new commit')} on GitHub", folder, _commits(folder, f"HEAD..{now.upstream}"),
+                   buttons=[_button("pull", folder)])
 
 
 def _status(folder):
