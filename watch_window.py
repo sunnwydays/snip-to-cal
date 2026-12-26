@@ -2,6 +2,7 @@
 import contextlib
 import ctypes
 import re
+import time
 from ctypes import wintypes
 
 import emoji_dll  # noqa: F401  (before PIL)
@@ -21,6 +22,7 @@ from watch_signs import tidy
 TERMINALS = ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass", "mintty")
 DIALOG = 760, 460       # a window up to this size is watched whole, with no need to draw a box
 ANSWER_MS = 500         # a window that takes longer to answer is frozen, and taking its picture would wait for it
+DRAWS_ITSELF_S = 0, .15, .4     # pauses between tries, as one taken while the program is drawing can come out black
 BLANK_LOOKS = 10        # one flat colour for this many looks in a row is believed
 ROWS = 5                # a box with up to this many lines is read line by line, which finds lone numbers
 
@@ -69,7 +71,12 @@ def of_window(hwnd, box):
     if x1 - x0 < 1 or y1 - y0 < 1:
         return None
     with _canvas(x1 - x0, y1 - y0) as (_, whole, _):
-        if not _user32.PrintWindow(hwnd, whole.GetSafeHdc(), 2):
+        drew = _user32.PrintWindow(hwnd, whole.GetSafeHdc(), 2)
+        with contextlib.suppress(win32gui.error):
+            # Drawing itself can use up a message the program was about to fetch, and some (Tk ones) then wait for
+            # another and stand still until it comes. An empty one gets them going.
+            win32gui.PostMessage(hwnd, win32con.WM_NULL, 0, 0)
+        if not drew:
             return None
         with _canvas(w, h) as (_, part, bitmap):      # copying only the box out is several times faster
             part.BitBlt((0, 0), (w, h), whole, (left, top), win32con.SRCCOPY)
@@ -89,6 +96,7 @@ def of_screen(box):
 
 def _answers(hwnd):
     result = ctypes.c_size_t()
+    ctypes.set_last_error(0)        # it isn't always set when time runs out
     return bool(_user32.SendMessageTimeoutW(hwnd, win32con.WM_NULL, 0, 0, win32con.SMTO_ABORTIFHUNG, ANSWER_MS, ctypes.byref(result))
                 or ctypes.get_last_error() == 5)        # an app run as administrator doesn't take messages from us
 
@@ -193,10 +201,18 @@ class Spot:
         self.drawn = False      # it has shown more than one flat colour
         self.blanks = 0
         self.sleeps = _sleeps_when_covered(hwnd, ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
-        own = of_window(hwnd, self.box)
-        # Some draw straight to the screen, and their own picture is black. Something over it now says nothing about that.
-        self.from_screen = not own or not (_similar(of_screen(box), own) if _in_sight(hwnd, box, through_glass=False) == [box]
-                                           else _shows_something(own))
+        for wait in DRAWS_ITSELF_S:
+            time.sleep(wait)
+            if draws := self._draws_itself(box):
+                break
+        self.from_screen = not draws
+
+    def _draws_itself(self, box):
+        """Some programs draw straight to the screen, and their own picture is black."""
+        own = of_window(self.hwnd, self.box)
+        if own and _in_sight(self.hwnd, box, through_glass=False) == [box]:
+            return _similar(of_screen(box), own)
+        return bool(own) and _shows_something(own)      # with something over it there is nothing to compare with
 
     @windows._true_pixels()
     def look(self):
@@ -305,8 +321,9 @@ def inside(box, hwnd):
 
 
 @windows._true_pixels()
-def on_page(box, hwnd):
-    """[left, top, width, height] of a box from the top left corner of the web page it's on, or None."""
+def on_page(box, hwnd, whole=False):
+    """[left, top, width, height] of a box, or of the whole page, from the top left corner of the web page it's on.
+    None if it's somewhere else."""
     pages = []
 
     def see(child, _):
@@ -318,7 +335,7 @@ def on_page(box, hwnd):
     x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     for x0, y0, x1, y1 in pages:
         if x0 <= x < x1 and y0 <= y < y1:
-            return [box[0] - x0, box[1] - y0, box[2] - box[0], box[3] - box[1]]
+            return [0, 0, x1 - x0, y1 - y0] if whole else [box[0] - x0, box[1] - y0, box[2] - box[0], box[3] - box[1]]
     return None
 
 
