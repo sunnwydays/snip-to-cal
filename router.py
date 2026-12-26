@@ -719,6 +719,10 @@ def phrase_call(text):
         match(r"open(?: up)?(?: my| the)? (.+?) project")
     if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
         return "open_project", {"name": m[1]}
+    m = match(rf"{code}(?: window| project)?(?: in| for| on)? (?:my |the )?(.+?)(?: project| folder)?") or \
+        match(rf"(?:my |the )?(.+?)(?: project| folder)?(?: in| on)? {code}")
+    if m and windows._plain(m[1]) in agents._known_folders():     # just the two names, so only a sure match
+        return "open_project", {"name": m[1]}
     git = repos.phrase(words)
     if git:
         return git
@@ -772,6 +776,9 @@ def _direct(text):
     app = actions.exact_app(text)
     if app:
         return [("open_app", {"name": app})], None
+    several = actions.app_list(text)
+    if several:
+        return [("open_app", {"name": name}) for name in several], None
     if actions.snip_phrase(text):
         return [("copy_text", {})], None
     action = actions.system_phrase(text)

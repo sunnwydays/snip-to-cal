@@ -184,6 +184,13 @@ def exact_app(text):
     return next((n for n, _ in apps() if n.casefold() == phrase), None)
 
 
+def app_list(text):
+    """The apps' names if the request is just a list of them, e.g. "Notepad, Spotify and Brave", else None."""
+    parts = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", app_phrase(text))
+    names = [exact_app(p) or nickname(p) for p in parts] if len(parts) > 1 else []
+    return list(dict.fromkeys(names)) if names and all(names) else None
+
+
 def _nicknames():
     try:
         return json.loads(NICKNAMES.read_text(encoding="utf-8"))
@@ -371,7 +378,8 @@ def move_windows(moves, front=None):
                 problems.append(str(e))
                 continue
         if not (place is None and (screen or desktop)) and place not in windows.MOVES:
-            problems.append(f"Can't move a window to “{place}”")
+            problems.append(f"Can't move a window to “{place}”" if place else
+                            f"Didn't catch where to put {window or name or 'the window'}")
             continue
         if name or window:
             found, one_app = _named(name, window)

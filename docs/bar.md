@@ -27,14 +27,15 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's on my other desktop?", "what's on desktop 2" | Lists those windows, each a button that goes to it | No for these forms |
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
-| "open the snip to cal project", "open my snip to cal in VS Code" | Opens that folder in VS Code, or switches to its window | No, unless the name is misheard |
+| "open the snip to cal project", "snip to cal, VS Code", "vscode snip-to-cal" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name | No, unless the name is new or misheard |
 | "git pull", "push snip to cal", "git status in snip to cal", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is misheard |
 | "open a terminal in snip to cal and type npm install", "commit snip to cal with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
 | "close the YouTube tab" | Closes it, asking which if there are several | Yes |
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
-| "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one | Yes |
+| "Settings, Notepad and Brave" | Opens or switches to each | No for exact app names |
+| "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one. Spaces, dashes, underscores and dots in names count as the same. Needs Everything running, and says so if it isn't | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
 | "search YouTube for ramen", "YouTube, ramen", "YouTube video about ramen" | Searches YouTube for your exact words. Works for any site in your [shortcuts](#shortcuts) | No |
 | "is it going to snow tomorrow" | Haiku opens a browser search for your words | Yes |
