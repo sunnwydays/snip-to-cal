@@ -238,7 +238,16 @@ def open_app(name, new_window=False, window=None):
             return open_project(window)
         if window:
             return Result(f"No {name} window called “{window}”", ok=False)
-    os.startfile("shell:AppsFolder\\" + app)
+    try:
+        os.startfile("shell:AppsFolder\\" + app)
+    except FileNotFoundError:   # uninstalled or updated since the apps were listed
+        with _apps_lock:
+            _load_apps()
+            _apps["at"] = time.time()
+        now = _app_id(name)
+        if not now or now == app:
+            return Result(f"{name} isn't installed any more", ok=False)
+        os.startfile("shell:AppsFolder\\" + now)
     return Result(f"Opened {name}", seconds=2, took_focus=True)
 
 
