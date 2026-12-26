@@ -103,6 +103,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | Cards | "to do", "schedule", "buy list", "what's playing", "clipboard", "copy text" |
 | PC | "my PC", "PC usage", "CPU", "GPU", "memory", "what's using my RAM", "battery", "storage", "PC specs" |
 | Apps | "open Discord", "open Spotify", "open Notepad", "open Settings", "open Brave", "open Wispr Flow" (also heard as "open Whisper", "open Whisper Flow" or just "Whisper Flow"; "Discord" works without "open" too) |
+| Discord | "check Discord", "Discord messages" |
 | AI usage | "AI usage", "Claude usage", "Codex usage", "Antigravity usage", or just "Claude", "Codex" or "Antigravity" |
 
 Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "pause" already runs it. Cards and apps wait for half a second, so "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.

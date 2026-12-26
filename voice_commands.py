@@ -44,7 +44,8 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
          "battery", "battery life", "storage", "disk space", "disk usage",
          "AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
-APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow")
+APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow",
+        "check discord")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
 # How a phrase sounds in words the model knows, where that differs
@@ -52,6 +53,7 @@ SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "unpin this": ("un pin this", "on pin this"),
           "open wispr flow": ("open whisper flow", "open whisper", "whisper flow"),
           "open discord": ("open discord", "discord"),
+          "check discord": ("check discord", "discord messages"),
           # "antigravity" isn't a word it knows. A tool's name by itself asks for its usage
           "Claude usage": ("claude usage", "claude"), "Codex usage": ("codex usage", "codex"),
           "Antigravity usage": ("anti gravity usage", "anti gravity")}
