@@ -35,6 +35,7 @@ LINGER_S = 3        # a card stays this long after the mouse leaves it, or after
 PINNED_EVERY_MS = 400   # a pinned card can be up all day, so it looks behind itself less often
 PIN_BLUE = (10, 132, 255, 225)
 QUERY_FADE = 0.25  # fraction of the width change before the confirmation takes over
+JOIN = 0.35        # fraction of the change in which the bar and its results become one pane
 SPINNER_MS = 32    # target redraw interval, independent of the one-second rotation
 
 _FONT_FILES = {
@@ -596,7 +597,7 @@ def _column(h, alpha):
     return Image.frombytes("L", (1, h), bytes(int(alpha(y)) for y in range(h)))
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=512)     # tiny, and the bar turning into a card goes through many radii
 def _corner_tile(rad, h, inset=0, outline=False, blur=0):
     """A small rounded rectangle, solid or as a 1 px outline. _stretch() makes bigger ones from it."""
     k, w = 4, 2 * rad + 24
@@ -608,8 +609,13 @@ def _corner_tile(rad, h, inset=0, outline=False, blur=0):
     return tile.filter(ImageFilter.GaussianBlur(blur)) if blur else tile
 
 
-def _stretch(w, h, rad, **shape):
-    """A rounded rectangle this size: a small one with its straight edges made longer. Drawing it whole is slow."""
+def _stretch(w, h, rad, bottom=None, **shape):
+    """A rounded rectangle this size: a small one with its straight edges made longer. Drawing it whole is slow.
+    bottom is the radius of the lower corners, if not the same."""
+    if bottom not in (None, rad):
+        out = _stretch(w, h, bottom, **shape)
+        out.paste(_stretch(w, h, rad, **shape).crop((0, 0, w, h // 2)), (0, 0))
+        return out
     tile = _corner_tile(rad, min(h, 2 * rad + 24), **shape)
     tw, th = tile.size
     out = Image.new("L", (w, h), tile.getpixel((tw // 2, th // 2)))
@@ -622,14 +628,14 @@ def _stretch(w, h, rad, **shape):
     return out
 
 
-def _sheen_mask(w, h):
+def _sheen_column(h):
     """Glossy Liquid Glass vertical highlight gradient (strong top, clear middle, whisper bottom)."""
     def alpha(y):
         t = y / max(1, h - 1)
         if t < 0.45:
             return 46 + (12 - 46) * (1 - (1 - t / 0.45) ** 1.8)
         return 12 + (4 - 12) * (t - 0.45) / 0.55
-    return _column(h, alpha).resize((w, h), Image.NEAREST)
+    return _column(h, alpha)
 
 
 def _rim_colours():
@@ -644,8 +650,8 @@ def _rim_colours():
     return rgb
 
 
-def _rim_masks(w, h, rad):
-    """The rim, and a delicate extra top-edge highlight 1px inside its top curve."""
+def _rim_columns(h):
+    """How strong the rim is down its height, and a delicate extra top-edge highlight 1px inside its top curve."""
     # Vertical opacity curve: bright top (116), gentle sides (50), soft bottom (36)
     fade_top = max(6, int(h * 0.36))
 
@@ -654,17 +660,16 @@ def _rim_masks(w, h, rad):
             return 116 + (50 - 116) * (y / fade_top) ** 0.75
         return 50 + (34 - 50) * (y - fade_top) / max(1, h - 1 - fade_top)
     ih = max(4, int(h * 0.30))
-    columns = _column(h, alpha), _column(h, lambda y: 58 * (1 - y / ih) ** 1.7 if y < ih else 0)
-    return [ImageChops.multiply(_stretch(w, h, rad, inset=inset, outline=True), column.resize((w, h), Image.NEAREST))
-            for inset, column in enumerate(columns)]
+    return _column(h, alpha), _column(h, lambda y: 58 * (1 - y / ih) ** 1.7 if y < ih else 0)
 
 
 def _highlights(w, h, rad):
     """The sheen and the rim as one layer."""
-    rim, inner = _rim_masks(w, h, rad)
+    rim, inner = (ImageChops.multiply(_stretch(w, h, rad, inset=inset, outline=True), column.resize((w, h), Image.NEAREST))
+                  for inset, column in enumerate(_rim_columns(h)))
     sheen = Image.new("RGBA", (w, h), (255, 255, 255, 0))
     top = sheen.copy()
-    sheen.putalpha(_sheen_mask(w, h))
+    sheen.putalpha(_sheen_column(h).resize((w, h), Image.NEAREST))
     top.putalpha(inner)
     colours = _rim_colours().resize((w, h), Image.BILINEAR).convert("RGBA")
     colours.putalpha(rim)
@@ -1246,72 +1251,135 @@ def _soft_shadow(mask, pad, lift):
     return shadow
 
 
-def _polish(glass, rad):
-    """Add glass_surface()'s refraction, sheen and rim to a plain RGB pane, touching only its border where it can."""
+def _polish(glass, panes, joined=1):
+    """Add glass_surface()'s refraction, sheen and rim to a plain RGB picture, touching only the borders where it can.
+    Returns its mask. panes are (top, bottom, upper radius, lower radius), one above the other. As joined goes from 0
+    to 1, the rims between two of them fade and the light falls as on a single one."""
     w, h = glass.size
-    n, colours, edge = min(14, rad // 2), _rim_colours(), _refraction_mask(w, h, rad)
-    rim, inner = _rim_masks(w, h, rad)
-    plain = glass.copy()
-    borders = (0, 0, w, rad), (0, h - rad, w, h), (0, rad, rad, h - rad), (w - rad, rad, w, h - rad)
+    plain, colours = glass.copy(), _rim_colours()
+
+    def shape(fill=0, **kind):
+        out = Image.new("L", (w, h), fill)
+        for top, bottom, upper, lower in panes:
+            out.paste(_stretch(w, bottom - top, upper, lower, **kind), (0, top))
+        return out
+
+    def light(columns):
+        """Each pane's own light blended with that of a single pane. Between panes only their own, which fades."""
+        out = Image.new("L", (1, h), 0)
+        for top, bottom, *_ in panes:
+            out.paste(columns(bottom - top), (0, top))
+        return Image.blend(out, columns(h), joined) if len(panes) > 1 else out
+    sheen = light(_sheen_column)
+    rims = [light(lambda n: _rim_columns(n)[i]) for i in range(2)]
+    if len(panes) > 1:
+        (_, end, _, lower), (start, _, upper, _) = panes
+        for i, rim in enumerate(rims):
+            for y1, y2, pane in ((end - lower, end, (0, end)), (start, start + upper, (start, h))):
+                own = _rim_columns(pane[1] - pane[0])[i].crop((0, y1 - pane[0], 1, y2 - pane[0]))
+                rim.paste(own.point(lambda v: round(v * (1 - joined))), (0, y1))
+    masks = [ImageChops.multiply(shape(inset=i, outline=True), rim.resize((w, h), Image.NEAREST))
+             for i, rim in enumerate(rims)]
+
+    rad = max(panes[0][2], panes[-1][3])
+    n, edge = min(14, rad // 2), shape(255, inset=min(5, rad // 3), blur=3).point(lambda v: 245 - v * 245 // 255)
+    borders = [(0, 0, w, rad), (0, h - rad, w, h), (0, rad, rad, h - rad), (w - rad, rad, w, h - rad)]
     borders = [b for b in borders if b[3] > b[1]]
 
     def part(img, box, inset=0):
-        """That part of img once img, less an inset all round, is stretched over the pane."""
+        """That part of img once img, less an inset all round, is stretched over the whole picture."""
         across, down = (img.width - 2 * inset) / w, (img.height - 2 * inset) / h
         return img.resize((box[2] - box[0], box[3] - box[1]), Image.BILINEAR,
                           box=(inset + box[0] * across, inset + box[1] * down,
                                inset + box[2] * across, inset + box[3] * down))
     for box in borders:
         glass.paste(part(plain, box, n), box, edge.crop(box))
-    glass.paste((255, 255, 255), (0, 0, w, h), _sheen_mask(w, h))
+    glass.paste((255, 255, 255), (0, 0, w, h), sheen.resize((w, h), Image.NEAREST))
+    if len(panes) > 1:
+        borders.append((rad, end - lower, w - rad, start + upper))
     for box in borders:
-        glass.paste(part(colours, box), box, rim.crop(box))
-        glass.paste((255, 255, 255), box, inner.crop(box))
+        glass.paste(part(colours, box), box, masks[0].crop(box))
+        glass.paste((255, 255, 255), box, masks[1].crop(box))
+    return shape()
 
 
-def _grow_frames(pill, clear, card, empty, strip, backdrop, radius):
-    """The bar turning into a taller, narrower card as one piece of glass. Returns frame(t) for t below 1.
+def _grow_frames(pill, clear, card, empty, strip, backdrop, radius, sheet=None):
+    """The bar turning into a taller, narrower card as one piece of glass. Returns its picture and frame(t), t below 1.
 
     pill and card are the finished pictures, clear and empty the same glass with nothing on it, all with SHADOW_PAD
-    around them. strip and backdrop are the blurred screen behind the bar and behind the card. Each frame draws its
-    own glass, so there is one rim. Nothing written is stretched: the query fades out, then the card's contents fade
-    in where they will stay."""
-    pw, ph, w, h = (n - 2 * SHADOW_PAD for n in (*pill.size, *card.size))
-    query, query_mask = _drawn_on(pill, clear)
-    inside, inside_mask = _drawn_on(card, empty)
+    around them. strip and backdrop are the blurred screen behind the bar and behind the card. sheet is the results
+    under the bar, as (picture, the same glass empty, how far its top is below the bar's). The gap above it closes
+    first, so the two become one pane.
 
-    # What is behind the widest and tallest it gets, tinted like the bar and like the card.
-    at = pw // 2 - w // 2
-    behind = strip.convert("RGB").crop((0, 0, pw, min(h, strip.height))).resize((pw, h), Image.BILINEAR)
+    Each frame draws its own glass, so there is one rim. Nothing written is stretched: the bar's text fades out, then
+    the card's contents fade in where they will stay."""
+    pad = SHADOW_PAD
+    pw, ph, w, h = (n - 2 * pad for n in (*pill.size, *card.size))
+    inside, inside_mask = _drawn_on(card, empty)
+    old, old_mask = _drawn_on(pill, clear)
+    old_h = ph
+    if sheet:
+        sheet_img, sheet_clear, top = sheet
+        old_h = top + sheet_img.height - 2 * pad
+        whole = Image.new("RGBA", (pill.width, old_h + 2 * pad), (0, 0, 0, 0))
+        whole.alpha_composite(sheet_img, (0, top))
+        whole.alpha_composite(pill)
+        pill = whole
+        rows, rows_mask = _drawn_on(sheet_img, sheet_clear)
+        texts, masks = Image.new("RGB", (pw, old_h)), Image.new("L", (pw, old_h), 0)
+        for text, mask, y in ((old, old_mask, 0), (rows, rows_mask, top)):
+            texts.paste(text, (0, y))
+            masks.paste(mask, (0, y))
+        old, old_mask = texts, masks
+
+    # What is behind the widest and tallest it gets, tinted like the bar and its results, and like the card.
+    at, most = pw // 2 - w // 2, max(h, old_h)
+    have = min(most, strip.height)
+    behind = strip.convert("RGB").crop((0, 0, pw, most))
+    if have < most:
+        behind.paste(behind.crop((0, have - 1, pw, have)).resize((pw, most - have)), (0, have))
     behind.paste(backdrop.convert("RGB").crop((0, 0, w, h)), (at, 0))
-    looks = []
-    for box in ((0, 0, pw, ph), (at, 0, at + w, h)):
+
+    def tinted(box):
         look, tint = _lift_and_tint(behind, behind.crop(box))
-        looks.append(Image.blend(look, Image.new("RGB", look.size, tint[:3]), tint[3] / 255))
+        return Image.blend(look, Image.new("RGB", look.size, tint[:3]), tint[3] / 255)
+    before, after = tinted((0, 0, pw, ph)), tinted((at, 0, at + w, h))
+    if sheet:
+        below = _column(most, lambda y: 255 * min(1, max(0, (y - ph) / (top - ph))))
+        before.paste(tinted((0, top, pw, old_h)), (0, 0), below.resize(before.size, Image.NEAREST))
 
     def frame(t):
-        cw, ch = round(pw + (w - pw) * t), round(ph + (h - ph) * t)
+        cw, ch = round(pw + (w - pw) * t), round(old_h + (h - old_h) * t)
         rad = min(round(ph // 2 + (radius - ph // 2) * t), ch // 2)
+        bottom = min(radius, ch // 2) if sheet else rad
         left = pw // 2 - cw // 2
         box = (left, 0, left + cw, ch)
-        glass = Image.blend(looks[0].crop(box), looks[1].crop(box), t)
-        _polish(glass, rad)
+        glass = Image.blend(before.crop(box), after.crop(box), t)
+        panes, joined = [(0, ch, rad, bottom)], min(1, t / JOIN) if sheet else 1
+        if joined < 1:      # the two move together, and the corners between them get squarer
+            close, square = round((top - ph) * joined / 2), 1 - joined
+            if ph + close < top - close:
+                panes = [(0, ph + close, rad, max(1, round(ph // 2 * square))),
+                         (top - close, ch, max(1, min(round(radius * square), (ch - top + close) // 2)),
+                          min(bottom, (ch - top + close) // 2))]
+        mask = _polish(glass, panes, joined)
         if t < QUERY_FADE:      # each end stays with its side of the bar
-            shown = query_mask.point(lambda v: round(v * (1 - t / QUERY_FADE)))
-            for x, part in ((0, (0, 0, cw - ph, ph)), (cw - ph, (pw - ph, 0, pw, ph))):
-                glass.paste(query.crop(part), (x, 0), shown.crop(part))
+            shown = old_mask.point(lambda v: round(v * (1 - t / QUERY_FADE)))
+            tall = min(old_h, ch - 2) if ch < old_h else old_h
+            for x, part in ((0, (0, 0, cw - 2 * ph, tall)), (cw - 2 * ph, (pw - 2 * ph, 0, pw, tall))):
+                glass.paste(old.crop(part), (x, 0), shown.crop(part))
         else:
-            shown = inside_mask.crop((0, 0, w, ch)).point(lambda v: round(v * (t - QUERY_FADE) / (1 - QUERY_FADE)))
-            soft = min(18, ch)  # the lower edge uncovers the contents softly, so no line of text touches the rim
-            fade = _column(ch, lambda y: 255 * min(1, max(0, ch - 4 - y) / soft))
-            shown = ImageChops.multiply(shown, fade.resize(shown.size, Image.NEAREST))
-            glass.paste(inside.crop((0, 0, w, ch)), (cw // 2 - w // 2, 0), shown)
-        mask = _stretch(cw, ch, rad)
+            tall = min(h, ch)
+            shown = inside_mask.crop((0, 0, w, tall)).point(lambda v: round(v * (t - QUERY_FADE) / (1 - QUERY_FADE)))
+            if ch < h:      # the lower edge uncovers the contents softly, so no line of text touches the rim
+                fade = _column(ch, lambda y: 255 * min(1, max(0, ch - 4 - y) / 18))
+                shown = ImageChops.multiply(shown, fade.resize(shown.size, Image.NEAREST))
+            glass.paste(inside.crop((0, 0, w, tall)), (cw // 2 - w // 2, 0), shown)
         glass.putalpha(mask)
-        canvas = _soft_shadow(mask, SHADOW_PAD, t)
-        canvas.alpha_composite(glass, (SHADOW_PAD, SHADOW_PAD))
+        canvas = _soft_shadow(mask, pad, 1 if sheet else t)
+        canvas.alpha_composite(glass, (pad, pad))
         return canvas
-    return frame
+    return pill, frame
 
 
 class LayeredWindow:
@@ -2523,9 +2591,9 @@ class Card:
         self._place = (w, h, x, y)
 
     def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None, glide_from=None,
-             quick=False):
+             quick=False, sheet=None):
         """Show the card. Return what the bar should do with its results: fold them into this rectangle, go AT_ONCE
-        because the card grows over them, or None to fade.
+        because the card takes them over, or None to fade. sheet is (their picture, how far below the bar's top).
         glide_from is where it moves here from: a card that is up, or a (centre x, top) spot."""
         if self.shown and self._icon == "busy":
             from_size = self._card_size
@@ -2580,7 +2648,12 @@ class Card:
                 else:
                     radius = self.px(PANEL_RADIUS)
                     empty, _ = glass_surface(w, h, radius, backdrop=self._live.blurred, pad=self.pad)
-                    bar = source, _grow_frames(source, clear, img, empty, strip, self._live.blurred, radius)
+                    if sheet and sheet[0].width == source.width:
+                        size = pw, sheet[0].height - 2 * SHADOW_PAD
+                        sheet = sheet[0], glass_surface(*size, radius, backdrop=strip, bg_offset=(0, sheet[1]))[0], sheet[1]
+                    else:
+                        sheet = None
+                    bar = _grow_frames(source, clear, img, empty, strip, self._live.blurred, radius, sheet)
                     fold_to = AT_ONCE
 
         if not bar:

@@ -2091,8 +2091,10 @@ class Bar:
         replacing_bar = from_bar and self.pill_lw.shown and spot == self.spot()
         strip = self._live.blurred if replacing_bar else None
         pill = (self.pill_lw.last_img, self.pad) if replacing_bar else None
+        sheet = (self.sheet_lw.last_img, self.sheet_lw.rect[1] + SHADOW_PAD - self.y) \
+            if replacing_bar and self.sheet_lw.shown else None
         fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill,
-                            glide_from=glide, quick=quick)
+                            glide_from=glide, quick=quick, sheet=sheet)
         self._follow(card)
         if not into and not pending and result.stale_refresh:
             self._silent_refresh(card, result)
