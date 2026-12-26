@@ -363,7 +363,7 @@ A site's name also works in a sentence: with one named Amazon, "search Amazon fo
 
 Say or type a bookmark's name, with or without "open", and its website opens without Haiku. Only the whole name counts: "google drive shaft repair" is still a search.
 
-- **Built in:** Google (Drive, Docs, Sheets, Slides, Gmail, Calendar, Photos, Maps, Meet, Keep), ChatGPT, Gemini, the Claude website, YouTube, GitHub, Quercus, Acorn, Outlook, Dash, Amazon, ECE Pathmaker, and new Google Docs, Sheets and Slides.
+- **Built in:** Google (Drive, Docs, Sheets, Slides, Gmail, Calendar, Photos, Maps, Meet, Keep), ChatGPT, Gemini, the Claude website, YouTube, GitHub, Quercus, Acorn, Outlook, Dash, Weather, Amazon, ECE Pathmaker, and new Google Docs, Sheets and Slides.
 - **Localhost:** "localhost" is port 3000. "localhost 5127", or any other port, works too.
 - **Apps with the same name:** the bookmark wins. "Claude" is the app, and "Claude website" or "Claude in my browser" is the site.
 - **Add one:** copy the link, then say "bookmark this as circuits notes" or "save this link as circuits notes". "Undo" removes it. A name you already use opens the new link instead.

@@ -35,6 +35,7 @@ DEFAULTS = {
     "Acorn": "https://acorn.utoronto.ca",
     "Outlook": "https://outlook.office.com/mail/",
     "Dash": actions.DASH_URL,
+    "Weather, Weather app": "https://sunnwydays.github.io/",
     "Amazon": "https://www.amazon.ca",
     "ECE Pathmaker, Pathmaker": "https://ecepathmaker.com",
     "localhost, localhost 3000": "http://localhost:3000",
