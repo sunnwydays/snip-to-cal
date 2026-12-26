@@ -957,8 +957,13 @@ def _render_icon(name, size, color):
         d.arc((p(8 - inset), p(8.5 - inset), p(20 + inset), p(20.5 + inset)), 270, 90, fill=color, width=sw)
         line(14, 20.5, 9, 20.5)
     elif name == "refresh":
-        d.arc((p(4.6), p(4.6), p(19.4), p(19.4)), 320, 620, fill=color, width=sw)
-        poly([(13.8, 3.0), (18.8, 4.6), (16.8, 9.2)])
+        r, inset = 7.8, 12 * sw / N
+        d.arc((p(12 - r - inset), p(12.4 - r - inset), p(12 + r + inset), p(12.4 + r + inset)), 20, 325,
+              fill=color, width=sw)
+        ends = [(12 + r * math.cos(math.radians(a)), 12.4 + r * math.sin(math.radians(a))) for a in (20, 325)]
+        line(*ends[0], *ends[0])            # a round end
+        line(*ends[1], 19.6, 8.9)           # on into the arrow's corner
+        poly([(19.6, 3.3), (19.6, 8.9), (14.0, 8.9)])
     elif name == "flag":
         line(6, 3.5, 6, 21)
         poly([(6, 4.5), (18, 4.5), (15, 9), (18, 13.5), (6, 13.5)])
