@@ -37,8 +37,8 @@ import suggest
 import voice_commands
 import voice_dismiss
 import windows
-from glass import (BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY, SECONDARY, WARN,
-                   Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
+from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY,
+                   SECONDARY, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of, steady_ops, steady_width, clusters)
 
@@ -1075,6 +1075,8 @@ class Bar:
             self.render_sheet(show=show)
 
     def close(self, give_back=True, fade=True, fold_to=None):
+        if fold_to == AT_ONCE:
+            fade, fold_to = False, None
         self.request += 1
         self.typed += 1
         self.hover_idx = -1

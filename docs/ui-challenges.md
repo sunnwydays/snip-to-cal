@@ -60,7 +60,7 @@ The app keeps its own motion settings even when Windows animation effects are of
 | Hover | 75 ms cubic ease-out | Keep the target in place while its highlight changes. |
 | Background change | 135 ms cubic ease-out | Leave the glass still if the capture hasn't changed. |
 | Bar and results shrink into a single-line notification | 100 ms smoothstep | Hold the top centre fixed. Fade the query, then reveal the new label at its final text size. |
-| Bar turns into a taller card that is ready | 100 ms smoothstep | Blend the two pictures while the outline moves. Skip the loading card. |
+| Bar turns into a taller card that is ready | 100 ms smoothstep | Draw one outline that only narrows and lengthens, with the top centre fixed. Never stretch text. Skip the loading card. |
 | Loading card grows into an answer | 110 ms smoothstep | Accelerate and settle in both dimensions. Keep the top centre fixed at the bar or the bottom right fixed in the corner. |
 | Dismiss | 90 ms cubic ease-out | Let clicks through while fading. Skip the exit fade for quick timeouts, snips and immediate replacements. |
 
@@ -72,7 +72,11 @@ Previously the bar subtracted the request time, then the card counted capture an
 
 For recognised media keys and [cards that are nearly ready](responsiveness.md#holding-the-bar), keep both windows visible until the result is ready. Disable their controls and stop live capture while waiting. A single-line confirmation or loading card takes over the last pill image before the original window disappears. The sheet shrinks toward the same rectangle, fades and lets clicks through. Start the motion clock after Tk withdraws the old pill, since that call can take several frames.
 
-`_collapse_frame()` preserves the pill's end caps and both shadow margins. The outgoing query fades over the first quarter of the width change. The incoming label stays sharp by adding temporary space near the right edge of the finished card. Start the timeout only after presenting a frame with the new label. A taller result that is ready blends from the pill's picture into the whole card over the same 100 ms. When a card fits inside the bar's blurred strip, crop the first backdrop from that strip using their shared top centre. This saves a screen grab during the transition. Longer cards resume live capture after the entrance.
+`_collapse_frame()` preserves the pill's end caps and both shadow margins. The outgoing query fades over the first quarter of the width change. The incoming label stays sharp by adding temporary space near the right edge of the finished card. Start the timeout only after presenting a frame with the new label. When a card fits inside the bar's blurred strip, crop the first backdrop from that strip using their shared top centre. This saves a screen grab during the transition. Longer cards resume live capture after the entrance.
+
+A taller result that is ready uses `_grow_frames()` over the same 100 ms. Stretching and blending the two finished pictures showed two rims and squashed the text, so each frame draws its own glass at its own size and corner radius. The query fades out over the first quarter, then the card's contents fade in at their real size and place, uncovered from the top. The results sheet goes at once, since its outline would show behind the growing card.
+
+Each frame must take well under 16 ms, and `glass_surface()` is too slow for that at a new size. `_stretch()` draws only a small rounded rectangle at `4×` and lengthens its straight edges, `_polish()` touches only the border where it can, and `_soft_shadow()` blurs at a quarter of the size. A frame takes about 4 to 12 ms at 100% scaling. After changing the glass, check that the first and last frames still match the real bar and card.
 
 ### File notifications
 

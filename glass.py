@@ -27,7 +27,8 @@ THUMB_H = 72       # a picture on a card, such as a copied one
 PRIMARY = (255, 255, 255, 250)
 SECONDARY = (255, 255, 255, 200)
 HOVER_MS, BACKDROP_MS = 75, 135
-COLLAPSE_MS = 100
+COLLAPSE_MS = 100  # the bar turning into a card
+AT_ONCE = "at once"
 GLIDE_MS = 220     # a card moving to the corner
 RESHAPE_MS = 110   # the corner card opening from a pill or shrinking back
 LINGER_S = 3        # a card stays this long after the mouse leaves it, or after you unpin it
@@ -590,29 +591,49 @@ def readable_tint(bg_rgb):
     return (*_TINT_RGB, hi)
 
 
-def _vertical_sheen(w, h):
+def _column(h, alpha):
+    """A 1 px wide mask, alpha(y) all the way down."""
+    return Image.frombytes("L", (1, h), bytes(int(alpha(y)) for y in range(h)))
+
+
+@lru_cache(maxsize=128)
+def _corner_tile(rad, h, inset=0, outline=False, blur=0):
+    """A small rounded rectangle, solid or as a 1 px outline. _stretch() makes bigger ones from it."""
+    k, w = 4, 2 * rad + 24
+    tile = Image.new("L", (w * k, h * k), 0)
+    ImageDraw.Draw(tile).rounded_rectangle(
+        (inset * k, inset * k, (w - inset) * k - 1, (h - inset) * k - 1), max(0, rad - inset) * k,
+        **(dict(outline=255, width=k) if outline else dict(fill=255)))
+    tile = tile.resize((w, h), Image.BOX)
+    return tile.filter(ImageFilter.GaussianBlur(blur)) if blur else tile
+
+
+def _stretch(w, h, rad, **shape):
+    """A rounded rectangle this size: a small one with its straight edges made longer. Drawing it whole is slow."""
+    tile = _corner_tile(rad, min(h, 2 * rad + 24), **shape)
+    tw, th = tile.size
+    out = Image.new("L", (w, h), tile.getpixel((tw // 2, th // 2)))
+    for x, tx in ((0, 0), (w - rad, tw - rad)):
+        out.paste(tile.crop((tx, th // 2, tx + rad, th // 2 + 1)).resize((rad, h), Image.NEAREST), (x, 0))
+    for y, ty in ((0, 0), (h - rad, th - rad)):
+        out.paste(tile.crop((tw // 2, ty, tw // 2 + 1, ty + rad)).resize((w, rad), Image.NEAREST), (0, y))
+        for x, tx in ((0, 0), (w - rad, tw - rad)):
+            out.paste(tile.crop((tx, ty, tx + rad, ty + rad)), (x, y))
+    return out
+
+
+def _sheen_mask(w, h):
     """Glossy Liquid Glass vertical highlight gradient (strong top, clear middle, whisper bottom)."""
-    col = Image.new("RGBA", (1, h))
-    for y in range(h):
+    def alpha(y):
         t = y / max(1, h - 1)
         if t < 0.45:
-            u = t / 0.45
-            a = int(46 + (12 - 46) * (1 - (1 - u) ** 1.8))
-        else:
-            u = (t - 0.45) / 0.55
-            a = int(12 + (4 - 12) * u)
-        col.putpixel((0, y), (255, 255, 255, a))
-    return col.resize((w, h), Image.NEAREST)
+            return 46 + (12 - 46) * (1 - (1 - t / 0.45) ** 1.8)
+        return 12 + (4 - 12) * (t - 0.45) / 0.55
+    return _column(h, alpha).resize((w, h), Image.NEAREST)
 
 
-def _prismatic_rim(w, h, rad, k=4):
-    """Delicate translucent 1px rim: bright top specular, cool cyan left edge, soft rose right edge."""
-    w4, h4 = w * k, h * k
-    stroke = Image.new("L", (w4, h4), 0)
-    ImageDraw.Draw(stroke).rounded_rectangle((0, 0, w4 - 1, h4 - 1), rad * k, outline=255, width=k)
-    stroke = stroke.resize((w, h), Image.BOX)
-
-    # Color + alpha grid (3x3) smoothly interpolated across the rim
+def _rim_colours():
+    """Delicate translucent 1px rim, from a few colours smoothly interpolated across it."""
     rgb = Image.new("RGB", (3, 2))
     rgb.putpixel((0, 0), (205, 232, 255))   # top-left cool ice
     rgb.putpixel((1, 0), (255, 255, 255))   # top crisp white
@@ -620,50 +641,46 @@ def _prismatic_rim(w, h, rad, k=4):
     rgb.putpixel((0, 1), (130, 200, 255))   # left cyan whisper
     rgb.putpixel((1, 1), (255, 255, 255))   # bottom neutral
     rgb.putpixel((2, 1), (240, 155, 215))   # right rose whisper
-    rgb = rgb.resize((w, h), Image.BILINEAR)
+    return rgb
 
+
+def _rim_masks(w, h, rad):
+    """The rim, and a delicate extra top-edge highlight 1px inside its top curve."""
     # Vertical opacity curve: bright top (116), gentle sides (50), soft bottom (36)
-    alpha_col = Image.new("L", (1, h))
     fade_top = max(6, int(h * 0.36))
-    for y in range(h):
+
+    def alpha(y):
         if y < fade_top:
-            t = y / fade_top
-            a = int(116 + (50 - 116) * (t ** 0.75))
-        else:
-            t = (y - fade_top) / max(1, h - 1 - fade_top)
-            a = int(50 + (34 - 50) * t)
-        alpha_col.putpixel((0, y), a)
-    alpha = ImageChops.multiply(stroke, alpha_col.resize((w, h), Image.NEAREST))
-
-    rim = rgb.convert("RGBA")
-    rim.putalpha(alpha)
-
-    # Add a delicate extra inner top-edge highlight (1px inside top curve)
-    inner_stroke = Image.new("L", (w4, h4), 0)
-    inset = k
-    inner_r = max(0, rad * k - inset)
-    ImageDraw.Draw(inner_stroke).rounded_rectangle(
-        (inset, inset, w4 - 1 - inset, h4 - 1 - inset), inner_r, outline=255, width=k)
-    inner_stroke = inner_stroke.resize((w, h), Image.BOX)
-    inner_col = Image.new("L", (1, h), 0)
+            return 116 + (50 - 116) * (y / fade_top) ** 0.75
+        return 50 + (34 - 50) * (y - fade_top) / max(1, h - 1 - fade_top)
     ih = max(4, int(h * 0.30))
-    for y in range(ih):
-        t = y / ih
-        inner_col.putpixel((0, y), int(58 * (1 - t) ** 1.7))
-    inner_alpha = ImageChops.multiply(inner_stroke, inner_col.resize((w, h), Image.NEAREST))
-    inner = Image.new("RGBA", (w, h), (255, 255, 255, 0))
-    inner.putalpha(inner_alpha)
+    columns = _column(h, alpha), _column(h, lambda y: 58 * (1 - y / ih) ** 1.7 if y < ih else 0)
+    return [ImageChops.multiply(_stretch(w, h, rad, inset=inset, outline=True), column.resize((w, h), Image.NEAREST))
+            for inset, column in enumerate(columns)]
 
-    return Image.alpha_composite(rim, inner)
+
+def _highlights(w, h, rad):
+    """The sheen and the rim as one layer."""
+    rim, inner = _rim_masks(w, h, rad)
+    sheen = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    top = sheen.copy()
+    sheen.putalpha(_sheen_mask(w, h))
+    top.putalpha(inner)
+    colours = _rim_colours().resize((w, h), Image.BILINEAR).convert("RGBA")
+    colours.putalpha(rim)
+    return Image.alpha_composite(sheen, Image.alpha_composite(colours, top))
+
+
+def _refraction_mask(w, h, rad):
+    # Only the outer few pixels pick up the refracted view.
+    inside = _stretch(w, h, rad, inset=min(5, rad // 3), blur=3)
+    return inside.point(lambda v: 245 - v * 245 // 255)
 
 
 @lru_cache(maxsize=64)
 def _cached_mask_and_shadow(w, h, rad, pad):
-    k = 4
     cw, ch = w + 2 * pad, h + 2 * pad
-    mask4 = Image.new("L", (w * k, h * k), 0)
-    ImageDraw.Draw(mask4).rounded_rectangle((0, 0, w * k - 1, h * k - 1), rad * k, fill=255)
-    mask = mask4.resize((w, h), Image.BOX)
+    mask = _stretch(w, h, rad)
 
     # The pill sits above the sheet. Keep its shadow clear of the first clickable row.
     pill = rad * 2 >= h - 1
@@ -680,13 +697,18 @@ def _cached_mask_and_shadow(w, h, rad, pad):
     # Keep shadow slightly outside/behind glass cleanly
     shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     shadow.putalpha(shadow_a)
+    return mask, shadow, _highlights(w, h, rad), _refraction_mask(w, h, rad)
 
-    highlights = Image.alpha_composite(_vertical_sheen(w, h), _prismatic_rim(w, h, rad))
-    # Only the outer few pixels pick up the refracted view.
-    inset = min(5, rad // 3)
-    edge = Image.new("L", (w, h), 245)
-    ImageDraw.Draw(edge).rounded_rectangle((inset, inset, w - inset - 1, h - inset - 1), rad - inset, fill=0)
-    return mask, shadow, highlights, edge.filter(ImageFilter.GaussianBlur(3))
+
+def _lift_and_tint(img, sample):
+    """Lighten img if sample is dark (terminal / VS Code), so it still shows. Returns it and the tint sample needs."""
+    luma = sum(sample.convert("L").resize((8, 8)).tobytes()) / 64.0
+    if luma < 65:
+        lift = 1 + 0.18 * min(1.0, (65 - luma) / 20)
+        lifted = ImageEnhance.Brightness(sample).enhance(lift)
+        img = lifted if img is sample else ImageEnhance.Brightness(img).enhance(lift)
+        sample = lifted
+    return img, readable_tint(sample)
 
 
 _SURFACES = []      # the latest few (backdrop, key, canvas), so redrawing over an unchanged screen is quick
@@ -715,11 +737,7 @@ def glass_surface(w, h, radius, backdrop=None, pad=SHADOW_PAD, bg_offset=(0, 0),
         bg_rgb = _fallback_backdrop(w, h)
 
     if tint is None:
-        luma = sum(bg_rgb.convert("L").resize((8, 8)).tobytes()) / 64.0
-        if luma < 65:   # dark background (terminal / VS Code): lift it a little so it still shows
-            bg_rgb = ImageEnhance.Brightness(bg_rgb).enhance(1 + 0.18 * min(1.0, (65 - luma) / 20))
-        tint = readable_tint(bg_rgb)
-
+        bg_rgb, tint = _lift_and_tint(bg_rgb, bg_rgb)
     # Sample a little farther inside the panel at the rim. Leave the text layer untouched.
     n = min(14, rad // 2)
     if n:
@@ -1183,8 +1201,6 @@ def _reveal_card(img, cut_x, cut_y):
 
 def _collapse_frame(pill, empty, result, t):
     """One outline throughout. Fade the query out before bringing the confirmation in."""
-    if t == 1:
-        return result
     width = round(pill.width + (result.width - pill.width) * t)
     # Keep both end caps intact. Scaling the shadow margins would produce two visible rims.
     surface = Image.blend(pill, empty, t / QUERY_FADE) if t < QUERY_FADE else empty
@@ -1207,6 +1223,95 @@ def _collapse_frame(pill, empty, result, t):
         expanded.paste(column.resize((extra, result.height), Image.NEAREST), (seam, 0))
         expanded.paste(result.crop((seam, 0, *result.size)), (seam + extra, 0))
     return Image.blend(surface, expanded, (t - QUERY_FADE) / (1 - QUERY_FADE))
+
+
+def _drawn_on(img, empty):
+    """What was drawn on a piece of glass: its colours, and a mask of the pixels that differ from the empty glass."""
+    box = (SHADOW_PAD, SHADOW_PAD, img.width - SHADOW_PAD, img.height - SHADOW_PAD)
+    img = img.crop(box).convert("RGB")
+    r, g, b = ImageChops.difference(img, empty.crop(box).convert("RGB")).split()
+    return img, ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 3 else 0)
+
+
+def _soft_shadow(mask, pad, lift):
+    """The shadow of glass_surface(), between the bar's (lift 0) and a card's (1). Blurred small, to be quick."""
+    w, h, k = mask.width + 2 * pad, mask.height + 2 * pad, 4
+    layers = []
+    for strength, drop, blur in ((118, round(4 + 4 * lift), 6 + 8 * lift), (68, 2, 4)):
+        layer = Image.new("L", (-(-w // k) * k, -(-h // k) * k), 0)
+        layer.paste(strength, (pad, pad + drop), mask)
+        layers.append(layer.reduce(k).filter(ImageFilter.GaussianBlur(blur / k)))
+    shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    shadow.putalpha(ImageChops.lighter(*layers).resize((w, h), Image.BICUBIC, box=(0, 0, w / k, h / k)))
+    return shadow
+
+
+def _polish(glass, rad):
+    """Add glass_surface()'s refraction, sheen and rim to a plain RGB pane, touching only its border where it can."""
+    w, h = glass.size
+    n, colours, edge = min(14, rad // 2), _rim_colours(), _refraction_mask(w, h, rad)
+    rim, inner = _rim_masks(w, h, rad)
+    plain = glass.copy()
+    borders = (0, 0, w, rad), (0, h - rad, w, h), (0, rad, rad, h - rad), (w - rad, rad, w, h - rad)
+    borders = [b for b in borders if b[3] > b[1]]
+
+    def part(img, box, inset=0):
+        """That part of img once img, less an inset all round, is stretched over the pane."""
+        across, down = (img.width - 2 * inset) / w, (img.height - 2 * inset) / h
+        return img.resize((box[2] - box[0], box[3] - box[1]), Image.BILINEAR,
+                          box=(inset + box[0] * across, inset + box[1] * down,
+                               inset + box[2] * across, inset + box[3] * down))
+    for box in borders:
+        glass.paste(part(plain, box, n), box, edge.crop(box))
+    glass.paste((255, 255, 255), (0, 0, w, h), _sheen_mask(w, h))
+    for box in borders:
+        glass.paste(part(colours, box), box, rim.crop(box))
+        glass.paste((255, 255, 255), box, inner.crop(box))
+
+
+def _grow_frames(pill, clear, card, empty, strip, backdrop, radius):
+    """The bar turning into a taller, narrower card as one piece of glass. Returns frame(t) for t below 1.
+
+    pill and card are the finished pictures, clear and empty the same glass with nothing on it, all with SHADOW_PAD
+    around them. strip and backdrop are the blurred screen behind the bar and behind the card. Each frame draws its
+    own glass, so there is one rim. Nothing written is stretched: the query fades out, then the card's contents fade
+    in where they will stay."""
+    pw, ph, w, h = (n - 2 * SHADOW_PAD for n in (*pill.size, *card.size))
+    query, query_mask = _drawn_on(pill, clear)
+    inside, inside_mask = _drawn_on(card, empty)
+
+    # What is behind the widest and tallest it gets, tinted like the bar and like the card.
+    at = pw // 2 - w // 2
+    behind = strip.convert("RGB").crop((0, 0, pw, min(h, strip.height))).resize((pw, h), Image.BILINEAR)
+    behind.paste(backdrop.convert("RGB").crop((0, 0, w, h)), (at, 0))
+    looks = []
+    for box in ((0, 0, pw, ph), (at, 0, at + w, h)):
+        look, tint = _lift_and_tint(behind, behind.crop(box))
+        looks.append(Image.blend(look, Image.new("RGB", look.size, tint[:3]), tint[3] / 255))
+
+    def frame(t):
+        cw, ch = round(pw + (w - pw) * t), round(ph + (h - ph) * t)
+        rad = min(round(ph // 2 + (radius - ph // 2) * t), ch // 2)
+        left = pw // 2 - cw // 2
+        box = (left, 0, left + cw, ch)
+        glass = Image.blend(looks[0].crop(box), looks[1].crop(box), t)
+        _polish(glass, rad)
+        if t < QUERY_FADE:      # each end stays with its side of the bar
+            shown = query_mask.point(lambda v: round(v * (1 - t / QUERY_FADE)))
+            for x, part in ((0, (0, 0, cw - ph, ph)), (cw - ph, (pw - ph, 0, pw, ph))):
+                glass.paste(query.crop(part), (x, 0), shown.crop(part))
+        else:
+            shown = inside_mask.crop((0, 0, w, ch)).point(lambda v: round(v * (t - QUERY_FADE) / (1 - QUERY_FADE)))
+            soft = min(18, ch)  # the lower edge uncovers the contents softly, so no line of text touches the rim
+            fade = _column(ch, lambda y: 255 * min(1, max(0, ch - 4 - y) / soft))
+            shown = ImageChops.multiply(shown, fade.resize(shown.size, Image.NEAREST))
+            glass.paste(inside.crop((0, 0, w, ch)), (cw // 2 - w // 2, 0), shown)
+        mask = _stretch(cw, ch, rad)
+        glass.putalpha(mask)
+        canvas = _soft_shadow(mask, SHADOW_PAD, t)
+        canvas.alpha_composite(glass, (SHADOW_PAD, SHADOW_PAD))
+        return canvas
+    return frame
 
 
 class LayeredWindow:
@@ -1326,9 +1431,10 @@ class LayeredWindow:
         flag = win32con.WS_EX_TRANSPARENT
         win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style | flag if leaving else style & ~flag)
 
-    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, collapse=None,
+    def present(self, img_rgba, x, y, show=True, rise=0, from_size=None, anchor_bottom=False, from_bar=None,
                 morph=None, on_presented=None):
-        """morph is (image, x, y, ms): what to move and reshape from, e.g. a card in the middle going to the corner."""
+        """from_bar is (the bar's picture, frame(t) for the ones between): the bar turns into this, centred on it.
+        morph is (image, x, y, ms): what to move and reshape from, e.g. a card in the middle going to the corner."""
         opening = show and not self.shown
         if self._leaving:
             self._cancel_frame()
@@ -1351,15 +1457,15 @@ class LayeredWindow:
             grow_x = max(0, w - 2 * SHADOW_PAD - from_size[0])
             grow_y = max(0, h - 2 * SHADOW_PAD - from_size[1])
             animate = grow_x or grow_y
-        if collapse:
-            source, clear = collapse
+        if from_bar:
+            source, between = from_bar
             self._paint(source, x + w // 2 - source.width // 2, y, spin=False)
 
-            def shrink(t):
-                frame = _collapse_frame(source, clear, img_rgba, t)
+            def turn(t):
+                frame = self.last_img if t == 1 else between(t)     # the contents may have changed meanwhile
                 self._paint(frame, x + w // 2 - frame.width // 2, y, spin=t > QUERY_FADE)
 
-            self._animate(COLLAPSE_MS, shrink, ease_in_out=True, after_setup=True, on_done=on_presented)
+            self._animate(COLLAPSE_MS, turn, ease_in_out=True, after_setup=True, on_done=on_presented)
         elif morph:
             old, old_x, old_y, ms = morph
 
@@ -2418,7 +2524,8 @@ class Card:
 
     def show(self, build, close_after=None, icon=None, from_size=None, strip=None, pill=None, glide_from=None,
              quick=False):
-        """Show the card. Return its window rectangle if the results sheet should fold into it.
+        """Show the card. Return what the bar should do with its results: fold them into this rectangle, go AT_ONCE
+        because the card grows over them, or None to fade.
         glide_from is where it moves here from: a card that is up, or a (centre x, top) spot."""
         if self.shown and self._icon == "busy":
             from_size = self._card_size
@@ -2456,34 +2563,36 @@ class Card:
             self.deadline = self._ticked + close_after
             self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)
 
-        collapse = None
-        glide = None
-        morph_bar = False
+        bar = glide = fold_to = None
         if pill and strip is not None:
             source, pad = pill
             pw, ph = source.width - 2 * pad, source.height - 2 * pad
             margin = self.pad - pad
+            # Match the card's larger shadow margin without scaling the search bar.
             box = (-margin, -margin, source.width + margin, source.height + margin)
-            if pw > w and ph == h:      # a loading card, or one line of text
+            ready = not quick and icon != "busy"
+            if pw > w and (ph == h or h > ph and ready):
                 clear, _ = glass_surface(pw, ph, ph // 2, backdrop=strip, pad=pad)
-                # Match the card's larger shadow margin without scaling the search bar.
-                collapse = source.crop(box), clear.crop(box)
-            elif not self._quick and icon != "busy" and pw > w and h > ph:
-                # Morph straight from the bar pill into a ready multi-line card without a loading header or unroll.
-                glide = (source.crop(box), self._place[2] + (w - pw) // 2 - self.pad, self._place[3] - self.pad,
-                         COLLAPSE_MS)
-                morph_bar = True
+                source, clear = source.crop(box), clear.crop(box)
+                if ph == h:         # a loading card, or one line of text
+                    bar = source, lambda t: _collapse_frame(source, clear, img, t)
+                    fold_to = self._place[2] - self.pad, self._place[3] - self.pad, *img.size
+                else:
+                    radius = self.px(PANEL_RADIUS)
+                    empty, _ = glass_surface(w, h, radius, backdrop=self._live.blurred, pad=self.pad)
+                    bar = source, _grow_frames(source, clear, img, empty, strip, self._live.blurred, radius)
+                    fold_to = AT_ONCE
 
-        if not morph_bar:
+        if not bar:
             if isinstance(glide_from, Card):
                 glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2], GLIDE_MS)
             elif glide_from:
                 glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad, GLIDE_MS)
-        self._present(img, None if glide else from_size, collapse=collapse, glide=glide,
+        self._present(img, None if glide else from_size, bar=bar, glide=glide,
                       on_presented=start_timer if quick else None)
         if not quick:
             start_timer()
-        return self.lw.rect if (collapse or morph_bar) else None
+        return fold_to
 
     def update(self, build, glide=False):
         """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""
@@ -2533,12 +2642,12 @@ class Card:
         self._live.grab()
         self._present(self._measure_and_render(backdrop=self._live.blurred), glide=(*old, GLIDE_MS))
 
-    def _present(self, img, from_size=None, collapse=None, glide=None, on_presented=None):
+    def _present(self, img, from_size=None, bar=None, glide=None, on_presented=None):
         self._pos = x, y = self._place[2:]
         rise = self.px(12) if not (self.spot or self.shown or glide) and from_size is None else 0
         self.shown = True
         self.lw.present(img, x - self.pad, y - self.pad, rise=rise, from_size=from_size,
-                        anchor_bottom=not self.spot, collapse=collapse, morph=glide, on_presented=on_presented)
+                        anchor_bottom=not self.spot, from_bar=bar, morph=glide, on_presented=on_presented)
         if not self._quick:  # a capture on the Tk thread can delay a short timeout
             self._live.start()
 

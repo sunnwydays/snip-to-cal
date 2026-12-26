@@ -105,7 +105,6 @@ Look in `bar.jsonl` first. A slow card you open twice a month isn't worth it.
 
 ## Known limits
 
-- For about 0.1 s, a taller card and the bar show through each other, so two outlines overlap.
 - A list you asked for earlier in the day opens as it was then, and corrects itself when Dash answers.
 - After you change a note, the next list is slow unless the bar has been open for a second or two first.
 - Asking right after Jarvis starts can still show a loading card.
