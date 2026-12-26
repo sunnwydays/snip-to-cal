@@ -8,6 +8,7 @@ A Windows tray app. Press Alt+Space in any window, say or type what you want, an
 - [Architecture](ARCHITECTURE.md) explains the design decisions.
 - [Ask Muse](docs/muse.md) covers Arlo, the Brave extension and reply cards.
 - [The media card](docs/media.md) controls what is playing.
+- [Making answers feel instant](docs/responsiveness.md): why cards open without a wait, and how to keep it that way
 - [Backlog](BACKLOG.md) collects parked ideas.
 
 ## Setup (Windows only)

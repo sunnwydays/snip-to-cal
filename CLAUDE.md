@@ -7,7 +7,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains the current design. [docs/muse.md](docs/muse.md) covers the Brave extension, host and reply cards.
 - [BACKLOG.md](BACKLOG.md) collects parked ideas.
-- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card.
+- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card. [docs/responsiveness.md](docs/responsiveness.md): how cards open at once. Read it before changing how a card is fetched or shown.
 
 ## Who Sunny is
 - 3rd-year Computer Engineering student at UofT, most at home in Python. The only user of this app.

@@ -59,4 +59,4 @@ Input is $0.10 per million tokens. A cache read costs 0.1x that, a 1-hour write 
 
 ## Comparing later
 
-Compare `haiku_s` between rows with and without `caching`. It times the whole routing step, not only the API call. Network conditions and changes to the tools or rules also move it, so use many requests from both sides.
+Compare `haiku_s` between rows with and without `caching`. It times the whole routing step, not only the API call. Since 2026-12-26 the app also connects to Anthropic ahead of time and no longer waits for Dash's categories, which lowers `haiku_s` by itself ([responsiveness.md](responsiveness.md#haiku)). Network conditions and changes to the tools or rules also move it, so use many requests from both sides.
