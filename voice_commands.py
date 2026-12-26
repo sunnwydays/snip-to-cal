@@ -1,23 +1,189 @@
-"""A few media and volume commands heard on this PC while the bar is open, as Wispr Flow is often not listening yet
-when a short one is said."""
-import logging
-import threading
+"""Short commands heard on this PC while the bar is open, as Wispr Flow is often not listening yet when one is said.
 
-import pythoncom
-import win32com.client as com
+A small Vosk model picks from the phrases below and nothing else, which it does well and fast. Get the model with
+.venv\\Scripts\\python.exe voice_commands.py --install
+"""
+import array
+import contextlib
+import ctypes
+import json
+import logging
+import sys
+import threading
+import time
+import zipfile
+from ctypes import wintypes
+from pathlib import Path
+
+import requests
 import win32event
 
-import voice_dismiss
+MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-en-us-0.15"
+MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 
-# Only harmless ones, and every one must be in actions.SYSTEM_PHRASES
-PHRASES = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
-           "volume up", "volume down", "louder", "quieter", "mute", "unmute")
-MIC = "microphone array", "intel"       # words in the name of the mic to use. Without one like it, Windows' default
-RESPONSE_MS = 250                       # silence before it decides. Windows waits 500
+# Only ones that do no harm if misheard, so nothing that closes, sends, saves or deletes.
+# router._direct must know every one, so none waits for Haiku.
+MEDIA = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
+         "volume up", "volume down", "louder", "quieter", "mute", "unmute",
+         "faster", "slower", "normal speed", "go to the video")
+SCREEN = ("night light on", "night light off", "turn on night light", "turn off night light",
+          "turn on the night light", "turn off the night light", "turn the night light on", "turn the night light off",
+          "brightness up", "brightness down", "brighter", "dimmer")
+WINDOWS = ("minimize", "minimize this", "maximize", "maximize this", "full screen", "go back", "switch back",
+           "pin this", "keep this on top", "unpin this", "snap left", "snap right",
+           *(f"{put} the {side}" for put in ("put this on", "move this to") for side in ("left", "right", "top", "bottom")),
+           *(f"{put} {my} {which} {screen}" for put in ("put this on", "move this to") for my in ("my", "the")
+             for which in ("left", "right", "main", "second", "other") for screen in ("monitor", "screen")))
+DESKTOPS = ("next desktop", "previous desktop", "move this to the next desktop", "move this to the previous desktop",
+            *(f"{go} desktop {n}" for go in ("switch to", "go to", "move this to") for n in ("one", "two", "three")))
+CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "today's schedule", "buy list", "media",
+         "what's playing", "battery", "PC stats", "clipboard", "volume mixer", "copy text")
+APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave")
+QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
+PHRASES = QUICK + CARDS + APPS
+# How a phrase sounds in words the model knows, where that differs
+SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
+          "unpin this": ("un pin this", "on pin this"), "PC stats": ("p c stats",)}
+MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
+QUIET_MS = 200          # this much quiet ends a command
+LONGER_MS = 500         # and this much one of CARDS or APPS, which often start a longer request: "to do, email Alex"
+ALONE_MS = 1100         # a command said sooner than this after something else is part of that. The model makes words
+                        # out about 400 ms late, so it is a gap of about 700
+NOISE_MS = 300          # a sound that is no word and is shorter than this is a click or a key, and doesn't count
+QUIET = 0.12            # quiet is below this share of the loudest moment of what was said
+RATE = 16000
+CHUNK_MS = 20
+
+
+class Ear:
+    """Works out commands from sound, a chunk at a time."""
+
+    def __init__(self):
+        import vosk
+        vosk.SetLogLevel(-1)
+        self._phrases = {sound: phrase for phrase in PHRASES for sound in SOUNDS.get(phrase, (phrase,))}
+        self._vosk = vosk.KaldiRecognizer(vosk.Model(str(MODEL)), RATE, json.dumps([*self._phrases, "[unk]"]))
+        self.reset()
+        self.hear(bytes(RATE))      # the first time is slow
+        self.reset()
+
+    def reset(self):
+        self._vosk.Reset()
+        self._now = 0               # ms of sound so far
+        self._over = -ALONE_MS      # when something was last said
+        self._held = None           # a phrase that waits for more quiet
+        self._next()
+
+    def _next(self):
+        self._loudest = self._quiet = 0
+        self._began = None          # when the words being said were first made out
+
+    def hear(self, chunk):
+        """The phrase that was just finished, or None."""
+        self._now += CHUNK_MS
+        ended = self._vosk.AcceptWaveform(chunk)
+        level = max(map(abs, array.array("h", chunk)))
+        self._loudest = max(self._loudest, level)
+        self._quiet = self._quiet + CHUNK_MS if level < QUIET * self._loudest else 0
+        if self._held:
+            phrase = self._held
+            if self._quiet and self._quiet < LONGER_MS:
+                return None
+            done, self._held, self._over = self._quiet > 0, None, self._now     # not quiet: more is being said
+            self._next()
+            return phrase if done else None
+        if self._began is None and json.loads(self._vosk.PartialResult())["partial"]:
+            self._began = self._now
+        # Over music it never gets quiet, but the model can still tell when the words have ended
+        if not ended and self._quiet < QUIET_MS:
+            return None
+        said = json.loads(self._vosk.Result() if ended else self._vosk.FinalResult())["text"]
+        began = self._now if self._began is None else self._began
+        phrase = self._phrases.get(said) if began - self._over >= ALONE_MS else None
+        if phrase and phrase not in QUICK and not ended:
+            self._held = phrase
+            return None
+        if said and (said != "[unk]" or self._now - began > NOISE_MS):
+            self._over = self._now
+        self._next()
+        return phrase
+
+
+class _Format(ctypes.Structure):
+    _pack_, _layout_ = 1, "ms"
+    _fields_ = [("tag", wintypes.WORD), ("channels", wintypes.WORD), ("rate", wintypes.DWORD),
+                ("bytes_a_second", wintypes.DWORD), ("align", wintypes.WORD), ("bits", wintypes.WORD), ("extra", wintypes.WORD)]
+
+
+class _Buffer(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("size", wintypes.DWORD), ("filled", wintypes.DWORD),
+                ("user", ctypes.c_void_p), ("flags", wintypes.DWORD), ("loops", wintypes.DWORD),
+                ("next", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
+
+
+class _Caps(ctypes.Structure):
+    _fields_ = [("maker", wintypes.WORD), ("product", wintypes.WORD), ("version", wintypes.DWORD),
+                ("name", wintypes.WCHAR * 32), ("formats", wintypes.DWORD), ("channels", wintypes.WORD), ("spare", wintypes.WORD)]
+
+
+class Mic:
+    """The microphone, through Windows' waveIn functions. ready is set whenever there is sound to read."""
+    DONE, ON_EVENT, ANY = 1, 0x50000, 0xFFFFFFFF    # WHDR_DONE, CALLBACK_EVENT, WAVE_MAPPER
+
+    def __init__(self):
+        self._api = ctypes.WinDLL("winmm")
+        self.ready = win32event.CreateEvent(None, False, False, None)
+        size = RATE * CHUNK_MS // 1000 * 2
+        form = _Format(1, 1, RATE, RATE * 2, 2, 16, 0)
+        self._handle = ctypes.c_void_p()
+        self._call("waveInOpen", ctypes.byref(self._handle), wintypes.UINT(self._find()), ctypes.byref(form),
+                   ctypes.c_void_p(int(self.ready)), None, self.ON_EVENT)
+        self._sound = [ctypes.create_string_buffer(size) for _ in range(25)]     # half a second, if this thread is held up
+        self._buffers = [_Buffer(ctypes.addressof(sound), size) for sound in self._sound]
+        self._at = 0
+        try:
+            for buffer in self._buffers:
+                self._give("waveInPrepareHeader", buffer)
+                self._give("waveInAddBuffer", buffer)
+            self._call("waveInStart", self._handle)
+        except OSError:
+            self.close()
+            raise
+
+    def _find(self):
+        caps = _Caps()
+        for i in range(self._api.waveInGetNumDevs()):
+            if not self._api.waveInGetDevCapsW(ctypes.c_size_t(i), ctypes.byref(caps), ctypes.sizeof(caps)) \
+                    and MIC in caps.name.casefold():
+                return i
+        return self.ANY
+
+    def _call(self, name, *args):
+        error = getattr(self._api, name)(*args)
+        if error:
+            raise OSError(f"{name} failed: {error}")
+
+    def _give(self, name, buffer):
+        self._call(name, self._handle, ctypes.byref(buffer), ctypes.sizeof(buffer))
+
+    def read(self):
+        """The chunks that have come in since the last time."""
+        while (buffer := self._buffers[self._at]).flags & self.DONE:
+            chunk = self._sound[self._at].raw[:buffer.filled]
+            self._give("waveInAddBuffer", buffer)
+            self._at = (self._at + 1) % len(self._buffers)
+            if chunk:
+                yield chunk
+
+    def close(self):
+        self._api.waveInReset(self._handle)
+        for buffer in self._buffers:
+            self._api.waveInUnprepareHeader(self._handle, ctypes.byref(buffer), ctypes.sizeof(buffer))
+        self._api.waveInClose(self._handle)
 
 
 class Listener:
-    """Loaded once, as that is slow, then turned on and off. heard(words) is called on the listener's own thread."""
+    """Loaded once, as that is slow, then turned on and off. heard(phrase) is called on the listener's own thread."""
 
     def __init__(self, heard):
         self._heard = heard
@@ -39,65 +205,55 @@ class Listener:
         win32event.SetEvent(self._changed)
 
     def _run(self):
-        pythoncom.CoInitialize()
         try:
-            self._listen()
-        except Exception:       # no speech engine. Wispr Flow still hears everything
+            ear = Ear()
+        except Exception:       # not installed. Wispr Flow still hears everything
             logging.debug("Local voice commands unavailable", exc_info=True)
-        finally:
-            pythoncom.CoUninitialize()
-
-    def _listen(self):
-        listener = self
-
-        class Events:
-            def OnRecognition(self, stream, position, kind, result):
-                words = com.Dispatch(result).PhraseInfo.GetText().strip().casefold()
-                if listener._on and words in PHRASES:
-                    listener._heard(words)
-
-        recognizer, _events, _context, grammar = voice_dismiss.load("command", PHRASES, Events)
-        expect_more(grammar)
-        for wait in ("ResponseSpeed", "ComplexResponseSpeed"):      # the second is for words that could go on
-            recognizer.SetPropertyNumber(wait, RESPONSE_MS)
-        use_mic(recognizer)
-        sapi, active = com.constants, False
+            return
         while True:
-            # Sleeps until it is turned on or off, or Windows has something for this thread
-            win32event.MsgWaitForMultipleObjects([self._changed], False, win32event.INFINITE, win32event.QS_ALLINPUT)
-            pythoncom.PumpWaitingMessages()
-            if self._on == active:
-                continue
-            active = self._on
-            try:
-                if active:
-                    recognizer.State = sapi.SRSActive
-                else:
-                    recognizer.State = sapi.SRSInactiveWithPurge    # lets go of the mic too
-                    use_mic(recognizer)     # for next time, in case one was plugged in or out
-            except pythoncom.com_error:     # no mic, or it is in use
-                logging.debug("Local voice commands couldn't switch", exc_info=True)
+            win32event.WaitForSingleObject(self._changed, win32event.INFINITE)
+            if self._on:
+                try:
+                    self._listen(ear)
+                except OSError:     # no mic, or it was unplugged
+                    logging.debug("Local voice commands couldn't use the mic", exc_info=True)
+
+    def _listen(self, ear):
+        ear.reset()
+        with contextlib.closing(Mic()) as mic:
+            while self._on:
+                win32event.WaitForMultipleObjects([self._changed, mic.ready], False, 1000)
+                for chunk in mic.read():
+                    phrase = ear.hear(chunk)
+                    if phrase and self._on:
+                        self._heard(phrase)
 
 
-def expect_more(grammar):
-    """Let it also hear a phrase with anything after it, or anything at all, which are ignored. With only the phrases
-    to choose from, it takes "pause the video and add an event" for "pause"."""
-    sapi = com.constants
-    rule = grammar.Rules.Add("other", sapi.SRATopLevel | sapi.SRADynamic, 2)
-    rule.InitialState.AddSpecialTransition(None, sapi.SSTTWildcard)
-    for phrase in PHRASES:
-        said = rule.AddState()
-        rule.InitialState.AddWordTransition(said, phrase)
-        said.AddSpecialTransition(None, sapi.SSTTWildcard)
-    grammar.Rules.Commit()
-    grammar.CmdSetRuleState("other", sapi.SGDSActive)
+def install():
+    """Download the model, about 40 MB, carrying on where it left off if the connection drops."""
+    if MODEL.exists():
+        return
+    MODEL.parent.mkdir(exist_ok=True)
+    part = MODEL.with_suffix(".part")
+    for _ in range(20):
+        have = part.stat().st_size if part.exists() else 0
+        try:
+            with requests.get(MODEL_URL, headers={"Range": f"bytes={have}-"}, stream=True, timeout=20) as answer:
+                if answer.status_code != 416:       # 416: there is nothing left to get
+                    answer.raise_for_status()
+                    with part.open("ab" if answer.status_code == 206 else "wb") as f:
+                        for piece in answer.iter_content(1 << 16):
+                            f.write(piece)
+            break
+        except requests.RequestException:
+            time.sleep(1)
+    with zipfile.ZipFile(part) as z:
+        z.extractall(MODEL.parent)
+    part.unlink()
 
 
-def use_mic(recognizer):
-    mics = recognizer.GetAudioInputs()
-    names = [mics.Item(i).GetDescription().casefold() for i in range(mics.Count)]
-    found = next((i for i, name in enumerate(names) if all(word in name for word in MIC)), None)
-    if found is None:
-        recognizer.AudioInputStream = com.Dispatch("SAPI.SpMMAudioIn")
-    else:
-        recognizer.AudioInput = mics.Item(found)
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--install"]:
+        raise SystemExit("python voice_commands.py --install")
+    install()
+    print("Installed. Restart Jarvis.")

@@ -75,7 +75,7 @@ CARET_BLINK_MS = 530
 ACCENT = (164, 210, 255, 255)    # the name of the shortcut that is on
 DICTATED_MS = 150           # dictated text shows this long before it is sent
 VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
-LOCAL_COMMANDS = True       # while the bar is open, Windows listens for "pause", "volume up" and so on beside Wispr Flow
+LOCAL_COMMANDS = True       # while the bar is open, voice_commands.py listens for short commands beside Wispr Flow
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
                  suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
@@ -1014,7 +1014,7 @@ class Bar:
             self.commands.start()
 
     def _command_heard(self, words):
-        """Windows heard a whole command from its short list, so send it without waiting for Wispr Flow."""
+        """voice_commands.py heard a whole command, so send it without waiting for Wispr Flow."""
         if not self.pill_lw.shown or self.waiting or self.sending or self.fixing or self.correcting \
                 or self.shortcut or self.text.get():
             return      # typed, already sent, or part of something else

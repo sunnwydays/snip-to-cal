@@ -33,7 +33,7 @@ result → card + short tone
 | App | Python, in this repo | Screen capture, the result card and the tray icon already existed |
 | Process | One always-running tray app plus an optional Muse host | It has to listen for the hotkey, and it avoids startup time on each request |
 | Voice | Wispr Flow typing into the bar | Accurate, already in use, nothing to build |
-| Short media commands | Windows speech recognition with a fixed list, beside Wispr Flow | Already loaded, so it hears a word said before Wispr Flow has started |
+| Short commands | A small Vosk model with a fixed list, beside Wispr Flow | Already loaded, so it hears a word said before Wispr Flow has started. Windows' own recognizer missed too many with a list this long, and took half a second to decide |
 | Router | Claude Haiku with tools | A new action is one more tool. Cost is negligible at personal use |
 | Notes and to-dos | Dash REST API | Already live; it catches duplicates and knows what each category allows |
 | File search | Everything | Keeps an index of all file names, so it is nearly instant. Tools like ripgrep scan files as they go, which suits one project and is slow across a whole PC. Haiku supplies the keywords |

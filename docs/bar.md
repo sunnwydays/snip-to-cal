@@ -91,7 +91,18 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 **To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. Wispr Flow is cancelled whenever the bar closes, and when you send something by typing or clicking instead: what it heard is dropped, and no other window gets the Esc that does it. Turning a shortcut on leaves it listening, so you can say the rest. When Wispr Flow isn't running, the bar just opens.
 
-**Short media commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, Windows' own speech recognition also listens on this PC for "pause", "play", "resume", "unpause", "next", "next song", "skip", "previous", "volume up", "volume down", "louder", "quieter", "mute" and "unmute". Say just one of those, stop, and it runs without a second tap; Wispr Flow is dropped. A longer sentence is left to Wispr Flow, though a clear stop right after its first word ("pause… the video") can still set it off. It's ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
+**Short commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, a small model on this PC also listens for a fixed list of about 120 phrases. Say just one, stop, and it runs without a second tap; Wispr Flow is dropped.
+
+| Kind | For example |
+| --- | --- |
+| Media and volume | "pause", "next", "volume up", "mute", "faster", "go to the video" |
+| Screen | "night light on", "turn off the night light", "brighter", "brightness down" |
+| Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back" |
+| Desktops | "next desktop", "switch to desktop two", "move this to the next desktop" |
+| Cards | "to do", "schedule", "buy list", "what's playing", "battery", "clipboard", "copy text" |
+| Apps | "open Discord", "open Spotify", "open Notepad", "open Settings", "open Brave" |
+
+Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "pause" already runs it. Cards and apps wait for half a second, so "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
 
 **Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing), **PC** ([how busy it is](#pc-stats)) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
@@ -359,6 +370,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click **Fix** be
 5. Run `.venv\Scripts\pythonw.exe tray.py`. To start it at login, put a shortcut to that in `shell:startup`.
 6. Optional — [enable Muse in Brave](muse.md#enable-muse-in-brave).
 7. Optional — for [Discord](#discord), install [BetterDiscord](https://betterdiscord.app), run `.venv\Scripts\python.exe discord_link.py --install`, and turn on **JarvisLink** in Discord's settings under BetterDiscord, Plugins. Jarvis updates the plugin by itself after that.
+8. Optional — for [short commands](#using-it) without Wispr Flow, run `.venv\Scripts\python.exe voice_commands.py --install`. It downloads a 40 MB speech model into `models/`.
 
 For the first minute or so after starting, requests can be slow while the app list and the Claude library load.
 
@@ -369,8 +381,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | Hotkeys and mouse button | `HOTKEYS` and `MOUSE_BUTTON` in `bar.py` |
 | Wispr Flow's shortcut, or `None` to not start it | `DICTATE` in `bar.py` |
 | Seconds to listen for dismissal, or 0 to turn it off | `VOICE_DISMISS_S` in `bar.py` |
-| Hear short media commands without Wispr Flow, or `False` to turn it off | `LOCAL_COMMANDS` in `bar.py` |
-| Which commands, which mic, and how much silence ends one | `PHRASES`, `MIC` and `RESPONSE_MS` in `voice_commands.py` |
+| Hear short commands without Wispr Flow, or `False` to turn it off | `LOCAL_COMMANDS` in `bar.py` |
+| Which commands, which mic, and how much quiet ends one | `PHRASES`, `MIC`, `QUIET_MS` and `LONGER_MS` in `voice_commands.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
@@ -395,7 +407,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `tray.py` | The always-running app: tray icon and menu |
 | `bar.py` | The bar, the hotkeys, focus, and where cards go |
 | `voice_dismiss.py` | Local Windows speech recognition for closing result cards |
-| `voice_commands.py` | The same for short media commands while the bar is open |
+| `voice_commands.py` | Hears short commands on this PC with a small Vosk model while the bar is open |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `phrases.py` | The examples on the "What can you do?" card |
@@ -422,7 +434,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md).
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a media command that Windows heard instead of Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json` and `words.txt` stay on this PC.
 
 `cards.jsonl` records how each answer went away, to show which ones stay too long or too short: its kind, where it was, its time limit, how long it was up and hovered, and how it ended (timeout, ×, esc, click away, voice, pinned, button or replaced). It never has what the card said, and skips Discord, Muse and the 1 second confirmations.
 

@@ -21,3 +21,4 @@ winrt-Windows.Media.Ocr
 winrt-Windows.Storage.Streams
 pycaw
 psutil
+vosk
