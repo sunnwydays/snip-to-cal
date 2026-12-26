@@ -568,7 +568,7 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about help, windows, projects, tabs, volume, audio devices, brightness,
+    """(tool, input) for set phrases about help, to-dos, the schedule, windows, projects, tabs, volume, audio devices, brightness,
     what is playing, the PC, the clipboard, Night light, timers, sums, undo and again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
@@ -581,6 +581,12 @@ def phrase_call(text):
     desktop = _desktop_phrase(words)
     if desktop:
         return desktop
+    if match(r"(?:(?:show me )?(?:my|the) )?to[ -]?do(?:s| list)?"):
+        return "read_notes", {"category": "Todo", "search": None, "open_only": False}
+    if match(r"(?:(?:show me )?(?:my|the) )?buy list"):
+        return "read_notes", {"category": "Buy", "search": None, "open_only": False}
+    if match(r"(?:(?:show me )?(?:my|the) )?schedule(?: (?:for )?today)?|today['’]?s schedule"):
+        return "read_schedule", {"date": "today", "days": 1}
     if match(r"undo(?: that| it)?|reopen (?:that|it)"):
         return "undo", {}
     if match(r"(?:do (?:that|it) )?again|repeat that"):
@@ -592,6 +598,11 @@ def phrase_call(text):
     m = match(r"close all(?: of)?(?: the| my)?(?: open)?(?: (.+?))? tabs")
     if m:
         return "close_tabs", {"which": "matching" if m[1] else "all", "match": m[1], "every": True}
+    if match(rf"(?:make {THIS} )?full ?screen"):
+        return "move_windows", {"moves": [{"place": "maximize"}]}
+    m = match(r"snap (?:to the )?(left|right)")
+    if m:
+        return "move_windows", {"moves": [{"place": m[1]}]}
     m = match(rf"(minimi[sz]e|maximi[sz]e) {THIS}") or match(r"(minimi[sz]e|maximi[sz]e)")
     if m:
         return "move_windows", {"moves": [{"place": "minimize" if m[1].startswith("min") else "maximize"}]}

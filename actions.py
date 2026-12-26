@@ -1395,7 +1395,7 @@ def media_phrase(words):
     """(tool, input) for set phrases about what is playing."""
     match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
     call = lambda action, app=None, seconds=None: ("control_media", {"action": action, "app": app, "seconds": seconds})
-    if match(r"(?:what's|what is|show(?: me)? what's) (?:currently )?playing(?: right now)?|now playing|"
+    if match(r"(?:what's|what is|show(?: me)? what's) (?:currently )?playing(?: right now)?|now playing|media|"
              r"what (?:song|track|video) is (?:this|playing)|what(?:'s| is) this (?:song|track)|"
              r"what am i listening to"):
         return call("info")
