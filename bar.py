@@ -1936,7 +1936,7 @@ class Bar:
 
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
-        copied = []
+        copied, error_copied = [], []
         quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
         def copy():
@@ -1949,6 +1949,14 @@ class Bar:
             else:
                 copied[:] = ["Clipboard busy"]
                 card.show(build, close_after=seconds, icon=icon)    # the card stays, to try again
+
+        def copy_error():
+            ok = actions.set_clipboard("\n".join([result.title, *result.lines, *(
+                " · ".join(x for x in it if x) if isinstance(it, tuple) else it for it in result.items)]))
+            clicked("Copy error", ok=ok)
+            tone(ok)
+            error_copied[:] = [ok]
+            redraw()
 
         def try_it(text):
             if not card.pinned:
@@ -2114,6 +2122,10 @@ class Bar:
                 card.tool("undo", "Undo", undo)
             if result.refresh:
                 card.tool("refresh", "Refresh", lambda: press(result.refresh, "Refresh"))
+            if not result.ok:       # last, so it is beside the pin
+                state = ("copy", "Copy") if not error_copied else ("check", "Copied") if error_copied[0] \
+                    else ("copy", "Clipboard busy")
+                card.tool(*state, copy_error)
         seconds = result.seconds
         if quick:
             seconds = QUICK_CARD_S
