@@ -21,5 +21,7 @@ todo.md
 discord_names.json
 ai_usage.json
 ai_usage.tmp
+ai_cache.json
+ai_cache.tmp
 ai_dismissed.json
 ai_dismissed.tmp

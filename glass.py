@@ -956,6 +956,9 @@ def _render_icon(name, size, color):
         inset = 12 * sw / N     # an arc is drawn inside its box, so grow it to meet the lines
         d.arc((p(8 - inset), p(8.5 - inset), p(20 + inset), p(20.5 + inset)), 270, 90, fill=color, width=sw)
         line(14, 20.5, 9, 20.5)
+    elif name == "refresh":
+        d.arc((p(4.6), p(4.6), p(19.4), p(19.4)), 320, 620, fill=color, width=sw)
+        poly([(13.8, 3.0), (18.8, 4.6), (16.8, 9.2)])
     elif name == "flag":
         line(6, 3.5, 6, 21)
         poly([(6, 4.5), (18, 4.5), (15, 9), (18, 13.5), (6, 13.5)])
@@ -1798,10 +1801,7 @@ class Card:
             elif kind == "rings":
                 pools = item[1]
                 content_w = max_body
-                if len(pools) == 1:
-                    h_block = max(px(108), 2 * (f_bullet.height + f_sub.height + px(8))) + px(6)
-                else:
-                    h_block = f_btn.height + px(8) + px(84) + px(10) + 2 * f_sub.height + px(10)
+                h_block = f_btn.height + px(8) + px(84) + px(10) + 2 * f_sub.height + px(10)
                 ops.append(("rings", y, pools, h_block))
                 y += h_block + px(6)
             elif kind == "media":
@@ -2071,87 +2071,49 @@ class Card:
                 _, oy, pools, h_block = op
                 top = pad + oy
                 row_w = body_right - ox
-                if len(pools) == 1:
-                    p = pools[0]
-                    ring_d = px(104)
-                    ring_cx = ox + px(56)
-                    ring_cy = top + h_block // 2
+                n = max(1, len(pools))
+                col_w = row_w / n
+                ring_d = px(84)
+                f_lbl = gdi_font("semibold", px(CAPTION_SIZE + 1))
+                for idx, p in enumerate(pools):
+                    col_cx = int(round(ox + (idx + 0.5) * col_w))
+                    max_col = int(col_w) - px(8)
+                    lbl = fit_text_gdi(p["label"], f_lbl, max_col)
+                    text_ops.append((col_cx - f_lbl.measure(lbl) // 2, top, lbl, f_lbl, PRIMARY))
+                    ring_cy = top + f_btn.height + px(8) + ring_d // 2
                     _draw_concentric_ring(
-                        canvas, ring_cx, ring_cy, ring_d, px(7), px(5),
+                        canvas, col_cx, ring_cy, ring_d, px(6), px(4),
                         p.get("rem_7d"), p.get("rem_5h"),
                         pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
                     )
                     if p.get("error"):
                         ew = f_header.measure("—")
-                        text_ops.append((ring_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
-                    rx = ox + px(128)
-                    f_val = gdi_font("semibold", px(BODY_SIZE))
-                    block_gap = px(14)
-                    block_h = f_val.height + px(2) + f_sub.height
-                    by = top + (h_block - (2 * block_h + block_gap)) // 2
-                    for win_label, rem, rst, is_outer in (
-                        ("5-hour", p.get("rem_5h"), p.get("resets_5h_at"), False),
-                        ("7-day", p.get("rem_7d"), p.get("resets_7d_at"), True),
+                        text_ops.append((col_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
+                    ly = top + f_btn.height + px(8) + ring_d + px(10)
+                    for tag, rem, rst, is_outer in (
+                        ("5h", p.get("rem_5h"), p.get("resets_5h_at"), False),
+                        ("7d", p.get("rem_7d"), p.get("resets_7d_at"), True),
                     ):
                         dot_col = _ring_color(rem, is_outer)
-                        _draw_dot(canvas, rx + px(4), by + f_val.height // 2, max(3, px(3.5)), dot_col)
-                        lbl_x = rx + px(14)
-                        text_ops.append((lbl_x, by + (f_val.height - f_sub.height) // 2, win_label, f_sub, SECONDARY))
-                        val_x = lbl_x + f_sub.measure("5-hour") + px(10)
-                        val_str = "—" if rem is None else f"{rem:.0f}% left"
-                        text_ops.append((val_x, by, val_str, f_val, PRIMARY if rem is not None else SECONDARY))
-                        if p.get("error"):
-                            sub_str = p["error"]
-                        else:
-                            r_str = _fmt_ring_reset(rst)
-                            sub_str = f"Resets in {r_str}" if r_str else ("Ready" if rem is not None else "")
-                        if sub_str:
-                            text_ops.append((lbl_x, by + f_val.height + px(2), sub_str, f_sub, SECONDARY))
-                        by += block_h + block_gap
-                else:
-                    n = len(pools)
-                    col_w = row_w / n
-                    ring_d = px(84)
-                    f_lbl = gdi_font("semibold", px(CAPTION_SIZE + 1))
-                    for idx, p in enumerate(pools):
-                        col_cx = int(round(ox + (idx + 0.5) * col_w))
-                        max_col = int(col_w) - px(8)
-                        lbl = fit_text_gdi(p["label"], f_lbl, max_col)
-                        text_ops.append((col_cx - f_lbl.measure(lbl) // 2, top, lbl, f_lbl, PRIMARY))
-                        ring_cy = top + f_btn.height + px(8) + ring_d // 2
-                        _draw_concentric_ring(
-                            canvas, col_cx, ring_cy, ring_d, px(6), px(4),
-                            p.get("rem_7d"), p.get("rem_5h"),
-                            pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
-                        )
-                        if p.get("error"):
-                            ew = f_header.measure("—")
-                            text_ops.append((col_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
-                        ly = top + f_btn.height + px(8) + ring_d + px(10)
-                        for tag, rem, rst, is_outer in (
-                            ("5h", p.get("rem_5h"), p.get("resets_5h_at"), False),
-                            ("7d", p.get("rem_7d"), p.get("resets_7d_at"), True),
-                        ):
-                            dot_col = _ring_color(rem, is_outer)
-                            pct_str = "—" if rem is None else f"{rem:.0f}%"
-                            r_str = "" if p.get("error") else _fmt_ring_reset(rst)
-                            tail = f" · {r_str}" if r_str else ""
-                            tag_s = f"{tag} "
-                            w_dot = px(10)
-                            w_tag = f_sub.measure(tag_s)
-                            w_pct = f_btn.measure(pct_str)
-                            tail = fit_text_gdi(tail, f_sub, max(0, max_col - w_dot - w_tag - w_pct)) if tail else ""
-                            w_tail = f_sub.measure(tail) if tail else 0
-                            total_w = w_dot + w_tag + w_pct + w_tail
-                            sx = col_cx - total_w // 2
-                            _draw_dot(canvas, sx + px(3), ly + f_sub.height // 2, max(2, px(3)), dot_col)
-                            tx = sx + w_dot
-                            text_ops.append((tx, ly, tag_s, f_sub, SECONDARY))
-                            tx += w_tag
-                            text_ops.append((tx, ly, pct_str, f_btn, PRIMARY if rem is not None else SECONDARY))
-                            if tail:
-                                text_ops.append((tx + w_pct, ly, tail, f_sub, SECONDARY))
-                            ly += f_sub.height + px(4)
+                        pct_str = "—" if rem is None else f"{rem:.0f}%"
+                        r_str = "" if p.get("error") else _fmt_ring_reset(rst)
+                        tail = f" · {r_str}" if r_str else ""
+                        tag_s = f"{tag} "
+                        w_dot = px(10)
+                        w_tag = f_sub.measure(tag_s)
+                        w_pct = f_btn.measure(pct_str)
+                        tail = fit_text_gdi(tail, f_sub, max(0, max_col - w_dot - w_tag - w_pct)) if tail else ""
+                        w_tail = f_sub.measure(tail) if tail else 0
+                        total_w = w_dot + w_tag + w_pct + w_tail
+                        sx = col_cx - total_w // 2
+                        _draw_dot(canvas, sx + px(3), ly + f_sub.height // 2, max(2, px(3)), dot_col)
+                        tx = sx + w_dot
+                        text_ops.append((tx, ly, tag_s, f_sub, SECONDARY))
+                        tx += w_tag
+                        text_ops.append((tx, ly, pct_str, f_btn, PRIMARY if rem is not None else SECONDARY))
+                        if tail:
+                            text_ops.append((tx + w_pct, ly, tail, f_sub, SECONDARY))
+                        ly += f_sub.height + px(4)
                 draw = ImageDraw.Draw(canvas)
             elif kind == "media":
                 _, oy, title, who, control = op
@@ -2485,26 +2447,33 @@ class Card:
             self.timer = self.root.after(max(1, min(500, round(close_after * 1000))), self._tick)
 
         collapse = None
-        if pill and (self._quick or icon == "busy") and strip is not None:
+        glide = None
+        morph_bar = False
+        if pill and strip is not None:
             source, pad = pill
             pw, ph = source.width - 2 * pad, source.height - 2 * pad
-            if pw > w and ph == h:
+            margin = self.pad - pad
+            box = (-margin, -margin, source.width + margin, source.height + margin)
+            if (self._quick or icon == "busy") and pw > w and ph == h:
                 clear, _ = glass_surface(pw, ph, ph // 2, backdrop=strip, pad=pad)
                 # Match the card's larger shadow margin without scaling the search bar.
-                margin = self.pad - pad
-                box = (-margin, -margin, source.width + margin, source.height + margin)
                 collapse = source.crop(box), clear.crop(box)
+            elif not self._quick and icon != "busy" and pw > w and h > ph:
+                # Morph straight from the bar pill into a ready multi-line card without a loading header or unroll.
+                glide = (source.crop(box), self._place[2] + (w - pw) // 2 - self.pad, self._place[3] - self.pad,
+                         COLLAPSE_MS)
+                morph_bar = True
 
-        glide = None
-        if isinstance(glide_from, Card):
-            glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2], GLIDE_MS)
-        elif glide_from:
-            glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad, GLIDE_MS)
+        if not morph_bar:
+            if isinstance(glide_from, Card):
+                glide = (glide_from.lw.last_img, *glide_from.lw.rect[:2], GLIDE_MS)
+            elif glide_from:
+                glide = (img, glide_from[0] - img.width // 2, glide_from[1] - self.pad, GLIDE_MS)
         self._present(img, None if glide else from_size, collapse=collapse, glide=glide,
                       on_presented=start_timer if quick else None)
         if not quick:
             start_timer()
-        return self.lw.rect if collapse else None
+        return self.lw.rect if (collapse or morph_bar) else None
 
     def update(self, build, glide=False):
         """Change what is on a card that is up. With glide it reshapes into it, staying in its corner."""

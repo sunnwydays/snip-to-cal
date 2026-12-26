@@ -72,6 +72,7 @@ AI_ALERT_MS = 500
 AI_ALERT_CARD_S = 7
 AI_ALERT_LINGER_S = 0.4
 AI_PRESENCE_REFRESH_S = 60
+AI_REFRESH_MS = 5 * 60 * 1000
 MAX_AI_ALERTS = 4
 TIMER_MS = 60           # how often the countdown looks at the clock and the mouse
 TIMER_CARD_S = 5        # a new timer or reminder's card shows this long, then shrinks to a pill
@@ -1498,10 +1499,13 @@ class Bar:
             control = call[1].get("action") if call[0] == "control_pc" else None
         else:
             control = None if wrong else actions.system_phrase(text)
-        self._quick_control = control in actions.KEYS
+        discord = not call and not wrong and discord_chats.parse(text) is not None
+        instant_ai = (not wrong and not asking_muse and not discord
+                      and actions.is_ai_usage_request(text, call)
+                      and ai_usage.has_cached_usage())
+        self._quick_control = control in actions.KEYS or instant_ai
         # An agent takes focus straight from the bar, so the bar has to keep it until then
         stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
-        discord = not call and not wrong and discord_chats.parse(text) is not None
         stay = not asking_muse and not discord and (stay or self._quick_control)
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
         corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
@@ -2028,6 +2032,8 @@ class Bar:
                     card.voice_tips["open"] = ("Say “show in Discord”",) * 2
             if result.undo:
                 card.tool("undo", "Undo", undo)
+            if result.refresh:
+                card.tool("refresh", "Refresh", lambda: press(result.refresh, "Refresh"))
         seconds = result.seconds
         if quick:
             seconds = QUICK_CARD_S
@@ -2064,6 +2070,8 @@ class Bar:
         fold_to = card.show(build, close_after=seconds, icon=icon, from_size=from_size, strip=strip, pill=pill,
                             glide_from=glide, quick=quick)
         self._follow(card)
+        if not into and not pending and result.stale_refresh:
+            self._silent_refresh(card, result)
         if previous:
             previous.close(fade=False, why="replaced")
         if pin:
@@ -2080,6 +2088,18 @@ class Bar:
             clicked_now(win32con.VK_LBUTTON, win32con.VK_RBUTTON)       # forget the click that sent the request
             self._watch_click(card, held(win32con.VK_LBUTTON, win32con.VK_RBUTTON), pending, bool(result.body))
         return fold_to
+
+    def _silent_refresh(self, card, result):
+        """Fetch fresher data in the background and swap the open card in place without sound."""
+        def work():
+            fresh = router._safely({}, result.stale_refresh)
+            if not fresh.ok:
+                return
+            if fresh.rings and result.rings and ai_usage.pools_signature(fresh.rings) == ai_usage.pools_signature(result.rings):
+                return
+            fresh.request = result.request
+            self.root.after(0, lambda: card.shown and self.show_card(fresh, into=card))
+        threading.Thread(target=work, daemon=True).start()
 
     def _follow(self, card):
         """Keep a media card on what is playing, also when it is changed in the app itself."""
@@ -2484,6 +2504,8 @@ class Bar:
             if fresh:
                 ai_usage.play_chime(fresh[0]["status"], fresh[0]["provider"])
                 self.ai_alert_open_until = now + AI_ALERT_CARD_S
+                if any(a["status"] == "done" for a in fresh):
+                    self.refresh_ai_cache_bg(min_age_s=60)
 
         card = self.ai_alert if self.ai_alert and self.ai_alert.shown else None
         if not alerts:
@@ -2564,6 +2586,18 @@ class Bar:
         self._dismiss_ai_alert(alert)
         threading.Thread(target=ai_usage.focus_session, args=(alert,), daemon=True).start()
 
+    def refresh_ai_cache_bg(self, min_age_s=60):
+        def work():
+            try:
+                ai_usage.refresh_cache(min_age_s=min_age_s)
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def schedule_ai_refresh(self):
+        self.root.after(AI_REFRESH_MS, self.schedule_ai_refresh)
+        self.refresh_ai_cache_bg(min_age_s=60)
+
     # ---- hotkey
 
     def listen(self):
@@ -2590,8 +2624,10 @@ class Bar:
         self.root.after(1000, self.check_reminders)
         self.root.after(1000, self.check_timers)
         self.root.after(1000, self.check_ai_alerts)
+        self.root.after(AI_REFRESH_MS, self.schedule_ai_refresh)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
         if LOCAL_COMMANDS:
             self.commands.load()
         threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
+        threading.Thread(target=lambda: self.refresh_ai_cache_bg(min_age_s=0), daemon=True).start()
         self.root.mainloop()

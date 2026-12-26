@@ -26,7 +26,9 @@ import windows
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_FILE = ROOT / "ai_usage.json"
+CACHE_FILE = ROOT / "ai_cache.json"
 DISMISSED_FILE = ROOT / "ai_dismissed.json"
+STALE_S = 60
 TRACKER_MUTEX = r"Local\AIUsageTrackerOverlayMutex"
 CREATE_NO_WINDOW = 0x08000000
 SYNCHRONIZE = 0x00100000
@@ -90,6 +92,8 @@ _CLAUDE_SESSION_PATH_CACHE: dict[tuple[str, str], Path] = {}
 _CODEX_INDEX_CACHE: dict[str, tuple[int, int, dict[str, str]]] = {}
 _CODEX_DB_TITLE_CACHE: dict[tuple[str, str], tuple[int, int, str]] = {}
 _CACHE_LOCK = threading.Lock()
+_USAGE_CACHE: dict = {"at": 0.0, "pools": None}
+_REFRESH_LOCK = threading.Lock()
 
 
 def _clamp(val: float, lo: float = 0.0, hi: float = 100.0) -> float:
@@ -602,6 +606,111 @@ def read_usage(
         "error": "Unavailable",
     }
     return [claude, codex, antigravity]
+
+
+def _apply_expiry(pools: list[dict], now_ts: int) -> list[dict]:
+    out = []
+    for p in pools:
+        cp = dict(p)
+        if cp.get("error") is None:
+            r5 = cp.get("resets_5h_at")
+            if r5 is not None and int(r5) <= now_ts:
+                cp["rem_5h"] = 100.0
+                cp["resets_5h_at"] = None
+            r7 = cp.get("resets_7d_at")
+            if r7 is not None and int(r7) <= now_ts:
+                cp["rem_7d"] = 100.0
+                cp["resets_7d_at"] = None
+        out.append(cp)
+    return out
+
+
+def load_disk_cache(path: Path = CACHE_FILE) -> tuple[list[dict] | None, float]:
+    """Load last saved AI usage pools and capture epoch from disk."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        pools = raw.get("pools")
+        at = float(raw.get("at") or 0.0)
+        if isinstance(pools, list) and len(pools) == 3 and all(isinstance(p, dict) and "key" in p for p in pools):
+            return pools, at
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None, 0.0
+
+
+def save_disk_cache(pools: list[dict], at: float, path: Path = CACHE_FILE) -> None:
+    try:
+        _write_json_atomic(Path(path), {"at": float(at), "pools": pools})
+    except OSError:
+        pass
+
+
+def has_cached_usage(cache_path: Path = CACHE_FILE) -> bool:
+    """True if memory or disk cache already holds AI usage pools (warms memory on disk hit)."""
+    with _CACHE_LOCK:
+        if _USAGE_CACHE["pools"] is not None:
+            return True
+    disk_pools, disk_at = load_disk_cache(cache_path)
+    if disk_pools is not None:
+        with _CACHE_LOCK:
+            if _USAGE_CACHE["pools"] is None:
+                _USAGE_CACHE["pools"] = disk_pools
+                _USAGE_CACHE["at"] = disk_at
+        return True
+    return False
+
+
+def get_cached_usage(*, now_ts: int | None = None, cache_path: Path = CACHE_FILE) -> tuple[list[dict] | None, float]:
+    """Return (pools_with_expiry_applied, age_seconds) from memory or disk cache."""
+    now = int(time.time() if now_ts is None else now_ts)
+    with _CACHE_LOCK:
+        pools = _USAGE_CACHE["pools"]
+        at = _USAGE_CACHE["at"]
+    if pools is None:
+        disk_pools, disk_at = load_disk_cache(cache_path)
+        if disk_pools is not None:
+            with _CACHE_LOCK:
+                if _USAGE_CACHE["pools"] is None:
+                    _USAGE_CACHE["pools"] = disk_pools
+                    _USAGE_CACHE["at"] = disk_at
+                pools = _USAGE_CACHE["pools"]
+                at = _USAGE_CACHE["at"]
+    if pools is None:
+        return None, float("inf")
+    return _apply_expiry(pools, now), max(0.0, time.time() - at)
+
+
+def refresh_cache(*, min_age_s: float = 0.0, cache_path: Path = CACHE_FILE) -> list[dict]:
+    """Fetch fresh usage for all 3 providers (coalesced) and persist to memory + disk cache."""
+    with _REFRESH_LOCK:
+        now_f = time.time()
+        with _CACHE_LOCK:
+            cached_pools = _USAGE_CACHE["pools"]
+            cached_at = _USAGE_CACHE["at"]
+        if min_age_s > 0 and cached_pools is not None and (now_f - cached_at) < min_age_s:
+            return _apply_expiry(cached_pools, int(now_f))
+        pools = read_usage("all")
+        at = time.time()
+        with _CACHE_LOCK:
+            _USAGE_CACHE["pools"] = pools
+            _USAGE_CACHE["at"] = at
+        save_disk_cache(pools, at, cache_path)
+        return _apply_expiry(pools, int(at))
+
+
+def pools_signature(pools: list[dict]) -> tuple:
+    """Comparable key of visible ring numbers/resets to skip no-op redraws."""
+    return tuple(
+        (
+            p.get("key"),
+            None if p.get("rem_5h") is None else round(float(p["rem_5h"])),
+            p.get("resets_5h_at"),
+            None if p.get("rem_7d") is None else round(float(p["rem_7d"])),
+            p.get("resets_7d_at"),
+            p.get("error"),
+        )
+        for p in pools
+    )
 
 
 # ---------------------------------------------------------------- presence & alerts

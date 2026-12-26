@@ -109,6 +109,8 @@ class Result:
     link: str = ""              # the web page with the same list, for the card's button
     chat: object = None         # a function that shows the Muse chat, for the card's button
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
+    refresh: object = None      # a function returning a fresh Result, shown as a header icon left of Pin
+    stale_refresh: object = None  # optional one-shot silent background refresh when cached data is stale
     private: bool = False       # its buttons show your own text, so what they say isn't logged
     unlogged: bool = False      # nothing about it is logged, not even its title
     player: object = None       # a Player, for a card with media controls
@@ -1153,8 +1155,8 @@ def pc_info(show="usage"):
         return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
                       items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
                              for app, n in top],
-                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=LOOK_S, row=True,
-                      buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu"), refresh("GPU", "gpu")])
+                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, refresh=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("CPU", "cpu"), refresh("GPU", "gpu")])
     shares = lambda top: [(app, f"{n:.1f}%") for app, n in top if n >= 0.05]
     if show == "gpu":
         reading = pcstats.gpu()
@@ -1162,12 +1164,12 @@ def pc_info(show="usage"):
             return Result("Windows can't tell how busy the GPU is", ok=False)
         percent, top, used = reading
         return Result(f"GPU {percent:.0f}%", subtitle=f"{gb(used)} video memory", icon="list", items=shares(top),
-                      lines=[", ".join(pcstats.graphics())], live=live, seconds=LOOK_S, row=True,
-                      buttons=[refresh("Refresh", "gpu"), refresh("CPU", "cpu"), refresh("RAM", "memory")])
+                      lines=[", ".join(pcstats.graphics())], live=live, refresh=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("CPU", "cpu"), refresh("RAM", "memory")])
     if show == "cpu":
         percent, top = pcstats.cpu()
-        return Result(f"CPU {percent:.0f}%", icon="list", items=shares(top), live=live, seconds=LOOK_S, row=True,
-                      buttons=[refresh("Refresh", "cpu"), refresh("GPU", "gpu"), refresh("RAM", "memory")])
+        return Result(f"CPU {percent:.0f}%", icon="list", items=shares(top), live=live, refresh=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("GPU", "gpu"), refresh("RAM", "memory")])
     percent, graphics = pcstats.cpu_and_gpu()
     used, total, ram = pcstats.memory()
     free, size = pcstats.disk()
@@ -1178,8 +1180,8 @@ def pc_info(show="usage"):
     level = pcstats.battery()
     if level:
         items.append(("Battery", level))
-    return Result("PC usage", items=items, icon="list", live=live, seconds=LOOK_S, row=True,
-                  buttons=[refresh("Refresh", "usage"), refresh("CPU", "cpu"), refresh("GPU", "gpu"), refresh("RAM", "memory")])
+    return Result("PC usage", items=items, icon="list", live=live, refresh=live, seconds=LOOK_S, row=True,
+                  buttons=[refresh("CPU", "cpu"), refresh("GPU", "gpu"), refresh("RAM", "memory")])
 
 
 def pc_info_phrase(words):
@@ -1207,29 +1209,37 @@ def pc_info_phrase(words):
 
 # ---------------------------------------------------------------- AI usage
 
-AI_PROVIDERS = ["all", "claude", "codex", "antigravity"]
-_AI_ALIASES = {
-    "claude": "claude", "claud": "claude", "cloud": "claude",
-    "codex": "codex", "codecs": "codex",
-    "antigravity": "antigravity", "anti gravity": "antigravity", "gemini": "antigravity",
-}
+_AI_ALIASES = (
+    "claude", "claud", "cloud",
+    "codex", "codecs",
+    "antigravity", "anti gravity", "gemini",
+)
 
 
-def ai_usage(provider="all"):
-    """Remaining 5-hour and 7-day quota for Claude, Codex and Antigravity, or one of them."""
-    provider = provider if provider in AI_PROVIDERS else "all"
-    pools = ai_quota.read_usage(provider)
-    refresh = lambda label, p: (label, lambda p=p: ai_usage(p))
-    live = lambda: ai_usage(provider)
-    if provider == "all":
-        title = "AI usage"
-        buttons = [refresh("Refresh", "all"), refresh("Claude", "claude"),
-                   refresh("Codex", "codex"), refresh("Antigravity", "antigravity")]
+def ai_usage(provider=None, *, fresh=False):
+    """Remaining 5-hour and 7-day quota for Claude, Codex and Antigravity."""
+    if fresh:
+        pools = ai_quota.refresh_cache()
+        stale = None
     else:
-        title = pools[0]["label"]
-        buttons = [refresh("Refresh", provider), refresh("All AI", "all")]
-    return Result(title, rings=pools, live=live, row=True,
-                  seconds=LOOK_S, icon="pc", buttons=buttons)
+        pools, age = ai_quota.get_cached_usage()
+        if pools is None:
+            pools = ai_quota.refresh_cache()
+            stale = None
+        else:
+            stale = (lambda: ai_usage(fresh=True)) if age >= ai_quota.STALE_S else None
+    do_refresh = lambda: ai_usage(fresh=True)
+    return Result("AI usage", rings=pools, live=do_refresh, refresh=do_refresh, stale_refresh=stale,
+                  seconds=LOOK_S, icon="pc")
+
+
+def is_ai_usage_request(text, call=None):
+    """True when this request opens the AI usage card without Haiku."""
+    if call:
+        return call[0] == "ai_usage"
+    words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
+    words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
+    return ai_usage_phrase(words) is not None
 
 
 def ai_usage_phrase(words):
@@ -1239,14 +1249,13 @@ def ai_usage_phrase(words):
     if match(rf"{ask}(?:ai|a i) (?:usage|quota|limits?)") or \
             match(r"how(?:'s| is) my (?:ai|a i) (?:usage|quota)") or \
             match(r"how much (?:ai|a i) (?:usage|quota) do i have(?: left)?"):
-        return "ai_usage", {"provider": "all"}
+        return "ai_usage", {}
     prov = "|".join(_AI_ALIASES)
-    m = (match(rf"{ask}({prov})(?: code)? (?:usage|quota|limits?)")
-         or match(rf"{ask}(?:usage|quota) (?:for|on|of) ({prov})(?: code)?")
-         or match(rf"how much ({prov})(?: code)?(?: usage| quota)? (?:do i have(?: left)?|is left|left)")
-         or match(rf"how(?:'s| is) my ({prov})(?: code)? (?:usage|quota)"))
-    if m:
-        return "ai_usage", {"provider": _AI_ALIASES[m[1]]}
+    if (match(rf"{ask}(?:{prov})(?: code)? (?:usage|quota|limits?)")
+            or match(rf"{ask}(?:usage|quota) (?:for|on|of) (?:{prov})(?: code)?")
+            or match(rf"how much (?:{prov})(?: code)?(?: usage| quota)? (?:do i have(?: left)?|is left|left)")
+            or match(rf"how(?:'s| is) my (?:{prov})(?: code)? (?:usage|quota)")):
+        return "ai_usage", {}
     return None
 
 # ---------------------------------------------------------------- what is playing

@@ -195,10 +195,7 @@ TOOLS = [
           strict=False,
           show={"type": "string", "enum": actions.PC_INFO,
                 "description": "'usage' for how busy it is, 'memory', 'cpu' or 'gpu' for which apps take the most of it"}),
-    _tool("ai_usage", "Show remaining 5-hour and 7-day quota for Claude, Codex and Antigravity, or one of them.",
-          strict=False,
-          provider={"type": "string", "enum": actions.AI_PROVIDERS,
-                    "description": "'all' for all three, else 'claude', 'codex' or 'antigravity' (also for Gemini)"}),
+    _tool("ai_usage", "Show remaining 5-hour and 7-day quota for Claude, Codex and Antigravity.", strict=False),
     _tool("show_clipboard", "Show the last things the user copied, to copy one again.", strict=False),
     _tool("control_media", "Show what is playing, or control it: one app's playback, skipping within it, its "
                            "speed, or going to its window. Speed is never volume. Plain "
@@ -329,9 +326,9 @@ Examples:
 - "cancel my stretch reminder" -> list_reminders
 - "move my dentist appointment to Friday" -> cant_do calendar
 - "tell me a joke" or "another one about cats" -> tell_joke
-- "how's my AI usage" or "check my AI quota" -> ai_usage provider "all"
-- "what's my usage for Claude" or "how much Antigravity do I have left" -> ai_usage provider "claude" or "antigravity"
-- "check my Codex quota" -> ai_usage provider "codex"
+- "how's my AI usage" or "check my AI quota" -> ai_usage
+- "what's my usage for Claude" or "how much Antigravity do I have left" -> ai_usage
+- "check my Codex quota" -> ai_usage
 - "show me what you're able to do" -> show_help"""
 
 
@@ -352,9 +349,7 @@ def log_card(request, **row):
     Discord and Muse answers have no request, so they are left out."""
     if not request or not request.get("calls"):
         return
-    kind = " + ".join(f"{name} {args['show']}" if name in ("pc_info", "audio_info") and args.get("show")
-                      else f"{name} {args['provider']}" if name == "ai_usage" and args.get("provider")
-                      else name
+    kind = " + ".join(f"{name} {args['show']}" if name in ("pc_info", "audio_info") and args.get("show") else name
                       for name, args in request["calls"])
     row = {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "of": request.get("ts"), "kind": kind, **row}
     try:
