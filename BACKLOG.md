@@ -16,7 +16,7 @@ The [Muse bridge](docs/muse.md) already carries a question from Windows to a sig
 | Choose an assistant | Send a question to a chosen service or compare two replies | Show each destination before sharing text. Keep a separate request ID and result for each service. |
 | Smarter tab management | Find a tab by content, close duplicates or save a course workspace | Start with URLs and titles. Reading page contents needs more access. Preview the tabs before closing any. |
 | Course updates | List Quercus deadlines, find lecture slides or summarize Piazza changes | Check available APIs and site permissions. Start with one course and link each result to its source. |
-| Watch for changes | “Tell me when my grade is posted” or “when this drops below $100” | Track one value, handle sign-outs and notify only when it changes. Respect site polling limits. |
+| Watch for changes | “Tell me when my grade is posted” or “when this drops below $100” | An open page that updates by itself [already works](docs/waiting.md). What’s left is loading a page again now and then: track one value, handle sign-outs and respect site polling limits. |
 | [Learn a repeated task](#teach-jarvis-by-demonstration) | “Find this week’s assignments” or “Download past exams for this course” | Teach the task on two courses, then try a third without writing new code. |
 
 Before expanding browser automation, identify which sites need access and what each can read or change. Prefer the smallest useful permission. Keep purchases, submissions and other consequential actions under explicit user control.

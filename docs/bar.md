@@ -66,6 +66,9 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
 | "set a 10 minute timer" | A [countdown](#timers-and-reminders) in the corner, then a popup | No for this form |
+| "tell me when this is done", "let me know when the download finishes", "tell me when Claude is done" | [Waits for it](#waiting-for-something), then pops up | No for these forms |
+| "tell me when this changes", "watch this for changes" | The same, but pops up at the first change | No for these forms |
+| "what are you waiting for?", "stop watching" | Shows what it's waiting for, or stops | No |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -265,11 +268,32 @@ A new timer or reminder shows as a card in the bottom-right corner for 5 seconds
 
 Hidden ones leave the screen but still go off. Hovering the tray icon lists everything still to come, and the bar shows the next four above your recent requests, with **Cancel**; click one to put them back on screen. A reminder more than 12 hours off, on another day, shows only there. Timers survive a restart, like reminders.
 
+## Waiting for something
+
+Say "tell me when this is done" while you're in the thing you mean, then go do something else. A card says what Jarvis is waiting for and shrinks to a small pill. When it's over, a popup with a sound tells you. **Open** goes to the thing, and the popup leaves by itself once you've had that in front of you for 8 seconds.
+
+| What | How it knows | What has to stay open |
+| --- | --- | --- |
+| A chat in Brave, such as Claude, ChatGPT or Gemini | Its Stop button is gone | Its tab, which can be in the background |
+| Something else on a page in Brave, such as an upload or a build | What it says in the box you drag | Its tab, which can be in the background |
+| A download in any browser | The file gets its real name | Just the browser |
+| A terminal | It's back at its prompt, or says it failed | Its tab. The window can be minimized |
+| Anything else, such as a render, an export or a game queue | What it says and shows | Its window, not minimized. Most can be covered or on another desktop. The pill turns amber if this one can't be seen |
+
+- **The box.** When Jarvis can't tell which part you mean, the screen dims and you drag a box around it, such as the percentage or the word "Uploading". Clicking takes the whole window. Esc or a right click cancels. A small window, such as a copy dialog, is taken whole right away.
+- **What it can say:** it's done, may have failed, needs an answer (a terminal asking "continue? [y/n]"), stopped changing, or may be stuck (the same "45%" for 15 minutes). "Stopped changing" is a guess, so it comes with a picture. **Keep watching** carries on if it was wrong.
+- **If nothing is going on** when you ask, it tells you at the first change instead, and the card says so. A terminal waits for your next command.
+- **Several at once** share a card. Point at the pill to open it: **Stop** ends one, **Pick a spot** lets you drag a box instead, and **Hide** puts it away until there's news. "What are you waiting for?" brings back the hidden ones.
+- **By name,** "tell me when Claude is done" finds the busy Claude chat in any Brave tab, and "tell me when Blender is done" goes to Blender. Claude Code, Codex and Antigravity already tell you by themselves.
+- **Private.** Nothing it sees goes to Haiku or into the log. It forgets what it was waiting for when Jarvis quits or restarts.
+
+Pages need the [Brave extension](muse.md#enable-muse-in-brave), version 1.3 or newer. Without it, and in other browsers, it sees a page only while no window covers it. See [how it decides and what was tested](waiting.md).
+
 ## Undo and again
 
 **Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
 
-"Undo" covers only the latest request: window moves, desktop switches, git pulls, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, desktop switches, git pulls, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, waiting for something, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -471,6 +495,8 @@ For the first minute or so after starting, requests can be slow while the app li
 | Model that answers about the screen | `ASK_MODEL` in `screen.py` |
 | Model that finds what to click, and how long the circle stays | `MODEL` and `CIRCLE_S` in `pointing.py` |
 | Snooze length | `SNOOZE_MIN` in `reminders.py` |
+| How often it looks at what you're waiting for, and the chat sites it knows | `LOOK_S`, `CHATS` and `HEARD` in `watch.py` |
+| When that counts as done, stopped or stuck | `SETTLE_S` to `STUCK_S` in `watch_signs.py` |
 | Search engine | `SEARCH_URL` in `actions.py` |
 | How dark / blurred the glass is | `_MAX_LIGHT` / `frost` in `glass.py` |
 | How often the glass looks behind itself | `LiveBackdrop.EVERY_MS` in `glass.py` |
@@ -497,6 +523,12 @@ For the first minute or so after starting, requests can be slow while the app li
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `pointing.py` | Finds what to click in the window in front, and draws the circle |
+| `watch.py` | Waits for something to finish: a chat, a page, a download, a terminal or a box you draw |
+| `watch_signs.py` | Works out from what that says and shows whether it's over |
+| `watch_window.py` | Takes and reads pictures of a window, also a covered one, and gets a terminal's text |
+| `watch_cards.py` | The card, the pill and the popup for what it's waiting for |
+| `picker.py` | Dims the screen so you can drag a box |
+| `downloads.py` | Finds the files a browser is downloading |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |

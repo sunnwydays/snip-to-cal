@@ -7,7 +7,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains the current design. [docs/muse.md](docs/muse.md) covers the Brave extension, host and reply cards.
 - [BACKLOG.md](BACKLOG.md) collects parked ideas.
-- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card. [docs/responsiveness.md](docs/responsiveness.md): how cards open at once. Read it before changing how a card is fetched or shown. [docs/where-to-click.md](docs/where-to-click.md): circling what to click.
+- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card. [docs/responsiveness.md](docs/responsiveness.md): how cards open at once. Read it before changing how a card is fetched or shown. [docs/where-to-click.md](docs/where-to-click.md): circling what to click. [docs/waiting.md](docs/waiting.md): "tell me when this is done". Read it before changing how something is watched.
 
 ## Who Sunny is
 - 3rd-year Computer Engineering student at UofT, most at home in Python. The only user of this app.
@@ -34,6 +34,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
 - "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Jarvis circles; it never clicks.
+- "Tell me when this is done" goes through `watch.py`, before Haiku for the usual wordings. `watch_signs.py` decides when it's over. Nothing it sees goes to Haiku or into the log, and every picture of a window is followed by an empty message to it, or some programs freeze.
 - Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
 - The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
 
