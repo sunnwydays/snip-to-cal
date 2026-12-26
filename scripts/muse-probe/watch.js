@@ -150,7 +150,7 @@ async function watch({ title, sites, tab: id, show, over, ...how }) {
     if (!tab) return { error: "No tab matches that window." };
   } else {
     tab = await chrome.tabs.get(id).catch(() => null);
-    if (!tab) return { gone: true };
+    if (!tab) return { closed: true };
   }
   if (show) {
     await chrome.tabs.update(tab.id, { active: true });
