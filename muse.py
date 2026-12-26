@@ -43,8 +43,10 @@ def parse(text):
         return text[:suffix.start()].strip()
 
 
-def exchange(wait=75, **data):
-    if not BUSY.acquire(timeout=1):     # reading a video's speed takes a moment, a question to Muse much longer
+def exchange(wait=75, patience=7, **data):
+    """The extension's answer. One at a time: patience is how long to wait for the one before, as watch.py looks at a
+    page every 2 seconds, which can take a few. A question to Muse takes much longer than that."""
+    if not BUSY.acquire(timeout=patience):
         return {"error": "Still waiting for Muse."}
     try:
         with Client(PIPE, authkey=KEY.read_bytes()) as conn:
@@ -64,7 +66,7 @@ def exchange(wait=75, **data):
 def video_speed(title, rate=None):
     """The speed of what plays in Brave with this title, after setting it if a rate is given. Else {"error": ...}."""
     # An extension from before this existed only sees openTab, and says that tab is closed
-    return exchange(wait=5, speed={"title": title, "rate": rate}, openTab=-1)
+    return exchange(wait=5, patience=1, speed={"title": title, "rate": rate}, openTab=-1)
 
 
 _tab = None     # the tab of the last answer

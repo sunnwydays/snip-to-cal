@@ -99,6 +99,7 @@ class Judge:
         self.asked = self.until = until
         self.log, self.exact = log, exact
         self.patience = 1       # goes up each time you say to keep watching
+        self.kept = False       # you did, though it looked done
         self.lines = None
 
     def _start(self, now):
@@ -196,7 +197,7 @@ class Judge:
             self.moved, self.changed_at = True, now
         doing = self.doing
         self.was_busy = self.was_busy or bool(self.number or doing)
-        if not (settling or self.moved or doing or self.progress or (self.log and not self.prompt)):
+        if not (settling or self.moved or self.kept or doing or self.progress or (self.log and not self.prompt)):
             self.until = "changes"
         if self.until == "done":
             return self._end(now, doing)
@@ -238,10 +239,16 @@ class Judge:
         if self.moved and quiet >= min(max(least, 3 * self.longest), most) * self.patience:
             return Sign("stopped")
 
+    def shares_a_line(self, text):
+        """Some of what it said last is still in this text, whatever the numbers are now."""
+        now = [_shape(" ".join(s.split())) for s in text.splitlines()]
+        return any(_times(_shape(s), now) for s in self.lines if s)
+
     def carry_on(self, now):
-        """You said to keep watching: what it says now is no longer news, and it needs to be quiet for longer."""
+        """You said to keep watching: what it says now is no longer news. Something has to move first, and then be quiet
+        for longer than before."""
         self._start(now)
-        self.moved, self.until = self.until == "done", self.asked
+        self.kept, self.until = self.until == "done", self.asked
         self.patience *= 3
 
 
