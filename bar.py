@@ -2494,6 +2494,12 @@ class Bar:
             self._ai_presence_at = now
 
         alerts = ai_usage.read_alerts(self.ai_dismissed, now_ts=now)
+        seen = ai_usage.already_seen(alerts)
+        if seen:        # you're in that chat, so no card and no sound
+            self._mark_ai_dismissed(seen)
+            alerts = [a for a in alerts if a not in seen]
+            if any(a["status"] == "done" for a in seen):
+                self.refresh_ai_cache_bg(min_age_s=60)
         if not self.ai_alert_inited:
             self.ai_alert_seen = {a["session_id"]: a["updated_at_ms"] for a in alerts}
             self.ai_alert_inited = True
@@ -2569,16 +2575,16 @@ class Bar:
         card.show(build, icon="list")
         self.restack()
 
-    def _dismiss_ai_alert(self, alert):
-        self.ai_dismissed[alert["session_id"]] = int(alert["updated_at_ms"])
-        ai_usage.save_dismissed(self.ai_dismissed)
-        self.ai_alert_state = None
-        self.update_ai_alerts()
-
-    def _dismiss_all_ai_alerts(self, alerts):
+    def _mark_ai_dismissed(self, alerts):
         for a in alerts:
             self.ai_dismissed[a["session_id"]] = int(a["updated_at_ms"])
         ai_usage.save_dismissed(self.ai_dismissed)
+
+    def _dismiss_ai_alert(self, alert):
+        self._dismiss_all_ai_alerts([alert])
+
+    def _dismiss_all_ai_alerts(self, alerts):
+        self._mark_ai_dismissed(alerts)
         self.ai_alert_state = None
         self.update_ai_alerts()
 

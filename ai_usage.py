@@ -24,6 +24,9 @@ import time
 import urllib.request
 import uuid
 
+import win32api
+import win32gui
+
 import windows
 
 ROOT = Path(__file__).resolve().parent
@@ -31,6 +34,7 @@ CONFIG_FILE = ROOT / "ai_usage.json"
 CACHE_FILE = ROOT / "ai_cache.json"
 DISMISSED_FILE = ROOT / "ai_dismissed.json"
 STALE_S = 60
+AWAY_S = 120        # with no key or mouse for this long you may have left, so even the chat in front alerts
 TRACKER_MUTEX = r"Local\AIUsageTrackerOverlayMutex"
 CREATE_NO_WINDOW = 0x08000000
 SYNCHRONIZE = 0x00100000
@@ -1575,6 +1579,42 @@ def find_session_hwnd(session: dict, win_list: list[dict] | None = None) -> int 
             best_score = score
             best_hwnd = int(hwnd)
     return best_hwnd
+
+
+def _tab_shows(tab: str, chat: str) -> bool:
+    """Whether a Claude tab is this chat. Long names are cut to 24 characters and "…", and a new chat has none."""
+    tab, chat = " ".join(tab.split()), " ".join(chat.split())
+    if tab.endswith("…"):
+        return len(tab) > 1 and chat.startswith(tab[:-1].rstrip())
+    return bool(tab) and tab == chat
+
+
+def is_showing(session: dict, exe: str, title: str) -> bool:
+    """Whether a window is showing the chat an alert is about. Claude chats are tabs, so the window's title names the
+    one you're in. Codex and Antigravity sit in the sidebar, where all we can tell is that it's the right window."""
+    provider, source = session["provider"], session["source"]
+    if exe == "antigravity.exe":
+        return provider.startswith("antigravity_") and source == "App"
+    suffix = _VSCODE_SUFFIX_RE if exe in _VSCODE_EXES else _ALT_EDITOR_SUFFIX_RE if exe in _ALT_EDITOR_EXES else None
+    ws = suffix and _strip_editor_suffix(title, suffix)
+    if not ws or source == "CLI" or not _ws_matches(ws, session):
+        return False
+    if provider != "claude_code":
+        return True
+    tab, _, folder = suffix.sub("", title).rpartition(" - ")
+    return bool(folder) and _tab_shows(tab, session["title"])
+
+
+def already_seen(alerts: list[dict]) -> list[dict]:
+    """The alerts whose chat you are in right now, so they have nothing to tell you."""
+    if not alerts:
+        return []
+    idle_ms = (win32api.GetTickCount() - win32api.GetLastInputInfo()) & 0xFFFFFFFF
+    hwnd = win32gui.GetForegroundWindow()
+    if not hwnd or idle_ms >= AWAY_S * 1000:
+        return []
+    exe, title = windows.program(hwnd), win32gui.GetWindowText(hwnd)
+    return [a for a in alerts if is_showing(a, exe, title)]
 
 
 def focus_session(session: dict) -> bool:
