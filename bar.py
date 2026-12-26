@@ -29,6 +29,7 @@ import ai_usage
 import corrections
 import discord_chats
 import muse
+import pcstats
 import reminders
 import router
 import shortcuts
@@ -964,7 +965,7 @@ class Bar:
 
     def get_ready(self):
         """Do the slow parts of likely requests while you are still talking."""
-        for part in (actions.warm_lists, router.connect):
+        for part in (pcstats.prepare, actions.warm_lists, router.connect):
             threading.Thread(target=part, daemon=True).start()
 
     # ---- dictation

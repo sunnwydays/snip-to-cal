@@ -18,6 +18,7 @@ import discord_chats
 import media
 import memory
 import muse
+import pcstats
 import shortcuts
 import windows
 from actions import Result
@@ -772,7 +773,7 @@ def nearly_ready(text, call=None):
     return (name in LOOKS
             or name == "ai_usage" and ai_usage.has_cached_usage()
             or name in ("read_notes", "read_schedule") and actions.has_list(name, args)
-            or name == "pc_info" and args.get("show", "usage") not in ("usage", "cpu", "gpu")     # these measure first
+            or name == "pc_info" and (args.get("show", "usage") not in ("usage", "cpu", "gpu") or pcstats.prepared())
             or name == "control_media" and args.get("action", "info") == "info"
             or name == "app_volume" and not args.get("app")
             or name == "set_brightness" and args.get("level") is None and args.get("change") is None)

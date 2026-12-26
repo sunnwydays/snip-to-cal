@@ -1,9 +1,11 @@
-"""How busy the PC is, and what is in it. Everything is read on the spot; nothing runs in the background."""
+"""How busy the PC is, and what is in it. Everything is read on the spot. CPU and GPU use need two readings, and
+opening the bar takes the first, so nothing runs in between."""
 import collections
 import ctypes
 import os
 import re
 import struct
+import threading
 import time
 import winreg
 from functools import lru_cache
@@ -14,7 +16,8 @@ import win32api
 import win32pdh
 
 GB = 2 ** 30
-SAMPLE_S = 0.7          # CPU and GPU use are measured over this long
+SAMPLE_S = 0.7          # CPU and GPU use are measured over at least this long
+START_MAX_S = 30        # a first reading older than this isn't used
 NAMES = {"svchost.exe": "Windows services", "Memory Compression": "Memory compression", "dwm.exe": "Windows desktop",
          "explorer.exe": "File Explorer", "MsMpEng.exe": "Windows Defender"}
 _ntdll = ctypes.WinDLL("ntdll")
@@ -81,12 +84,76 @@ def memory_by_app(count=6):
     return _top(amounts, pids, count), compressed
 
 
-def cpu(count=6):
-    """(percent in use, [(app, percent)]), over SAMPLE_S."""
-    start, before = time.perf_counter(), {pid: used for pid, _, _, used in _processes()}
-    time.sleep(SAMPLE_S)
-    now = _processes()
-    whole = (time.perf_counter() - start) * 1e7 * (os.cpu_count() or 1)      # in 100 ns, like the CPU times
+class _Start:
+    """The first reading of CPU and GPU use."""
+
+    def __init__(self):
+        self.gpu = _GpuSample()
+        self.at, self.cpu = time.perf_counter(), {pid: used for pid, _, _, used in _processes()}
+
+    def age(self):
+        return time.perf_counter() - self.at
+
+
+_start = None           # the one taken when the bar opened, used once
+_start_lock = threading.Lock()
+
+
+def _take():
+    global _start
+    with _start_lock:
+        taken, _start = _start, None
+    return taken
+
+
+def prepare():
+    """Take the first reading now, so asking within START_MAX_S doesn't have to wait for SAMPLE_S."""
+    global _start
+    new = _Start()
+    with _start_lock:
+        old, _start = _start, new
+    if old:
+        old.gpu.close()
+
+    def drop():
+        global _start
+        with _start_lock:
+            if _start is not new:       # used, or replaced
+                return
+            _start = None
+        new.gpu.close()
+    timer = threading.Timer(START_MAX_S, drop)
+    timer.daemon = True
+    timer.start()
+
+
+def prepared():
+    """Whether CPU and GPU use can be told at once."""
+    start = _start
+    return start is not None and SAMPLE_S <= start.age() < START_MAX_S
+
+
+def _begin(fresh):
+    """A first reading at least SAMPLE_S old. fresh: not the one from when the bar opened."""
+    start = _take()
+    if start and (fresh or start.age() >= START_MAX_S):
+        start.gpu.close()
+        start = None
+    start = start or _Start()
+    time.sleep(max(0, SAMPLE_S - start.age()))
+    return start
+
+
+def cpu(count=6, fresh=False):
+    """(percent in use, [(app, percent)]), since the bar opened or over SAMPLE_S."""
+    start = _begin(fresh)
+    start.gpu.close()
+    return _cpu_since(start, count)
+
+
+def _cpu_since(start, count=6):
+    before, now = start.cpu, _processes()
+    whole = start.age() * 1e7 * (os.cpu_count() or 1)      # in 100 ns, like the CPU times
     amounts, pids, idle = collections.Counter(), {}, 0
     for pid, program, _, used in now:
         share = 100 * max(0, used - before.get(pid, used)) / whole
@@ -109,11 +176,12 @@ class _GpuSample:
             self._memory = win32pdh.AddEnglishCounter(self._query, r"\GPU Adapter Memory(*)\Dedicated Usage")
             win32pdh.CollectQueryData(self._query)
         except pywintypes.error:        # this PC doesn't have the counters
-            self._close()
+            self.close()
 
-    def _close(self):
-        win32pdh.CloseQuery(self._query)
-        self._query = None
+    def close(self):
+        if self._query is not None:
+            win32pdh.CloseQuery(self._query)
+            self._query = None
 
     def read(self, count=6):
         """(percent in use, [(app, percent)], bytes of video memory in use), or None if Windows can't tell. Like Task
@@ -127,7 +195,7 @@ class _GpuSample:
         except pywintypes.error:
             return None
         finally:
-            self._close()
+            self.close()
         programs = {pid: program for pid, program, _, _ in _processes()}
         engines, by_app, pids = collections.Counter(), collections.Counter(), {}
         for name, percent in use.items():       # "pid_1120_luid_0x00000000_0x00011842_phys_0_eng_0_engtype_3D"
@@ -143,18 +211,16 @@ class _GpuSample:
         return min(100, max(engines.values(), default=0)), _top(amounts, pids, count), memory_used
 
 
-def gpu(count=6):
-    """What _GpuSample.read gives, over SAMPLE_S."""
-    sample = _GpuSample()
-    time.sleep(SAMPLE_S)
-    return sample.read(count)
+def gpu(count=6, fresh=False):
+    """What _GpuSample.read gives, since the bar opened or over SAMPLE_S."""
+    return _begin(fresh).gpu.read(count)
 
 
-def cpu_and_gpu():
-    """(CPU percent, GPU percent or None), over the same SAMPLE_S."""
-    sample = _GpuSample()
-    percent, _ = cpu()
-    graphics = sample.read()
+def cpu_and_gpu(fresh=False):
+    """(CPU percent, GPU percent or None), over the same time."""
+    start = _begin(fresh)
+    percent, _ = _cpu_since(start)
+    graphics = start.gpu.read()
     return percent, graphics and graphics[0]
 
 

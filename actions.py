@@ -1138,8 +1138,9 @@ def brightness_phrase(words):
 PC_INFO = ["usage", "memory", "cpu", "gpu", "battery", "storage", "specs"]
 
 
-def pc_info(show="usage"):
-    """How busy the PC is, which apps take the memory, CPU or GPU, or what is in the PC."""
+def pc_info(show="usage", fresh=False):
+    """How busy the PC is, which apps take the memory, CPU or GPU, or what is in the PC. fresh: measure CPU and GPU
+    from now, not since the bar opened."""
     gb = lambda n: f"{n / pcstats.GB:.1f} GB"
     if show == "specs":
         return Result("This PC", items=pcstats.specs(), seconds=LOOK_S, icon="list")
@@ -1149,7 +1150,7 @@ def pc_info(show="usage"):
     if show == "storage":
         free, total = pcstats.disk()
         return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=3, info=True)
-    refresh, live = lambda label, what: (label, lambda: pc_info(what)), lambda: pc_info(show)
+    refresh, live = lambda label, what: (label, lambda: pc_info(what, fresh=True)), lambda: pc_info(show, fresh=True)
     if show == "memory":
         used, total, percent = pcstats.memory()
         top, compressed = pcstats.memory_by_app()
@@ -1161,7 +1162,7 @@ def pc_info(show="usage"):
                       buttons=[refresh("CPU", "cpu"), refresh("GPU", "gpu")])
     shares = lambda top: [(app, f"{n:.1f}%") for app, n in top if n >= 0.05]
     if show == "gpu":
-        reading = pcstats.gpu()
+        reading = pcstats.gpu(fresh=fresh)
         if not reading:
             return Result("Windows can't tell how busy the GPU is", ok=False)
         percent, top, used = reading
@@ -1169,10 +1170,10 @@ def pc_info(show="usage"):
                       lines=[", ".join(pcstats.graphics())], live=live, refresh=live, seconds=LOOK_S, row=True,
                       buttons=[refresh("CPU", "cpu"), refresh("RAM", "memory")])
     if show == "cpu":
-        percent, top = pcstats.cpu()
+        percent, top = pcstats.cpu(fresh=fresh)
         return Result(f"CPU {percent:.0f}%", icon="list", items=shares(top), live=live, refresh=live, seconds=LOOK_S, row=True,
                       buttons=[refresh("GPU", "gpu"), refresh("RAM", "memory")])
-    percent, graphics = pcstats.cpu_and_gpu()
+    percent, graphics = pcstats.cpu_and_gpu(fresh=fresh)
     used, total, ram = pcstats.memory()
     free, size = pcstats.disk()
     items = [("CPU", f"{percent:.0f}%"), ("RAM", f"{ram:.0f}%, {used / pcstats.GB:.1f} of {gb(total)}"),

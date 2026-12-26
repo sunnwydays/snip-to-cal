@@ -208,7 +208,7 @@ Plain "pause", "next" and "previous" still press the media key, so they're insta
 
 ## PC stats
 
-RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured over 0.7 seconds, as a share of the whole processor. GPU is measured over the same time and works with any brand. A GPU has separate parts for 3D, video and copying that work side by side, so like Task Manager it shows the busiest one, and the apps can add up to more than the total. The GPU card also names the graphics card and says how much video memory is in use. If Windows doesn't report GPU use, the PC usage card leaves that line out. Storage is the drive Windows is on.
+RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured from when you opened the bar, so the card comes at once, as a share of the whole processor. The refresh icon and the buttons measure over the next 0.7 seconds instead, and so does asking less than 0.7 or more than 30 seconds after the bar opened. GPU is measured over the same time and works with any brand. A GPU has separate parts for 3D, video and copying that work side by side, so like Task Manager it shows the busiest one, and the apps can add up to more than the total. The GPU card also names the graphics card and says how much video memory is in use. If Windows doesn't report GPU use, the PC usage card leaves that line out. Storage is the drive Windows is on.
 
 ## Clipboard history
 
@@ -390,6 +390,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Hear short commands without Wispr Flow, or `False` to turn it off | `LOCAL_COMMANDS` in `bar.py` |
 | Which commands, which mic, and how much quiet ends one | `PHRASES`, `MIC`, `QUIET_MS` and `LONGER_MS` in `voice_commands.py` |
 | How long the bar waits for a card that is nearly ready, and for which ones | `HOLD_MS` in `bar.py`, `nearly_ready()` in `router.py` |
+| How long CPU and GPU are measured, and how old the reading from opening the bar can be | `SAMPLE_S` and `START_MAX_S` in `pcstats.py` |
 | How long an idle connection to Anthropic is kept | `KEEP_OPEN_S` in `router.py` |
 | Which Dash lists are fetched ahead, and how old they can get | `WARM` and `WARM_S` in `actions.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
