@@ -68,7 +68,8 @@ A percentage needs two readings with time between them. Before, both were taken 
 ### Haiku
 
 - **Connecting.** The Anthropic library drops its connection after 5 idle seconds, so nearly every request connected again. `router.connect()` now opens it when the bar opens, and it is kept for 60 s. It sends no key and none of your words, and uses no tokens. A connection kept much longer could be dead after a Wi-Fi change and stall a request.
-- **Dash categories.** Haiku gets these with every request. Once an hour, a request used to wait while they were fetched. `categories()` now returns the list it has and refreshes it in the background.
+- **Dash categories.** Haiku gets these with every request. Once an hour, a request used to wait while they were fetched. `categories()` now returns the list it has and refreshes it in the background. Requests never wait for it, even right after startup; until it arrives they use the short list in `actions.py`.
+- **A second try.** About 1 request in 25 hung for 10 s or more. The cause isn't known: Dash's 10 s timeout explains some, but not two in a row. If Haiku is quiet for `SECOND_TRY_S`, `_first_answer()` asks again on another connection and takes whichever answers first. Asking runs no tool, so nothing can happen twice. Rows in `bar.jsonl` where the second one won have `second_try`.
 
 ## Measurements
 
@@ -118,6 +119,7 @@ Look in `bar.jsonl` first. A slow card you open twice a month isn't worth it.
 | Which lists are fetched ahead, and how old they can get | `WARM` and `WARM_S` in `actions.py` |
 | How long CPU and GPU are measured, and how old the first reading can be | `SAMPLE_S` and `START_MAX_S` in `pcstats.py` |
 | How long an idle connection to Anthropic is kept | `KEEP_OPEN_S` in `router.py` |
+| How long Haiku gets before it is asked again | `SECOND_TRY_S` in `router.py` |
 
 ## Checking a change
 

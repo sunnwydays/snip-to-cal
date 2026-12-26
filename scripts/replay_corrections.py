@@ -14,6 +14,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from dotenv import load_dotenv
 
+import actions
 import corrections
 import router
 
@@ -30,6 +31,7 @@ def plain(calls):
 
 def main():
     load_dotenv(ROOT / ".env")
+    actions.categories()    # requests don't wait for these
     pairs = corrections.pairs()
     wrong = 0
     for p in pairs:

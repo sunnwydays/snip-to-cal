@@ -3,6 +3,7 @@ Night light, timers and undo, app names, nicknames, system controls, web address
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
+import queue
 import re
 import threading
 import time
@@ -32,6 +33,8 @@ CARDS = ROOT / "cards.jsonl"    # how long each answer was up and how it went aw
 _client = _http = None
 _client_lock = threading.Lock()
 KEEP_OPEN_S = 60        # an idle connection to Anthropic is kept this long. Longer risks a dead one after a Wi-Fi change
+
+SECOND_TRY_S = 4        # Haiku usually answers in 1 to 3 s. After this long it is asked again, beside the first
 
 
 def _load_history():
@@ -429,10 +432,35 @@ def connect():
         pass
 
 
-def ask_haiku(text, fix=None, examples=True):
-    """[(tool name, input)] for the request. With fix, text corrects the request described there."""
+def _first_answer(ask):
+    """(what ask() returns, which try it came from). About 1 request in 25 used to hang for 10 s or more, so a slow
+    one is asked again on another connection and the first answer counts. Asking does nothing by itself."""
+    answers = queue.SimpleQueue()
+
+    def attempt(number):
+        try:
+            answers.put((ask(), number, None))
+        except Exception as e:
+            answers.put((None, number, e))
+    start = lambda number: threading.Thread(target=attempt, args=(number,), daemon=True).start()
+    start(1)
+    try:
+        answer, number, error = answers.get(timeout=SECOND_TRY_S)
+    except queue.Empty:
+        start(2)
+        answer, number, error = answers.get()
+        if error:       # the other one may still answer
+            answer, number, error = answers.get()
+    if error:
+        raise error
+    return answer, number
+
+
+def ask_haiku(text, fix=None, examples=True, row=None):
+    """[(tool name, input)] for the request. With fix, text corrects the request described there. row is its log row."""
     now = dt.datetime.now(ZoneInfo(TZ))
-    cats = [c["name"] for c in actions.categories() if c.get("writable") or c.get("readable")]
+    # never waits for Dash, which can take 10 s to give up
+    cats = [c["name"] for c in actions.categories(wait=False) if c.get("writable") or c.get("readable")]
     changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
               f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
@@ -446,10 +474,12 @@ def ask_haiku(text, fix=None, examples=True):
     # The tools and SYSTEM are the same every time, so they are cached (docs/caching.md). Keep what changes after them.
     system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral", "ttl": "1h"}},
               {"type": "text", "text": changing}]
-    msg = client().messages.create(
+    msg, number = _first_answer(lambda: client().messages.create(
         model=MODEL, max_tokens=2000, system=system, tools=TOOLS + [NEW_REQUEST] if fix else TOOLS,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
-        messages=[{"role": "user", "content": corrections.question(fix, text) if fix else text}])
+        messages=[{"role": "user", "content": corrections.question(fix, text) if fix else text}]))
+    if row is not None and number > 1:
+        row["second_try"] = True
     calls = [(b.name, b.input) for b in msg.content if b.type == "tool_use"]
     if msg.stop_reason != "tool_use" or not calls:
         raise RuntimeError(f"Haiku gave no usable answer ({msg.stop_reason})")
@@ -856,13 +886,13 @@ def _last_request():
     return next((row for row in reversed(history) if row.get("text")), None)
 
 
-def _reroute(text, fix):
+def _reroute(text, fix, row=None):
     """(calls, is it a correction) for words said after a wrong result. calls is None for an unrelated request."""
     meant = corrections.is_correction(text)
     asked = agents.parse(corrections.without_meant(text))
     if asked:   # goes word for word; only "no, I meant ask ..." makes it a correction
         return [("ask_agent", asked)], meant
-    calls = ask_haiku(text, fix)
+    calls = ask_haiku(text, fix, row=row)
     if any(name == "new_request" for name, _ in calls):
         return None, False
     return calls, True
@@ -912,7 +942,7 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         words, fix, by_haiku = text, None, False
         if wrong and not call:
             fix = row["fix"] = corrections.chain(wrong)     # kept even if this try fails
-            calls, correcting = _reroute(text, fix)
+            calls, correcting = _reroute(text, fix, row)
             by_haiku = bool(calls) and calls[0][0] != "ask_agent"
             if not correcting:
                 fix, words = None, corrections.without_meant(text)
@@ -922,7 +952,7 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
             calls, guess = _direct(words)
             by_haiku = not calls
             if by_haiku:
-                calls = ask_haiku(words)
+                calls = ask_haiku(words, row=row)
                 if len(calls) == 1 and calls[0][0] == "open_url":
                     calls = [("open_url", {"url": shortcuts.in_their_words(words, calls[0][1]["url"])})]
         if by_haiku:
