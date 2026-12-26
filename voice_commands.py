@@ -44,12 +44,13 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
          "battery", "battery life", "storage", "disk space", "disk usage",
          "AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
-APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave")
+APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
 # How a phrase sounds in words the model knows, where that differs
 SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
-          "unpin this": ("un pin this", "on pin this")}
+          "unpin this": ("un pin this", "on pin this"),
+          "open wispr flow": ("open whisper flow", "open whisper")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
 QUIET_MS = 200          # this much quiet ends a command
 LONGER_MS = 500         # and this much one of CARDS or APPS, which often start a longer request: "to do, email Alex"
