@@ -224,7 +224,9 @@ class Judge:
         least, most = QUIET_S
         if not self.number and any(g and share >= 1 and "%" in text for g, (share, text) in zip(self.going, self.shares)) \
                 and (quiet >= least * self.patience if doing else still >= SIGN_S):     # "Uploading 100%" may not be all
-            return Sign("done", "100%")
+            if line := self._says(FAILED):
+                return Sign("failed", line)
+            return Sign("done", self._says(DONE) or "100%")
         ended = self.moved and self._at_prompt() and not self.prompt
         if still >= (LINE_S if self.log and not ended else SIGN_S) and (ended or not (self.number or doing)):
             if line := self._says(FAILED):
