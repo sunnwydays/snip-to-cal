@@ -189,7 +189,7 @@ class Spot:
     def __init__(self, hwnd, box=None):
         """box: on the screen, in real pixels, with nothing over it right now."""
         self.hwnd, self.pid = hwnd, win32process.GetWindowThreadProcessId(hwnd)[1]
-        self.name = pcstats.program_name(self.pid, windows.program(hwnd)) or windows.title(hwnd)
+        self.name = pcstats.program_name(self.pid, windows.program(hwnd)) or windows.title(hwnd) or "that window"
         self.whole = box is None
         x0, y0, x1, y1 = win32gui.GetWindowRect(hwnd)
         if self.whole:          # without the title bar, as the title can be read exactly

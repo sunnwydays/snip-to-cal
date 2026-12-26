@@ -88,7 +88,7 @@ class _Shades:
 
     def __init__(self, root, given_up, finish):
         self.root, self.given_up, self.finish = root, given_up, finish
-        self.covers, self.card = [], None       # covers: (window, how dark)
+        self.covers, self.card, self.over = [], None, False     # covers: (window, how dark)
         self.start = self.on = None     # where the drag began, and its screen
 
     def show(self, title, line):
@@ -118,6 +118,8 @@ class _Shades:
 
     def _reveal(self, here, title, line):
         """They are painted by now, so none shows as a black screen first."""
+        if self.over:
+            return
         try:
             for win, alpha in self.covers:
                 win.attributes("-alpha", alpha)
@@ -152,7 +154,7 @@ class _Shades:
         return canvas
 
     def _watch(self):
-        if self.covers:
+        if not self.over:
             if self.given_up():
                 self.end(None)
             else:
@@ -193,8 +195,9 @@ class _Shades:
 
     def end(self, box):
         global _up
-        if not self.covers:
+        if self.over:
             return
+        self.over = True
         if self.card:
             self.card.close(fade=False)
         for win, _ in self.covers:
