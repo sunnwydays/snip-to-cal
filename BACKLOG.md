@@ -44,6 +44,19 @@ Course downloads, due dates, forms and GO trains have their own plan. These are 
 
 Quercus has a data feed, so course tasks don’t need to be taught. Try teaching by demonstration on a site without one.
 
+## Learning and quick answers
+
+Left over from a brainstorm on December 26, 2026.
+
+| Idea | What it could look like | First thing to prove |
+| --- | --- | --- |
+| Name a routine | Do a few things and say “call that lock in”. Later, “lock in” does them all | Saved corrections can already hold several actions. Decide what happens when one step fails. It would cover saved layouts too. |
+| Catch what was just said | “What did they just say?” shows the last two minutes of a lecture or call as text | Keep the sound in memory only, and only while it’s turned on. Time a local Whisper model on the desktop’s GTX 1070. |
+| Follow up on a request | “What about Friday?” after a schedule card | Each request goes to Haiku alone today. Decide how long the last one still counts. |
+| Find a page you had open | “That soldering page from last week” | Search Brave’s history file on this PC by title. Nothing has to go to Haiku. |
+| Copy as LaTeX, a table or code | Snip an equation and paste it as LaTeX | The snip would go to Haiku, unlike Copy text. Compare a few equations with the originals. |
+| QR code card | “QR this link” shows a code to scan with a phone | Needs a small library. Check that a phone can scan it off a dark card. |
+
 ## Teach Jarvis by demonstration
 
 The goal is to teach Jarvis a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
