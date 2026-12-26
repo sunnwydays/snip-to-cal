@@ -392,7 +392,8 @@ def ask_haiku(text, fix=None, examples=True):
     changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
               f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
-              f"Now: {now:%A %Y-%m-%d %H:%M}\nComing days: "
+              f"Now: {now:%A %Y-%m-%d %H:%M}\nPast days: "
+              + ", ".join(f"{now - dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(1, 8)) + "\nComing days: "
               + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
               + corrections.prompt(examples))
     told = [a["joke"] for row in history for n, a in row.get("calls", []) if n == "tell_joke"]
@@ -460,6 +461,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.ask_screen(words, shot)
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
+    if name == "read_schedule":
+        return actions.read_schedule(**args, said=words)
     if name == "remind":
         return actions.remind(**args, said=words)
     if name == "answer":

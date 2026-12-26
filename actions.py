@@ -2447,8 +2447,27 @@ def complete_note(search, category):
                    tick, "Tick off")
 
 
-def read_schedule(date, days):
+def nearest_year(date, said):
+    """date in the year that puts it closest to today, unless they said a year: Haiku once took "two days ago" for a
+    day last year."""
+    if re.search(r"\b(?:19|20)\d\d\b|\byears?\b", said, re.I):
+        return date
+    try:
+        day, today = dt.date.fromisoformat(date), dt.date.today()
+    except ValueError:      # "today" or "tomorrow"
+        return date
+    near = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            near.append(day.replace(year=year))
+        except ValueError:      # February 29
+            pass
+    return min(near, key=lambda d: abs(d - today), default=day).isoformat()
+
+
+def read_schedule(date, days, said=""):
     global _shown_list
+    date = nearest_year(date, said)
     out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
     now = dt.datetime.now()
     items = []
