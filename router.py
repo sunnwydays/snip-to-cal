@@ -488,10 +488,19 @@ def run_tool(name, args, words="", shot=None, front=None):
     return getattr(actions, name)(**args)
 
 
+def _now(result):
+    """A list from memory as Dash has it now: a card with several results can't update one of them later."""
+    if not result.stale_refresh or result.rings:
+        return result
+    fresh = _safely({}, result.stale_refresh)
+    return fresh if fresh.ok else result
+
+
 def merge(results):
     """Several results on one card."""
     if len(results) == 1:
         return results[0]
+    results = [_now(r) for r in results]
     if all(r.events for r in results):      # one card, one Undo for all of them
         return actions.events_result([c for r in results for c in r.events], [x for r in results for x in r.lines])
     # one heading per kind of thing, so two ticked notes are one list
@@ -744,6 +753,7 @@ def nearly_ready(text, call=None):
     name, args = calls[0]
     return (name in LOOKS
             or name == "ai_usage" and ai_usage.has_cached_usage()
+            or name in ("read_notes", "read_schedule") and actions.has_list(name, args)
             or name == "pc_info" and args.get("show", "usage") not in ("usage", "cpu", "gpu")     # these measure first
             or name == "control_media" and args.get("action", "info") == "info"
             or name == "app_volume" and not args.get("app")

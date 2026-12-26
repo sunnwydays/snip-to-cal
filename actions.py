@@ -111,6 +111,8 @@ class Result:
     live: object = None         # a function that reads this card afresh. Its buttons then change it in place
     refresh: object = None      # a function returning a fresh Result, shown as a header icon left of Pin
     stale_refresh: object = None  # optional one-shot silent background refresh when cached data is stale
+    signature: object = None    # what it shows, compared to see if that refresh changed anything
+    touched: bool = False       # you ticked something on it, so that refresh leaves it alone
     private: bool = False       # its buttons show your own text, so what they say isn't logged
     unlogged: bool = False      # nothing about it is logged, not even its title
     player: object = None       # a Player, for a card with media controls
@@ -1226,6 +1228,7 @@ def ai_usage(provider=None, *, fresh=False):
         pools, age = ai_quota.refresh_cache(), 0
     shared = dict(live=do_refresh, refresh=do_refresh, seconds=LOOK_S, icon="pc",
                   stale_refresh=do_refresh if age >= ai_quota.STALE_S else None)
+    shared["signature"] = ai_quota.pools_signature(pools)
     if not pools:
         return Result("No AI tools found", ["I looked for Claude Code, Codex and Antigravity."], **shared)
     missing = provider in AI_TOOLS and provider not in {p["key"] for p in pools}
@@ -2317,7 +2320,124 @@ CATEGORIES = ["Todo", "Buy", "Bring", "Working on", "Back burner", "Journal"]
 _categories = {"at": 0.0, "list": []}
 
 
+# What Dash last said about a list, so its card opens at once: {(path, inputs, today): (when, answer)}. Only in memory.
+_lists = {}
+_list_locks = {}        # one fetch at a time for each, and whoever waits gets its answer
+_lists_lock = threading.Lock()
+_lists_changed = 0      # goes up when a note changes, so an answer from before that isn't kept
+_warming = threading.Lock()
+WARM_S = 300            # opening the bar fetches lists older than this
+WARM = [("read_notes", {"category": "Todo", "search": None, "open_only": False}),
+        ("read_notes", {"category": "Buy", "search": None, "open_only": False}),
+        ("read_schedule", {"date": "today", "days": 1})]
+
+
+def _list_request(name, args):
+    """(path, inputs) for Dash, for a read_notes or read_schedule call."""
+    if name == "read_schedule":
+        date = nearest_year(args["date"], args.get("said", ""))
+        return "/api/schedule", {"date": date, "days": max(1, min(7, args["days"]))}
+    params = {"limit": MAX_LINES}
+    if args.get("category"):
+        params["category"] = args["category"]
+    if args.get("search"):
+        params["search"] = args["search"]
+    if args.get("open_only") and (args.get("category") or "").lower() == "todo":
+        params["openOnly"] = "true"
+    return "/api/notes", params
+
+
+def _list_key(path, params):
+    # today: "today" means another day after midnight
+    return path, tuple(sorted((k, str(v).lower()) for k, v in params.items())), dt.date.today()
+
+
+def _fetch_list(path, params):
+    """(when, what Dash says now). A search isn't kept."""
+    if "search" in params:
+        return time.time(), _dash("GET", path, params=params)
+    key, asked = _list_key(path, params), time.time()
+    with _lists_lock:
+        lock = _list_locks.setdefault(key, threading.Lock())
+    with lock:
+        with _lists_lock:
+            saved, version = _lists.get(key), _lists_changed
+        if saved and saved[0] >= asked:     # it came while this waited
+            return saved
+        got = _dash("GET", path, params=params)
+        got = time.time(), got
+        with _lists_lock:
+            if version == _lists_changed:
+                for old in [k for k in _lists if k[2] != key[2]]:
+                    del _lists[old]
+                _lists[key] = got
+        return got
+
+
+def _saved_list(name, args):
+    with _lists_lock:
+        return _lists.get(_list_key(*_list_request(name, args)))
+
+
+def has_list(name, args):
+    """Whether the card for this read_notes or read_schedule call can open without asking Dash first."""
+    try:
+        return _saved_list(name, args) is not None
+    except (KeyError, TypeError, ValueError):      # an input is missing; running it reports that
+        return False
+
+
+def _read_list(name, args, fresh):
+    """(what Dash said, a line saying it is old if Dash can't be reached now, whether it was already here)."""
+    saved = _saved_list(name, args)
+    if saved and not fresh:
+        return saved[1], "", True
+    try:
+        return _fetch_list(*_list_request(name, args))[1], "", False
+    except Exception:
+        if not saved:
+            raise
+        return saved[1], f"Couldn’t reach Dash. This is from {dt.datetime.fromtimestamp(saved[0]):%H:%M}", False
+
+
+def _forget_lists():
+    global _lists_changed
+    with _lists_lock:
+        _lists_changed += 1
+        _lists.clear()
+
+
+def warm_lists():
+    """Fetch the everyday lists that are missing or old, so asking for one is instant. Takes a second or two."""
+    if not os.environ.get("DASH_API_KEY") or not _warming.acquire(blocking=False):
+        return
+    try:
+        def fetch(name, args):
+            try:
+                _fetch_list(*_list_request(name, args))
+            except Exception:
+                pass    # asking for it will report the problem
+        due = [(name, args) for name, args in WARM
+               if time.time() - (_saved_list(name, args) or (0,))[0] > WARM_S]
+        threads = [threading.Thread(target=fetch, args=x, daemon=True) for x in due]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        _warming.release()
+
+
 def _dash(method, path, **kw):
+    if method == "GET":
+        return _ask_dash(method, path, **kw)
+    try:
+        return _ask_dash(method, path, **kw)
+    finally:        # also after an error: it may have gone through
+        _forget_lists()
+
+
+def _ask_dash(method, path, **kw):
     import requests
     key = os.environ.get("DASH_API_KEY")
     if not key:
@@ -2444,25 +2564,23 @@ def tick_note(note):
     note.done = not note.done
 
 
-def read_notes(category, search, open_only):
+def read_notes(category, search, open_only, fresh=False):
+    """fresh: ask Dash even if the list is already here, for a card that is up."""
     global _shown_list
-    params = {"limit": MAX_LINES}
-    if category:
-        params["category"] = category
-    if search:
-        params["search"] = search
-    if open_only and (category or "").lower() == "todo":
-        params["openOnly"] = "true"
-    out = _dash("GET", "/api/notes", params=params)
+    asked = {"category": category, "search": search, "open_only": open_only}
+    out, trouble, saved = _read_list("read_notes", asked, fresh)
     items = [Note(_text(n), n["id"]) for n in out["notes"]]
     items = [(note, n["scheduled"]) if n.get("scheduled") else note for note, n in zip(items, out["notes"])]
     footer = f"+ {out['total'] - len(items)} more" if out["total"] > len(items) else ""
     title = category or "Notes"
     total = out["total"]
     subtitle = f"{total} item{'s' if total != 1 else ''}" if items else ""
-    _shown_list = dash_link(category)
-    return Result(title if items else f"{title}: nothing found", seconds=LOOK_S,
-                  items=items, footer=footer, icon="list", subtitle=subtitle, link=_shown_list)
+    link = dash_link(category)
+    if not fresh:
+        _shown_list = link
+    return Result(title if items else f"{title}: nothing found", [trouble] if trouble else [], seconds=LOOK_S,
+                  items=items, footer=footer, icon="list", subtitle=subtitle, link=link, signature=(out, trouble),
+                  stale_refresh=(lambda: read_notes(**asked, fresh=True)) if saved else None)
 
 
 def complete_note(search, category):
@@ -2511,10 +2629,11 @@ def nearest_year(date, said):
     return min(near, key=lambda d: abs(d - today), default=day).isoformat()
 
 
-def read_schedule(date, days, said=""):
+def read_schedule(date, days, said="", fresh=False):
+    """fresh: ask Dash even if it is already here, for a card that is up."""
     global _shown_list
-    date = nearest_year(date, said)
-    out = _dash("GET", "/api/schedule", params={"date": date, "days": max(1, min(7, days))})
+    asked = {"date": date, "days": days, "said": said}
+    out, trouble, saved = _read_list("read_schedule", asked, fresh)
     now = dt.datetime.now()
     items = []
     for day in out["days"]:
@@ -2533,5 +2652,8 @@ def read_schedule(date, days, said=""):
             empty = "Nothing left today" if today else "Nothing planned"
             items.append(empty)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
-    _shown_list = dash_link("Schedule")
-    return Result(title, seconds=LOOK_S, items=items, icon="schedule", link=_shown_list)
+    link = dash_link("Schedule")
+    if not fresh:
+        _shown_list = link
+    return Result(title, [trouble] if trouble else [], seconds=LOOK_S, items=items, icon="schedule", link=link,
+                  signature=(out, trouble), stale_refresh=(lambda: read_schedule(**asked, fresh=True)) if saved else None)

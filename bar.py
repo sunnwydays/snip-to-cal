@@ -56,6 +56,7 @@ CHIP_H = 34                 # idle quick-action pill height
 KEY_H = 26                  # line of shortcuts under the recent requests
 SECTION_H = 22              # uppercase section label height
 HOLD_MS = 150               # the bar waits this long for a card that is nearly ready, before a loading card replaces it
+READY_MS = 150              # after the bar opens, once it is drawn, it gets likely answers ready
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
@@ -956,9 +957,14 @@ class Bar:
             self.listen_for_commands()      # already on if the hotkey opened it
         if speak and not fixing and self.dictating is None:
             self.dictate()
+        self.root.after(READY_MS, self.get_ready)
         problem = shortcuts.take_problem()
         if problem:
             self.show_card(actions.Result("shortcuts.json has a mistake", [problem], ok=False, seconds=12))
+
+    def get_ready(self):
+        """Do the slow parts of likely requests while you are still talking."""
+        threading.Thread(target=actions.warm_lists, daemon=True).start()
 
     # ---- dictation
 
@@ -1912,7 +1918,7 @@ class Bar:
         def tick(note):
             if note.busy:
                 return
-            note.busy = True
+            note.busy = result.touched = True
             if card.timer:      # time to tick the next one
                 card.deadline = max(card.deadline, time.perf_counter() + 10)
             redraw()
@@ -2109,10 +2115,10 @@ class Bar:
             fresh = router._safely({}, result.stale_refresh)
             if not fresh.ok:
                 return
-            if fresh.rings and result.rings and ai_usage.pools_signature(fresh.rings) == ai_usage.pools_signature(result.rings):
+            if fresh.signature is not None and fresh.signature == result.signature:
                 return
-            fresh.request = result.request
-            self.root.after(0, lambda: card.shown and self.show_card(fresh, into=card))
+            fresh.request, fresh.notes, fresh.saved = result.request, result.notes, result.saved
+            self.root.after(0, lambda: card.shown and not result.touched and self.show_card(fresh, into=card))
         threading.Thread(target=work, daemon=True).start()
 
     def _follow(self, card):
@@ -2656,4 +2662,5 @@ class Bar:
             self.commands.load()
         threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
         threading.Thread(target=lambda: self.refresh_ai_cache_bg(min_age_s=0), daemon=True).start()
+        self.get_ready()
         self.root.mainloop()
