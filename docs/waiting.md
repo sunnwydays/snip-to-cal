@@ -60,7 +60,7 @@ Most of the code is about not being fooled:
 
 ## What was tested
 
-All with made-up pages, windows and files. Windows were on a hidden desktop, and the browser was a throwaway Chromium with the real extension.
+All with made-up pages, windows and files. Windows were on a hidden desktop, and the browser was a throwaway Chromium with the real extension. The scripts are outside the repo, in `Documents\code grind\_plans\snip-to-cal\waiting\`, with a README.
 
 | Test | Result |
 | --- | --- |
@@ -72,6 +72,7 @@ All with made-up pages, windows and files. Windows were on a hidden desktop, and
 | A real download, cancelled ones, two at once | Right |
 | Classic consoles, PowerShell and Windows Terminal, minimized or with another tab open | Right |
 | The real bar, from typing the request to the popup | Told about 8 seconds after it finished |
+| Chats, a page and windows while every CPU core is busy, as in a render | Right, up to 6 seconds later |
 | About 120 phrasings without Haiku, and 14 with | All went where they should |
 | Saved corrections, replayed | None changed |
 
