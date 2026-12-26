@@ -1644,8 +1644,20 @@ def projects_called(name):
         [p for p in folders if wanted and wanted in windows._plain(p.name)]
 
 
+def folders_named(name):
+    """Folders anywhere on this PC with this name, however it is spaced or dashed, last changed first. If some are
+    git repos, only those: notes about a project can be in a folder of the same name."""
+    import windows
+    plain = windows._plain(name)
+    if not plain:
+        return []
+    paths = _everything(f'folder: regex:"^[\\W_]*{SEPARATORS.join(plain)}[\\W_]*$"', 200)
+    found = [Path(p) for p in paths if not is_junk(p) and os.path.isdir(p)]
+    return [p for p in found if (p / ".git").exists()] or found
+
+
 def open_project(name):
-    """Open a folder in VS Code, or switch to its window."""
+    """Open a folder in VS Code, or switch to its window. One VS Code hasn't had open is looked for on the PC."""
     import agents
     import windows
     wanted = windows._plain(name)
@@ -1667,13 +1679,23 @@ def open_project(name):
     if wanted in open_windows and not matches:
         windows.bring_up(open_windows[wanted])
         return Result(f"Switched to {name}", seconds=2, took_focus=True)
+    off = None
+    if not matches:
+        try:
+            found = folders_named(name)
+        except EverythingOff:
+            found, off = [], everything_off()
+        if len(found) > 1:
+            return Result("Which folder?", seconds=ASK_S, buttons=[
+                (f"{p.parent.name}\\{p.name}", lambda p=p: go(p)) for p in found[:MAX_FILES]])
+        matches = found
     if not matches:     # misheard: offer the closest
         known = {windows._plain(p.name): p for p in reversed(agents.project_folders())}
         close = [known[n] for n in difflib.get_close_matches(wanted, known, 3, 0.6)]
         if close:
             return Result(f"No project called “{name}”. One of these?", ok=False, seconds=20,
                           buttons=[(p.name, lambda p=p: go(p)) for p in close])
-        return Result(f"No project called “{name}”", ["It has to have been opened in VS Code before"], ok=False)
+        return off or Result(f"No project called “{name}”", ["No folder on this PC has that name"], ok=False)
     if len({windows._plain(p.name) for p in matches}) > 1:
         return Result("Which project?", buttons=[(p.name, lambda p=p: go(p)) for p in matches[:MAX_FILES]], seconds=20)
     return go(matches[0])
@@ -1985,15 +2007,46 @@ def es_path():
     return found
 
 
+class EverythingOff(Exception):
+    """The Everything app, which keeps the index of file names, isn't running."""
+
+
+def everything_off():
+    return Result("Everything isn't running", ["File search needs it. Start Everything, then ask again."], ok=False,
+                  seconds=12)
+
+
+def _everything(query, limit):
+    """Paths Everything finds, last changed first. It wants quotes unescaped, so this passes a raw command line."""
+    out = subprocess.run(f'"{es_path()}" -n {limit} -sort dm-descending -cp 65001 {query}', capture_output=True,
+                         timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    if out.returncode == 8:     # es.exe found no Everything to ask
+        raise EverythingOff
+    if out.returncode:
+        raise RuntimeError("Everything search failed: " + out.stderr.decode("utf-8", "replace").strip()[:200])
+    return out.stdout.decode("utf-8", "replace").splitlines()
+
+
 def is_junk(path):
     return any(p.lower() in SKIP_DIRS or p.startswith(".") for p in Path(path).parts[1:])
 
 
+SEPARATORS = r"[\s_.-]*"     # what may stand between the words of a name, or nothing
+
+
+def _parts(word):
+    """The words in a name: "ai-usage-tracker" and "AI usage tracker" both have three."""
+    parts = re.split(r"[\s_.-]+", word)
+    return parts if all(parts) else [word]      # ".env" keeps its dot
+
+
 def has_word(word, text):
-    """Word starts in text at a boundary: "lab" is in "Lab2" and "MyLab", not in "syllabus"."""
-    w = re.escape(word)
-    return bool(re.search(rf"(?<![a-z]){w}", text, re.I) or
-                re.search(rf"(?<=[a-z]){re.escape(word.capitalize())}", text))
+    """Word starts in text at a boundary: "lab" is in "Lab2" and "MyLab", not in "syllabus". Spaces, dashes,
+    underscores and dots are the same: "usage tracker" is in "ai-usage-tracker"."""
+    first, *rest = _parts(word)
+    rest = "".join(SEPARATORS + re.escape(p) for p in rest)
+    return bool(re.search(rf"(?<![a-z]){re.escape(first)}{rest}", text, re.I) or
+                re.search(rf"(?<=[a-z]){re.escape(first.capitalize())}(?i:{rest})", text))
 
 
 @lru_cache(maxsize=5000)
@@ -2010,15 +2063,15 @@ def find_files(any_of, also, extensions, folders_only):
     if not any_of:
         return Result("Couldn't tell what to look for", ok=False)
     exts = {e.lower().lstrip(".") for e in extensions}
-    # Everything needs quotes around phrases, and es.exe wants them unescaped: pass a raw command line.
-    query = "|".join(f'"{w}"' if " " in w else w for w in any_of)
-    out = subprocess.run(f'"{es_path()}" -n 3000 -sort dm-descending -cp 65001 {query}', capture_output=True,
-                         timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
-    if out.returncode:
-        raise RuntimeError("Everything search failed: " + out.stderr.decode("utf-8", "replace").strip()[:200])
+    # Names with all the words of a term, in any order and however they are joined. has_word then checks the order.
+    query = "|".join(f"<{' '.join(_parts(w))}>" for w in any_of)
+    try:
+        paths = _everything(f"folder: <{query}>" if folders_only else query, 10000)
+    except EverythingOff:
+        return everything_off()
 
     hits, budget = {}, WALK_LIMIT
-    for path in out.stdout.decode("utf-8", "replace").splitlines():
+    for path in paths:
         if is_junk(path) or not any(has_word(w, os.path.basename(path)) for w in any_of):
             continue
         hits.setdefault(path, os.path.isdir(path))
