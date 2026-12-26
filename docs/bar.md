@@ -48,7 +48,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
 | "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. The words can be in any order. "Faster" and "slower" go by 0.25 | No for these forms |
 | "go to the video", "switch to the music", "show me the video" | Goes to the window or tab that is playing | No for these forms |
-| "PC stats", "what's using my RAM", "CPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
+| "PC stats", "what's using my RAM", "CPU usage", "GPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
 | "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |
 | "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
 | "mute my mic", "unmute my mic", "mic volume 70" | Mutes the mic or sets its level | No for these forms |
@@ -91,7 +91,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 **To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. Wispr Flow is cancelled whenever the bar closes, and when you send something by typing or clicking instead: what it heard is dropped, and no other window gets the Esc that does it. Turning a shortcut on leaves it listening, so you can say the rest. When Wispr Flow isn't running, the bar just opens.
 
-**Short commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, a small model on this PC also listens for a fixed list of about 140 phrases. Say just one, stop, and it runs without a second tap; Wispr Flow is dropped.
+**Short commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, a small model on this PC also listens for a fixed list of about 150 phrases. Say just one, stop, and it runs without a second tap; Wispr Flow is dropped.
 
 | Kind | For example |
 | --- | --- |
@@ -100,7 +100,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back" |
 | Desktops | "next desktop", "switch to desktop two", "move this to the next desktop" |
 | Cards | "to do", "schedule", "buy list", "what's playing", "clipboard", "copy text" |
-| PC | "my PC", "PC usage", "CPU", "memory", "what's using my RAM", "battery", "storage", "PC specs" |
+| PC | "my PC", "PC usage", "CPU", "GPU", "memory", "what's using my RAM", "battery", "storage", "PC specs" |
 | Apps | "open Discord", "open Spotify", "open Notepad", "open Settings", "open Brave" |
 
 Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "pause" already runs it. Cards and apps wait for half a second, so "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
@@ -137,7 +137,7 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Card | Stays |
 | --- | --- |
 | Battery, storage, brightness, current mic or speaker, one app's volume, copied text | 3 seconds |
-| PC usage, RAM, CPU, specs, what's playing, schedule, to-dos, timers, volumes, clipboard, windows, mic or speaker list, an added event | 10 seconds |
+| PC usage, RAM, CPU, GPU, specs, what's playing, schedule, to-dos, timers, volumes, clipboard, windows, mic or speaker list, an added event | 10 seconds |
 | Written answers, jokes, Muse, Discord messages | 3 seconds plus 1 per 4 words, from 5 to 30 |
 | Files, and lists that ask which one | 20 seconds |
 | Most problems | 8 seconds |
@@ -203,7 +203,7 @@ Plain "pause", "next" and "previous" still press the media key, so they're insta
 
 ## PC stats
 
-RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured over 0.7 seconds, as a share of the whole processor. Storage is the drive Windows is on.
+RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured over 0.7 seconds, as a share of the whole processor. GPU is measured over the same time and works with any brand. A GPU has separate parts for 3D, video and copying that work side by side, so like Task Manager it shows the busiest one, and the apps can add up to more than the total. The GPU card also names the graphics card and says how much video memory is in use. If Windows doesn't report GPU use, the PC usage card leaves that line out. Storage is the drive Windows is on.
 
 ## Clipboard history
 
@@ -421,7 +421,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |
-| `pcstats.py` | CPU, RAM, battery, storage and specs |
+| `pcstats.py` | CPU, GPU, RAM, battery, storage and specs |
 | `reminders.py` | Saved popup reminders |
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |

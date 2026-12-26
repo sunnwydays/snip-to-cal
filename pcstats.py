@@ -2,16 +2,19 @@
 import collections
 import ctypes
 import os
+import re
 import struct
 import time
 import winreg
 from functools import lru_cache
 
 import psutil
+import pywintypes
 import win32api
+import win32pdh
 
 GB = 2 ** 30
-SAMPLE_S = 0.7          # CPU use is measured over this long
+SAMPLE_S = 0.7          # CPU and GPU use are measured over this long
 NAMES = {"svchost.exe": "Windows services", "Memory Compression": "Memory compression", "dwm.exe": "Windows desktop",
          "explorer.exe": "File Explorer", "MsMpEng.exe": "Windows Defender"}
 _ntdll = ctypes.WinDLL("ntdll")
@@ -95,6 +98,66 @@ def cpu(count=6):
     return max(0, min(100, 100 - idle)), _top(amounts, pids, count)
 
 
+class _GpuSample:
+    """GPU use from when this is made until read(). Windows counts it for any brand of GPU, for each engine (3D, video,
+    copying...) and each process. The first one takes a third of a second to make."""
+
+    def __init__(self):
+        self._query = win32pdh.OpenQuery()
+        try:
+            self._engines = win32pdh.AddEnglishCounter(self._query, r"\GPU Engine(*)\Utilization Percentage")
+            self._memory = win32pdh.AddEnglishCounter(self._query, r"\GPU Adapter Memory(*)\Dedicated Usage")
+            win32pdh.CollectQueryData(self._query)
+        except pywintypes.error:        # this PC doesn't have the counters
+            self._close()
+
+    def _close(self):
+        win32pdh.CloseQuery(self._query)
+        self._query = None
+
+    def read(self, count=6):
+        """(percent in use, [(app, percent)], bytes of video memory in use), or None if Windows can't tell. Like Task
+        Manager, a percent is that of the busiest engine, as they work side by side."""
+        if self._query is None:
+            return None
+        try:
+            win32pdh.CollectQueryData(self._query)
+            use = win32pdh.GetFormattedCounterArray(self._engines, win32pdh.PDH_FMT_DOUBLE)
+            memory_used = sum(win32pdh.GetFormattedCounterArray(self._memory, win32pdh.PDH_FMT_LARGE).values())
+        except pywintypes.error:
+            return None
+        finally:
+            self._close()
+        programs = {pid: program for pid, program, _, _ in _processes()}
+        engines, by_app, pids = collections.Counter(), collections.Counter(), {}
+        for name, percent in use.items():       # "pid_1120_luid_0x00000000_0x00011842_phys_0_eng_0_engtype_3D"
+            pid, engine = re.match(r"pid_(\d+)_(.+?)_engtype", name).groups()
+            engines[engine] += percent
+            program = programs.get(int(pid))
+            if program:
+                by_app[program, engine] += percent
+                pids.setdefault(program, int(pid))
+        amounts = collections.Counter()
+        for (program, _), percent in by_app.items():
+            amounts[program] = max(amounts[program], percent)
+        return min(100, max(engines.values(), default=0)), _top(amounts, pids, count), memory_used
+
+
+def gpu(count=6):
+    """What _GpuSample.read gives, over SAMPLE_S."""
+    sample = _GpuSample()
+    time.sleep(SAMPLE_S)
+    return sample.read(count)
+
+
+def cpu_and_gpu():
+    """(CPU percent, GPU percent or None), over the same SAMPLE_S."""
+    sample = _GpuSample()
+    percent, _ = cpu()
+    graphics = sample.read()
+    return percent, graphics and graphics[0]
+
+
 def memory():
     """(bytes used, bytes in total, percent)."""
     m = psutil.virtual_memory()
@@ -127,7 +190,8 @@ def _registry(path, name):
         return ""
 
 
-def _graphics():
+def graphics():
+    """The names of the graphics cards."""
     found, i = [], 0
     while True:
         try:
@@ -149,7 +213,7 @@ def specs():
              ("CPU", clean(_registry(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"))
               + f", {psutil.cpu_count(logical=False)} cores"),
              ("RAM", f"{memory()[1] / GB:.0f} GB"),
-             ("Graphics", ", ".join(map(clean, _graphics()))),
+             ("Graphics", ", ".join(map(clean, graphics()))),
              (os.environ.get("SystemDrive", "C:") + " drive", f"{disk()[1] / GB:.0f} GB"),
              ("Windows", f"{'11' if build.isdigit() and int(build) >= 22000 else '10'} "
                          f"{_registry(windows, 'DisplayVersion')}, build {build}")]

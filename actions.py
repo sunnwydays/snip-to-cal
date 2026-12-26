@@ -1129,11 +1129,11 @@ def brightness_phrase(words):
 
 # ---------------------------------------------------------------- how the PC is doing
 
-PC_INFO = ["usage", "memory", "cpu", "battery", "storage", "specs"]
+PC_INFO = ["usage", "memory", "cpu", "gpu", "battery", "storage", "specs"]
 
 
 def pc_info(show="usage"):
-    """How busy the PC is, which apps take the memory or CPU, or what is in the PC."""
+    """How busy the PC is, which apps take the memory, CPU or GPU, or what is in the PC."""
     gb = lambda n: f"{n / pcstats.GB:.1f} GB"
     if show == "specs":
         return Result("This PC", items=pcstats.specs(), seconds=LOOK_S, icon="list")
@@ -1151,20 +1151,33 @@ def pc_info(show="usage"):
         return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
                       items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
                              for app, n in top],
-                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=LOOK_S, row=True, buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu")])
-    percent, top = pcstats.cpu()
+                      lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("Refresh", "memory"), refresh("CPU", "cpu"), refresh("GPU", "gpu")])
+    shares = lambda top: [(app, f"{n:.1f}%") for app, n in top if n >= 0.05]
+    if show == "gpu":
+        reading = pcstats.gpu()
+        if not reading:
+            return Result("Windows can't tell how busy the GPU is", ok=False)
+        percent, top, used = reading
+        return Result(f"GPU {percent:.0f}%", subtitle=f"{gb(used)} video memory", icon="list", items=shares(top),
+                      lines=[", ".join(pcstats.graphics())], live=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("Refresh", "gpu"), refresh("CPU", "cpu"), refresh("RAM", "memory")])
     if show == "cpu":
-        return Result(f"CPU {percent:.0f}%", icon="list", items=[(app, f"{n:.1f}%") for app, n in top if n >= 0.05],
-                      live=live, seconds=LOOK_S, row=True, buttons=[refresh("Refresh", "cpu"), refresh("RAM", "memory")])
+        percent, top = pcstats.cpu()
+        return Result(f"CPU {percent:.0f}%", icon="list", items=shares(top), live=live, seconds=LOOK_S, row=True,
+                      buttons=[refresh("Refresh", "cpu"), refresh("GPU", "gpu"), refresh("RAM", "memory")])
+    percent, graphics = pcstats.cpu_and_gpu()
     used, total, ram = pcstats.memory()
     free, size = pcstats.disk()
     items = [("CPU", f"{percent:.0f}%"), ("RAM", f"{ram:.0f}%, {used / pcstats.GB:.1f} of {gb(total)}"),
              ("Storage", f"{gb(free)} free")]
+    if graphics is not None:
+        items.insert(1, ("GPU", f"{graphics:.0f}%"))
     level = pcstats.battery()
     if level:
         items.append(("Battery", level))
     return Result("PC usage", items=items, icon="list", live=live, seconds=LOOK_S, row=True,
-                  buttons=[refresh("Refresh", "usage"), refresh("RAM by app", "memory"), refresh("CPU by app", "cpu")])
+                  buttons=[refresh("Refresh", "usage"), refresh("CPU", "cpu"), refresh("GPU", "gpu"), refresh("RAM", "memory")])
 
 
 def pc_info_phrase(words):
@@ -1172,7 +1185,8 @@ def pc_info_phrase(words):
     match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
     pc, ask = r"(?:pc|computer|laptop)", r"(?:(?:what's|what is|what are|check|show(?: me)?) )?(?:my |the )?"
     call = lambda show: ("pc_info", {"show": show})
-    for show, thing in (("memory", "(?:ram|memory)"), ("cpu", "(?:cpu|processor)")):
+    for show, thing in (("memory", "(?:ram|memory)"), ("cpu", "(?:cpu|processor)"),
+                        ("gpu", "(?:gpu|graphics card)")):
         if match(rf"{ask}(?:{pc} )?{thing}(?: usage| use)?") or \
                 match(rf"how much {thing} (?:am i using|is (?:being )?used|is in use|do i have left|is left)") or \
                 match(rf"what(?:'s| is) (?:using|eating|hogging|taking)(?: up)?(?: all)?(?: of)?(?: my| the)? {thing}"):

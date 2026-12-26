@@ -191,10 +191,10 @@ TOOLS = [
           change={"type": ["integer", "null"], "description": "How much brighter (20) or dimmer (-20), else null"},
           screen={"type": ["string", "null"], "enum": [*actions.SCREENS, None],
                   "description": "Only if they name one, else null for all"}),
-    _tool("pc_info", "Show how busy this PC is (CPU, RAM), which apps take the most, its battery, free storage or specs.",
+    _tool("pc_info", "Show how busy this PC is (CPU, GPU, RAM), which apps take the most, its battery, free storage or specs.",
           strict=False,
           show={"type": "string", "enum": actions.PC_INFO,
-                "description": "'usage' for how busy it is, 'memory' or 'cpu' for which apps take the most of it"}),
+                "description": "'usage' for how busy it is, 'memory', 'cpu' or 'gpu' for which apps take the most of it"}),
     _tool("show_clipboard", "Show the last things the user copied, to copy one again.", strict=False),
     _tool("control_media", "Show what is playing, or control it: one app's playback, skipping within it, its "
                            "speed, or going to its window. Speed is never volume. Plain "
@@ -301,6 +301,7 @@ Examples:
 - "my left monitor is too bright" -> set_brightness level null, change -20, screen "left"
 - "why is my laptop so slow" -> pc_info "usage"
 - "which app is using the most memory" -> pc_info "memory"
+- "is something maxing out my graphics card" -> pc_info "gpu"
 - "what was the thing I copied earlier" -> show_clipboard
 - "stop the YouTube video" -> control_media action "pause", app "YouTube", seconds null
 - "I missed that, back it up half a minute" -> control_media action "skip", app null, seconds -30

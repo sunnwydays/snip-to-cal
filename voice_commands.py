@@ -41,7 +41,8 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "what's playing", "clipboard", "volume mixer", "copy text",
          "PC", "my PC", "PC usage", "PC stats", "PC info", "PC specs", "my computer", "computer usage", "computer resources",
          "CPU", "CPU usage", "memory", "memory usage", "RAM", "RAM usage", "what's using my memory", "what's using my RAM",
-         "what's using my CPU", "battery", "battery life", "storage", "disk space", "disk usage")
+         "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
+         "battery", "battery life", "storage", "disk space", "disk usage")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
@@ -235,7 +236,7 @@ class Listener:
 
 def _sounds(phrase):
     said = phrase.lower()
-    return SOUNDS.get(phrase) or {said, re.sub(r"\b(?:pc|cpu)\b", lambda m: " ".join(m[0]), said)}
+    return SOUNDS.get(phrase) or {said, re.sub(r"\b(?:pc|cpu|gpu)\b", lambda m: " ".join(m[0]), said)}
 
 
 def install():
