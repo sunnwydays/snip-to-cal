@@ -172,6 +172,12 @@ def _app_id(name):
     return next((i for n, i in apps() if n.casefold() == name), None)
 
 
+def unquoted(text):
+    """The words without the `backticks` Wispr Flow puts around a command. Ones inside a sentence stay."""
+    m = re.fullmatch(r"\s*`+([^`]+)`+[.,!?]*\s*", text)
+    return m[1].strip() if m else text
+
+
 def app_phrase(text):
     """What the user called the app: "Open up Chrome." -> "chrome"."""
     words = re.sub(r"[.!?\s]+$", "", text.strip())

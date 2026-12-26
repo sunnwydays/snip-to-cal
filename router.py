@@ -300,6 +300,7 @@ Examples:
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
 - "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"
 - "get the latest for snip to cal" -> run_git action "pull", project "snip-to-cal"
+- "git push snipped to call" -> run_git action "push", project "snip-to-cal" (a misheard name, not part of the command)
 - "what haven't I committed" -> run_git action "status", project null
 - "commit snip to cal with message fix the timer" -> open_terminal project "snip-to-cal", command "git add -A; git commit -m 'fix the timer'"
 - "open a terminal in snip to cal and type npm install" -> open_terminal project "snip-to-cal", command "npm install"
@@ -666,7 +667,7 @@ def phrase_call(text):
     worked_out = actions.sum_phrase(text)
     if worked_out:
         return worked_out
-    words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?]", " ", text.lower()).split())
+    words = " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[,!?`]", " ", text.lower()).split())
     words = re.sub(r"^(?:please |can you )|(?: please)$", "", words)
     match = lambda pattern: re.fullmatch(pattern, words)
     if match(r"(?:show )?help|what can (?:you|i) (?:do|say|ask)(?: you)?"):

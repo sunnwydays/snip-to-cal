@@ -28,7 +28,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
 | "open the snip to cal project", "snip to cal, VS Code", "vscode snip-to-cal" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name | No, unless the name is new or misheard |
-| "git pull", "push snip to cal", "git status in snip to cal", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is misheard |
+| "git pull", "push snip to cal", "git status in snip to cal", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is far off |
 | "open a terminal in snip to cal and type npm install", "commit snip to cal with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
@@ -237,7 +237,7 @@ Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only
 
 Only plain pull, push, fetch, status and log run by themselves. Any other command, such as a commit, an install or a new branch, is typed into a new Windows Terminal window (PowerShell) and waits for your Enter.
 
-- **Which project:** the one you name, or the VS Code window you were in when you opened the bar. It knows folders that have been open in VS Code. If you didn't say the project's name and Haiku guessed it, a button asks first. Correcting a wrong guess teaches it, so it won't ask for those words again.
+- **Which project:** the one you name, or the VS Code window you were in when you opened the bar. It knows folders that have been open in VS Code. If the name was misheard or Haiku guessed it, a button asks first. Picking the project for a misheard name saves it in `project_names.json`, so it won't ask again.
 - **Pull** only adds GitHub's commits on top of yours. If it would overwrite work you haven't committed, nothing changes and the card lists the files. "Undo" takes a pull back, unless you've since changed the same files or committed.
 - **When you and GitHub both have new commits**, it tries the merge without touching your files. If it would conflict, the card lists the files with **Open in VS Code**. If not, **Merge them** does it.
 - **Push** never forces and can't be undone. It pushes the current branch, only to the branch of the same name.
@@ -463,7 +463,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md). Ho
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json`, `project_names.json` and `words.txt` stay on this PC.
 
 `cards.jsonl` records how each answer went away, to show which ones stay too long or too short: its kind, where it was, its time limit, how long it was up and hovered, and how it ended (timeout, ×, esc, click away, voice, pinned, button or replaced). It never has what the card said, and skips Discord, Muse and the 1 second confirmations.
 

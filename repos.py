@@ -5,12 +5,14 @@ Nothing here force pushes, waits for a password or leaves a merge half done: one
 import base64
 import contextlib
 import difflib
+import json
 import os
 import re
 import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import psutil
 import win32gui
@@ -22,6 +24,7 @@ import windows
 from actions import ASK_S, LOOK_S, MAX_FILES, MAX_LINES, Result
 
 TOOLS = {"run_git", "open_terminal"}
+NAMES = Path(__file__).resolve().parent / "project_names.json"     # misheard names: {"sniptical": "snip-to-cal"}
 GIT = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
 LOCAL_S, NET_S, CHANGE_S = 20, 120, 300     # longest wait for git: on this PC, with GitHub, and while it changes files
 RECENT = 8                                  # commits listed by "git log"
@@ -53,8 +56,21 @@ def run_tool(name, args, said="", front=None):
 # ---------------------------------------------------------------- what was asked
 
 
+def _names():
+    try:
+        return json.loads(NAMES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _sounds_like(name, least=0.6):
+    """Projects spelled nearly like this, closest first. least is how close, up to 1."""
+    names = {windows._plain(p.name): p for p in reversed(agents.project_folders())}
+    return [names[n] for n in difflib.get_close_matches(windows._plain(name), names, 3, least)]
+
+
 def phrase(words):
-    """(tool, input) for "git pull", "push snip to cal" and the like, else None. A name it doesn't know is Haiku's."""
+    """(tool, input) for "git pull", "push snip to cal" and the like, else None, which leaves it to Haiku."""
     words = re.sub(r"^get (?=(?:pull|push|status|fetch|log)\b)", "git ", words)     # how dictation hears it
     m = re.fullmatch(r"git (pull|push|status|fetch|log)(?: (?:in|on|for|from))?(?: (.+))?", words) or \
         re.fullmatch(r"(pull|push)(?: in)? (.+)", words)
@@ -63,22 +79,32 @@ def phrase(words):
     name = re.sub(r"^(?:my|the) | (?:project|folder|repo)$", "", m[2] or "")
     if not name or name == "this" and words not in ("pull this", "push this"):
         return "run_git", {"action": m[1], "project": None}
-    known = [p for p in agents.project_folders() if windows._plain(p.name) == windows._plain(name)]
-    return ("run_git", {"action": m[1], "project": known[0].name}) if known else None
+    heard = windows._plain(name)
+    known = [p for p in agents.project_folders() if windows._plain(p.name) == heard]
+    if known:
+        return "run_git", {"action": m[1], "project": known[0].name}
+    if re.match(r"-|(?:origin|upstream)\b|(?:main|master)$", name):     # part of the command
+        return None
+    git = words.startswith("git ")      # without it, "pull up notepad" isn't about a project
+    if heard in _names() or _sounds_like(name, 0.6 if git else 0.8) or git and actions.projects_called(name):
+        return "run_git", {"action": m[1], "project": name}     # _which asks if it isn't sure
+    return None
 
 
 def _which(name, front, said, verb, act, git=True):
     """act(folder) for the project they mean, or a card that asks when that isn't certain."""
     plain = windows._plain
     known = agents.project_folders()
+    heard, teach = plain(name or ""), False
     if name:
-        found = actions.projects_called(name)
+        learned = _names()
+        found = actions.projects_called(learned.get(heard, name))
         # Haiku can pick a project they didn't name, so git needs to hear the name or have been taught it
-        certain = bool(found) and plain(found[0].name) == plain(name) and (
-            not git or plain(name) in plain(said) or bool(corrections.replay(said)))
-        if not found:
-            names = {plain(p.name): p for p in reversed(known)}
-            found = [names[n] for n in difflib.get_close_matches(plain(name), names, 3, 0.6)]
+        certain = bool(found) and plain(found[0].name) == plain(learned.get(heard, name)) and (
+            not git or any(n in plain(said) for n in [plain(found[0].name)] + [
+                n for n, meant in learned.items() if meant == found[0].name]) or bool(corrections.replay(said)))
+        teach = not found or len(found) == 1    # part of several names stays a question
+        found = found or _sounds_like(name)
         nothing = Result(f"No project called “{name}”", ["It has to have been opened in VS Code before"], ok=False)
     else:
         code = agents.vscode_windows()
@@ -98,10 +124,18 @@ def _which(name, front, said, verb, act, git=True):
         return nothing
     if certain and len(found) == 1:
         return act(found[0])
+
+    def pick(folder):
+        result = act(folder)
+        if teach and heard != plain(folder.name):
+            with contextlib.suppress(OSError):
+                NAMES.write_text(json.dumps({**_names(), heard: folder.name}, ensure_ascii=False, indent=2), encoding="utf-8")
+                result.notes.append(f"“{name}” means {folder.name} from now on")
+        return result
     names = [p.name for p in found]
     label = lambda p: p.name if names.count(p.name) == 1 else f"{p.parent.name} › {p.name}"
     return Result(f"{verb} {names[0]}?" if len(found) == 1 else "Which project?", seconds=ASK_S,
-                  buttons=[(f"{verb} {label(p)}", lambda p=p: act(p)) for p in found[:MAX_FILES]])
+                  buttons=[(f"{verb} {label(p)}", lambda p=p: pick(p)) for p in found[:MAX_FILES]])
 
 # ---------------------------------------------------------------- git
 
@@ -387,7 +421,8 @@ def _terminals():
 
 def _open(folder, command=""):
     """Open a terminal there with the command typed. Never sends it."""
-    command = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", command).strip()    # a line break in it would be an Enter
+    command = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", command)     # a line break in it would be an Enter
+    command = actions.unquoted(command).strip()
     shell = ["powershell.exe", "-NoExit"] + (["-EncodedCommand", _typed(command)] if command else [])
     before, wt = _terminals(), shutil.which("wt")
     if wt:      # it takes ; as the end of a command

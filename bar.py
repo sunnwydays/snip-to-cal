@@ -1497,6 +1497,7 @@ class Bar:
         self.send(row.ask or row.title, row.call, local)
 
     def send(self, text, call=None, local=False):
+        text = actions.unquoted(text)
         wrong, self.correcting = self.correcting, None
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot

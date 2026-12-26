@@ -19,6 +19,7 @@ plans/
 todo.md
 .claude/worktrees/
 discord_names.json
+project_names.json
 ai_usage.json
 ai_usage.tmp
 ai_cache.json
