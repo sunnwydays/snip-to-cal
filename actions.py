@@ -1687,7 +1687,7 @@ CLIPBOARD = "{clipboard}"
 ON_SCREEN = re.compile(r"\bon (?:the |my |this )?screen\b|\bscreenshot\b", re.I)
 POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
 # What may be taken from the clipboard into each input, in characters
-CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000}
+CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000, "command": 1000}
 
 
 def clipboard_phrase(text):
@@ -1743,6 +1743,8 @@ def fill_clipboard(args, said):
     text, problem = clipboard_text()
     if problem:
         return None, Result(problem, ok=False)
+    if "command" in wanting and "\n" in text:
+        return None, Result("What you copied is more than one line", ["I can only type one command at a time."], ok=False)
     filled = dict(args)
     for key in wanting:
         value = text if key == "text" else " ".join(text.split())   # notes keep one item per line

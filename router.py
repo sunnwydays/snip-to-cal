@@ -19,6 +19,7 @@ import media
 import memory
 import muse
 import pcstats
+import repos
 import shortcuts
 import windows
 from actions import Result
@@ -167,6 +168,19 @@ TOOLS = [
     _tool("open_project", "Open or switch to one of their code projects (a folder) in VS Code. Also for a VS Code "
                           "window of or in a project. Never find_files or open_app for that.", strict=False,
           name={**STR, "description": "The project, spelled as in the project list if it is there"}),
+    _tool("run_git", "Git in one of their projects, done right away: pull, push, fetch (what is new on GitHub), status "
+                     "(what isn't committed or pushed yet) or log (recent commits). Only these plain commands: any "
+                     "other, or one with options, is open_terminal.", strict=False,
+          action={"type": "string", "enum": [*repos.ACTIONS]},
+          project={**OPT, "description": "The project, spelled as in the project list if it is there. null if they "
+                                         "name none"}),
+    _tool("open_terminal", "Open a terminal in one of their projects and type a command, which they check and send "
+                           "themselves. Only when they ask for a terminal, or for a command such as an install, a "
+                           "script or a commit.", strict=False,
+          project={**OPT, "description": "As in run_git"},
+          command={**STR, "description": "One line for Windows PowerShell 5.1 (; not &&), or '' for just the terminal. "
+                                         "Keep a commit message in their words. Branch names take hyphens, not "
+                                         "spaces: dark-mode"}),
     _tool("set_volume", "Set the volume to a level.", strict=False,
           level={"type": "integer", "description": "0 to 100"}),
     _tool("audio_info", "Show the audio output or microphone in use, its volume or mute state, or those connected.",
@@ -282,6 +296,10 @@ Examples:
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
 - "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"
+- "get the latest for snip to cal" -> run_git action "pull", project "snip-to-cal"
+- "what haven't I committed" -> run_git action "status", project null
+- "commit snip to cal with message fix the timer" -> open_terminal project "snip-to-cal", command "git add -A; git commit -m 'fix the timer'"
+- "open a terminal in snip to cal and type npm install" -> open_terminal project "snip-to-cal", command "npm install"
 - "what's 18% of 64" -> answer expression "0.18*64"
 - "capital of Australia" -> answer answer "Canberra"
 - "how much is a GO train to Kitchener" or "who won last night" -> search_web
@@ -481,6 +499,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return Result("I can’t do that yet", ok=False)
     if name in discord_chats.TOOLS:
         return discord_chats.run_tool(name, args)
+    if name in repos.TOOLS:
+        return repos.run_tool(name, args, words, front)
     if name == "ask_agent":
         return agents.ask_agent(**args)
     if name == "ask_screen":
@@ -611,7 +631,7 @@ THIS = r"(?:this|it|this window|the window)"
 
 
 def phrase_call(text):
-    """(tool, input) for set phrases about help, to-dos, the schedule, windows, projects, tabs, volume, audio devices, brightness,
+    """(tool, input) for set phrases about help, to-dos, the schedule, windows, projects, git, tabs, volume, audio devices, brightness,
     what is playing, the PC, the clipboard, Night light, timers, sums, undo and again, else None."""
     worked_out = actions.sum_phrase(text)
     if worked_out:
@@ -669,6 +689,9 @@ def phrase_call(text):
         match(r"open(?: up)?(?: my| the)? (.+?) project")
     if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
         return "open_project", {"name": m[1]}
+    git = repos.phrase(words)
+    if git:
+        return git
     if match(r"(?:go|switch) back(?: to (?:my |the )?(?:last|previous) window)?"):
         return "go_back", {}
     audio = actions.audio_phrase(words)
@@ -775,6 +798,7 @@ def nearly_ready(text, call=None):
             or name in ("read_notes", "read_schedule") and actions.has_list(name, args)
             or name == "pc_info" and (args.get("show", "usage") not in ("usage", "cpu", "gpu") or pcstats.prepared())
             or name == "control_media" and args.get("action", "info") == "info"
+            or name == "run_git" and args.get("action") in ("status", "log")
             or name == "app_volume" and not args.get("app")
             or name == "set_brightness" and args.get("level") is None and args.get("change") is None)
 
@@ -799,6 +823,7 @@ def card_size(text, call=None):
                  "tell_joke", "check_discord", "send_discord", "ai_usage")
             or name == "pc_info" and args.get("show", "usage") not in ("battery", "storage")
             or name == "close_tabs" and args.get("which") != "current"
+            or name == "run_git" and args.get("action") in ("status", "log")
             or name == "set_brightness" and args.get("level") is None and args.get("change") is None):
         return "list"
     if (name in ("show_clipboard", "list_reminders", "list_windows", "audio_info")

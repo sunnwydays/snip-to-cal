@@ -27,6 +27,8 @@ BANK = {
         ("close this tab",),
         ("close all my YouTube tabs", "close the YouTube tab"),
         ("open the snip to cal project", "open my snip to cal in VS Code"),
+        ("git status in snip to cal", "git pull snip to cal"),
+        ("open a terminal in snip to cal",),
     ],
     "Files and web": [
         ("find my ECE345 midterm", "find my resume"),

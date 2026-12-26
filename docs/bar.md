@@ -28,6 +28,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
 | "open the snip to cal project", "open my snip to cal in VS Code" | Opens that folder in VS Code, or switches to its window | No, unless the name is misheard |
+| "git pull", "push snip to cal", "git status in snip to cal", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is misheard |
+| "open a terminal in snip to cal and type npm install", "commit snip to cal with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
 | "close the YouTube tab" | Closes it, asking which if there are several | Yes |
@@ -230,6 +232,17 @@ Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only
 
 "Close this tab" presses Ctrl+W, also in VS Code, Notepad, Explorer and Terminal. "Close all tabs" closes the browser window, or every editor in VS Code. The card's undo arrow and "undo" press Ctrl+Shift+T.
 
+## Git and terminal
+
+Only plain pull, push, fetch, status and log run by themselves. Any other command, such as a commit, an install or a new branch, is typed into a new Windows Terminal window (PowerShell) and waits for your Enter.
+
+- **Which project:** the one you name, or the VS Code window you were in when you opened the bar. It knows folders that have been open in VS Code. If you didn't say the project's name and Haiku guessed it, a button asks first. Correcting a wrong guess teaches it, so it won't ask for those words again.
+- **Pull** only adds GitHub's commits on top of yours. If it would overwrite work you haven't committed, nothing changes and the card lists the files. "Undo" takes a pull back, unless you've since changed the same files or committed.
+- **When you and GitHub both have new commits**, it tries the merge without touching your files. If it would conflict, the card lists the files with **Open in VS Code**. If not, **Merge them** does it.
+- **Push** never forces and can't be undone. It pushes the current branch, only to the branch of the same name.
+- **Status** goes by the last fetch, so "git fetch" first shows what is new on GitHub.
+- **Signing in:** Jarvis never asks for a password. If GitHub wants one, the card opens a terminal with the command typed.
+
 ## Answers
 
 Plain sums and unit conversions ("what's 1,200 divided by 8", "square root of 144", "100 f to c") are worked out on the PC without Haiku. Sums said in other ways go to Haiku, which writes the formula for Python to work out, so the arithmetic is still right.
@@ -246,7 +259,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 **Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
 
-"Undo" covers only the latest request: window moves, desktop switches, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
+"Undo" covers only the latest request: window moves, desktop switches, git pulls, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 
 ## What "this" means
 
@@ -439,6 +452,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `corrections.py` | Saved corrections and the word list |
 | `windows.py` | Finds, switches to and moves windows |
 | `tabs.py` | Reads, switches to and closes browser tabs |
+| `repos.py` | Runs git in your projects, and types commands into a terminal |
 | `glass.py` | The frosted glass look and the result card |
 | `emoji_dll.py` | Loads `lib/libfribidi-0.dll`, so emoji made of several characters draw as one |
 | `calendar_events.py` | Signs in to Google Calendar and reads events from a screenshot or text |
