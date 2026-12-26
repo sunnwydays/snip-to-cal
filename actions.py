@@ -190,11 +190,19 @@ def exact_app(text):
     return next((n for n, _ in apps() if n.casefold() == phrase), None)
 
 
-def app_list(text):
-    """The apps' names if the request is just a list of them, e.g. "Notepad, Spotify and Brave", else None."""
+def open_list(text):
+    """The calls if the request is just a list of apps and bookmarks, e.g. "Notepad, Spotify and Gmail", else None."""
+    import bookmarks
     parts = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", app_phrase(text))
-    names = [exact_app(p) or nickname(p) for p in parts] if len(parts) > 1 else []
-    return list(dict.fromkeys(names)) if names and all(names) else None
+    calls = []
+    for part in parts if len(parts) > 1 else []:
+        app = exact_app(part) or nickname(part)
+        call = bookmarks.call(part) or (app and ("open_app", {"name": app}))
+        if not call:
+            return None
+        if call not in calls:
+            calls.append(call)
+    return calls or None
 
 
 def _nicknames():
@@ -1998,7 +2006,7 @@ def web_link(url):
     """The address to open, or None. Only http and https: other links can start programs."""
     url = url.strip().strip("<>")
     if not re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):      # no scheme; "localhost:3000" has a port, not one
-        url = "https://" + url
+        url = ("http://" if re.match(r"localhost\b", url, re.I) else "https://") + url
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""

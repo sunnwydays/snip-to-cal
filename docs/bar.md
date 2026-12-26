@@ -34,14 +34,17 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
 | "close the YouTube tab" | Closes it, asking which if there are several | Yes |
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
-| "Settings, Notepad and Brave" | Opens or switches to each | No for exact app names |
+| "Settings, Notepad and Gmail" | Opens or switches to each app or [bookmark](#bookmarks) | No for exact names |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one. Spaces, dashes, underscores and dots in names count as the same. Needs Everything running, and says so if it isn't | Yes |
 | "open my recipes folder", "open my resume" | Opens it if exactly one file or folder has that name; a git repo wins over other folders. Otherwise, and for programs and scripts, lists them | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
 | "search YouTube for ramen", "YouTube, ramen", "YouTube video about ramen" | Searches YouTube for your exact words. Works for any site in your [shortcuts](#shortcuts) | No |
 | "is it going to snow tomorrow" | Haiku opens a browser search for your words | Yes |
 | "open github.com" | Opens the website | No |
-| "open YouTube" | Opens the installed app if there is one, otherwise the website | Yes |
+| "Google Drive", "open YouTube", "localhost" | Opens that [bookmark](#bookmarks) in your default browser, even if an app has the same name | No |
+| "new Google Doc", "create a Google Sheet", "new slides" | Opens a blank one | No |
+| "bookmark this as circuits notes" | Saves the link you copied as a [bookmark](#bookmarks) | No for these forms |
+| "open Reddit" | A site with no bookmark: opens the installed app if there is one, otherwise the website | First time only |
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases |
 | "lock", "sleep", "hibernate" | Locks, sleeps or hibernates the PC | No for exact phrases |
 | "volume 25", "set the volume to 30" | Sets that level | No for these forms |
@@ -356,6 +359,18 @@ The name turns the shortcut on as a whole word. Add more with `"words": ["look u
 
 A site's name also works in a sentence: with one named Amazon, "search Amazon for a desk lamp" goes straight there. If the file has a mistake, a card says so the next time the bar opens.
 
+## Bookmarks
+
+Say or type a bookmark's name, with or without "open", and its website opens without Haiku. Only the whole name counts: "google drive shaft repair" is still a search.
+
+- **Built in:** Google (Drive, Docs, Sheets, Slides, Gmail, Calendar, Photos, Maps, Meet, Keep), ChatGPT, Gemini, the Claude website, YouTube, GitHub, Quercus, Acorn, Outlook, Dash, Amazon, ECE Pathmaker, and new Google Docs, Sheets and Slides.
+- **Localhost:** "localhost" is port 3000. "localhost 5127", or any other port, works too.
+- **Apps with the same name:** the bookmark wins. "Claude" is the app, and "Claude website" or "Claude in my browser" is the site.
+- **Add one:** copy the link, then say "bookmark this as circuits notes" or "save this link as circuits notes". "Undo" removes it. A name you already use opens the new link instead.
+- **Change them:** right-click the tray icon and choose **Edit bookmarks** (`bookmarks.json`). Each line is `"Google Drive, Drive": "https://drive.google.com"`, with other names after commas. Changes work as soon as you save. Once the file exists, it is the whole list.
+
+Haiku sees the names, not the addresses, so it can work out other wordings.
+
 ## Reminders
 
 A popup stays in the corner until you dismiss it, offers **Snooze 10 min**, and never takes keyboard focus. Waiting ones are saved in `reminders.json`, so they survive a restart; one that came due while the app was closed shows at the next start, marked late. They only pop up while the tray app runs and the PC is awake.
@@ -417,6 +432,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long cards stay | `ANSWER_S`, `LOOK_S` and `ASK_S` in `actions.py`, `CORNER_S` in `bar.py`, `LINGER_S` in `glass.py` |
 | Seconds before a Discord message is sent | `SEND_S` in `discord_chats.py` |
 | Shortcuts | `shortcuts.json`, or `DEFAULTS` in `shortcuts.py` for the built-in ones |
+| Bookmarks | `bookmarks.json`, or `DEFAULTS` in `bookmarks.py` for the built-in ones |
 | Examples on the "What can you do?" card | `phrases.py` |
 | Rows shown before you type | `START` in `suggest.py` |
 | Phrases that control the PC without Haiku | `SYSTEM_PHRASES` in `actions.py` |
@@ -438,6 +454,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `voice_commands.py` | Hears short commands on this PC with a small Vosk model while the bar is open |
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
+| `bookmarks.py` | Opens websites by name, and saves new ones |
 | `phrases.py` | The examples on the "What can you do?" card |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
 | `discord_chats.py` | Works out Discord requests, matches names, sends and checks |
@@ -464,7 +481,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md). Ho
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `discord_names.json`, `project_names.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `bookmarks.json`, `discord_names.json`, `project_names.json` and `words.txt` stay on this PC.
 
 `cards.jsonl` records how each answer went away, to show which ones stay too long or too short: its kind, where it was, its time limit, how long it was up and hovered, and how it ended (timeout, ×, esc, click away, voice, pinned, button or replaced). It never has what the card said, and skips Discord, Muse and the 1 second confirmations.
 

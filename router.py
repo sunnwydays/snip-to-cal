@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, set phrases for help, windows, tabs, volume,
-Night light, timers and undo, app names, nicknames, system controls, web addresses, searches of the web or one site,
+Night light, timers and undo, bookmarks, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import actions
 import agents
 import ai_usage
+import bookmarks
 import corrections
 import discord_chats
 import media
@@ -92,8 +93,14 @@ TOOLS = [
     _tool("read_schedule", "Show the user's planned day.",
           date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
           days={"type": "integer", "description": "1 to 7"}),
-    _tool("open_url", "Open a website in the browser. Only when no installed app is what they named.",
+    _tool("open_url", "Open a website in the browser. Only when no installed app or bookmark is what they named.",
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
+    _tool("open_bookmark", "Open one of their bookmarks, a website they open by name.", strict=False,
+          name={**STR, "description": "Exact name from their bookmarks"}),
+    _tool("save_bookmark", "Save a website as a bookmark. Only when they say bookmark, or to save a link under a name.",
+          strict=False,
+          name={**STR, "description": "What they want to call it"},
+          url={**STR, "description": "The address they said, or {clipboard}"}),
     _tool("control_pc", "Volume, media playback, locking, sleeping or hibernating this PC. Not shutting down or restarting, and "
                         "not an exact volume level, one app's volume or brightness.",
           action={"type": "string", "enum": actions.SYSTEM_ACTIONS}),
@@ -316,7 +323,9 @@ Examples:
 - "copy the text from that image" -> copy_text
 - "find the file I copied the name of" -> find_files any_of ["{clipboard}"]
 - "open my resume" -> find_files (a file, not an app)
-- "open YouTube", with no YouTube app in the list -> open_url "https://www.youtube.com"
+- "open Reddit", with no Reddit app or bookmark in the lists -> open_url "https://www.reddit.com"
+- "pull my Google Drive up for me" -> open_bookmark name "Google Drive"
+- "make this link a bookmark called circuits notes" -> save_bookmark name "circuits notes", url "{clipboard}"
 - "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
 - "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
 - "let me see my buy list on Dash" -> open_dash category "Buy"
@@ -464,6 +473,7 @@ def ask_haiku(text, fix=None, examples=True, row=None):
     cats = [c["name"] for c in actions.categories(wait=False) if c.get("writable") or c.get("readable")]
     changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
+              f"Their bookmarks: {'; '.join(bookmarks.names())}\n"
               f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
               f"Now: {now:%A %Y-%m-%d %H:%M}\nPast days: "
               + ", ".join(f"{now - dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(1, 8)) + "\nComing days: "
@@ -530,6 +540,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return Result("I can’t do that yet", ok=False)
     if name in discord_chats.TOOLS:
         return discord_chats.run_tool(name, args)
+    if name in ("open_bookmark", "save_bookmark"):
+        return getattr(bookmarks, name)(**args)
     if name in repos.TOOLS:
         return repos.run_tool(name, args, words, front)
     if name == "ask_agent":
@@ -769,7 +781,7 @@ def _direct(text):
         return [copied], None
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
-    said = phrase_call(text) or actions.dash_phrase(text)
+    said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) or bookmarks.call(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -779,9 +791,9 @@ def _direct(text):
     app = actions.exact_app(text)
     if app:
         return [("open_app", {"name": app})], None
-    several = actions.app_list(text)
+    several = actions.open_list(text)
     if several:
-        return [("open_app", {"name": name}) for name in several], None
+        return several, None
     if actions.snip_phrase(text):
         return [("copy_text", {})], None
     action = actions.system_phrase(text)
@@ -811,7 +823,7 @@ def shows_itself(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
-        calls[0][0] in ("search_web", "open_url", "set_volume", "set_night_light", "go_back", "move_windows",
+        calls[0][0] in ("search_web", "open_url", "open_bookmark", "set_volume", "set_night_light", "go_back", "move_windows",
                         "switch_desktop", "start_timer")
         or calls[0][0] == "set_brightness" and any(calls[0][1].get(k) is not None for k in ("level", "change"))
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)

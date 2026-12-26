@@ -21,7 +21,7 @@ DATED = re.compile(r"\d|\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|
                    r"september|october|november|december|next|last|weekend|yesterday)\b", re.I)
 # Text inputs that only ever name something fixed. Any other text in a call, for new tools too, keeps it from
 # being replayed.
-NAMES = {("open_app", "name"), ("close_app", "name"), ("read_notes", "category"), ("list_windows", "app"),
+NAMES = {("open_app", "name"), ("close_app", "name"), ("read_notes", "category"), ("list_windows", "app"), ("open_bookmark", "name"),
          ("close_tabs", "match"), ("open_project", "name"), ("run_git", "project"),
          ("open_terminal", "project"), ("pin_window", "name"),
          ("set_audio_device", "name"), ("app_volume", "app"), ("control_media", "app")}

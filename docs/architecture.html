@@ -196,13 +196,14 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <li><i>2</i><b>A saved correction for the same words</b><q>what’s cooking</q></li>
 <li><i>3</i><b>A clipboard phrase</b><q>google this</q></li>
 <li><i>4</i><b>A set phrase for windows, tabs, volume, timers or undo</b><q>close this window</q></li>
-<li><i>5</i><b>A learned nickname</b><q>vscode</q></li>
-<li><i>6</i><b>An exact app name</b><q>notepad</q></li>
-<li><i>7</i><b>“Copy text”</b><q>copy text</q></li>
-<li><i>8</i><b>A PC control</b><q>mute</q></li>
-<li><i>9</i><b>A web address</b><q>github.com</q></li>
-<li><i>10</i><b>A search of one site</b><q>search YouTube for ramen</q></li>
-<li><i>11</i><b>A web search</b><q>google best ramen</q></li>
+<li><i>5</i><b>A bookmark’s name</b><q>Google Drive</q></li>
+<li><i>6</i><b>A learned nickname</b><q>vscode</q></li>
+<li><i>7</i><b>An exact app name</b><q>notepad</q></li>
+<li><i>8</i><b>“Copy text”</b><q>copy text</q></li>
+<li><i>9</i><b>A PC control</b><q>mute</q></li>
+<li><i>10</i><b>A web address</b><q>github.com</q></li>
+<li><i>11</i><b>A search of one site</b><q>search YouTube for ramen</q></li>
+<li><i>12</i><b>A web search</b><q>google best ramen</q></li>
 </ol>
 <div class="down">Nothing matched</div>
 <div class="box ai pick"><b>The AI picks a tool and fills in its details</b><p>It gets your words, the list of tools, your app names, your Dash categories, the date, your word list and your last 30 corrections. It has to pick a tool; it can’t reply in text. If nothing fits, it picks “can’t do”.</p></div>
@@ -216,7 +217,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="traces"><div class="trace"><h3>“mute” <span class="how now">Right away</span><span class="tag"></span></h3>
 <ol class="chain">
 <li class="you"><b>“mute”</b><span>Your words</span></li>
-<li class="now"><b>Check 8</b><span>A PC control</span></li>
+<li class="now"><b>Check 9</b><span>A PC control</span></li>
 <li class="run"><b>Presses the mute key</b><span>Nothing goes to the AI</span></li>
 </ol>
 </div>
@@ -316,7 +317,7 @@ td:first-child{white-space:normal}td:first-child code{white-space:nowrap}th,td{p
 <div class="box main dark"><code>router.py</code><p>Decides what you meant.</p><span class="disk"><code>bar.jsonl</code> requests and failures, except Muse and Discord</span></div>
 <div class="help"><div class="box "><code>corrections.py</code><p>Saves and replays what you meant.</p><span class="disk"><code>corrections.json</code> what you said, what it did, what you meant<br><code>words.txt</code> names dictation gets wrong. You write this one</span></div><div class="box "><code>agents.py</code><p>Fills in questions for Claude, Codex and Antigravity.</p></div></div>
 <div class="down">A tool and its details</div>
-<div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps</span></div>
+<div class="box main"><code>actions.py</code><p>Does it: apps, files, web, PC, clipboard, calendar, Dash.</p><span class="disk"><code>nicknames.json</code> what you call your apps<br><code>bookmarks.json</code> websites you open by name</span></div>
 <div class="help"><div class="box "><code>screen.py</code><p>Reads the screen and answers questions about it.</p></div><div class="box "><code>windows.py</code><p>Finds, switches to and closes windows.</p></div><div class="box "><code>reminders.py</code><p>Keeps the popup reminders.</p><span class="disk"><code>reminders.json</code> popups still to come</span></div></div>
 <div class="down">A result</div>
 <div class="box now main alone"><b>Back to <code>bar.py</code></b><p>Shows the card.</p></div>

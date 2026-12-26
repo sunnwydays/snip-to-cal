@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 import actions
 import agents
+import bookmarks
 import corrections
 import discord_chats
 import muse
@@ -111,6 +112,18 @@ def app_rows(text, limit=MAX_APPS):
     return (rows + [app_row(f[-1]) for f in sorted(found)])[:limit]
 
 
+def bookmark_row(name, url):
+    where = re.sub(r"^https?://(?:www\.)?|/$", "", url)
+    return Row(WEB, name, where, call=("open_bookmark", {"name": name}))
+
+
+def bookmark_rows(text):
+    """(the bookmark that is all of the text, others that start with it), as rows."""
+    found = bookmarks.find(text)
+    return ([bookmark_row(*found)] if found else [],
+            [bookmark_row(*b) for b in bookmarks.starting(text) if not found or b[0] != found[0]])
+
+
 def correction_rows(wrong, text):
     """What was said and done, then the correction being typed."""
     fix = corrections.chain(wrong)
@@ -136,6 +149,8 @@ def shortcut_rows(shortcut, text, typed=""):
     phrase = actions.app_phrase(full)
     apps = app_rows(full)
     exact = [a for a in apps if a.app.casefold() == phrase or a.app == actions.nickname(phrase)]
+    if s.kind == "url":     # "google drive"
+        exact = bookmark_rows(full)[0] + exact
     return exact + [row] + [a for a in apps if a not in exact] + [ask]
 
 
@@ -202,8 +217,11 @@ def typed_rows(text):
     hint = [Row(shortcut.icon, shortcut.label, "Space", shortcut=shortcut)] if shortcut else []
     # Enter must run what was meant or commanded, not an app or search row
     if corrections.replay(text) or actions.system_phrase(text) or actions.clipboard_phrase(text) \
-            or actions.snip_phrase(text) or router.phrase_call(text):
+            or actions.snip_phrase(text) or router.phrase_call(text) or bookmarks.save_phrase(text):
         return [Row(ASK, text, "Ask", ask=text)] + hint + [web]
+    named, close = bookmark_rows(text)
+    if named:
+        return named + hint + app_rows(text) + close + [Row(ASK, text, "Ask", ask=text), web]
     site = shortcuts.site_search(text)
     if site:    # an app can still be meant: "youtube music"
         s, words = site
@@ -214,7 +232,7 @@ def typed_rows(text):
         return [web]
     ask = [Row(ASK, text, "Ask", ask=text)]
     # Enter on a whole word, such as "youtube", still asks
-    return app_rows(text) + (ask + hint if word else hint + ask) + [web]
+    return app_rows(text) + (ask + hint + close if word else hint + close + ask) + [web]
 
 
 def file_row(path):

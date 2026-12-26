@@ -35,6 +35,8 @@ BANK = {
         ("google best ramen near campus", "search for cheap flights to Vancouver"),
         ("search YouTube for lofi beats", "YouTube how to solder"),
         ("is it going to snow tomorrow", "when is the next full moon"),
+        ("open Google Drive", "open YouTube", "new Google Doc"),
+        ("bookmark this as my notes",),
         ("open github.com",),
     ],
     "Virtual desktops": [

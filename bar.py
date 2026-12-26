@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw
 import actions
 import agents
 import ai_usage
+import bookmarks
 import corrections
 import discord_chats
 import muse
@@ -1014,9 +1015,10 @@ class Bar:
         if speak and not fixing and self.dictating is None:
             self.dictate()
         self.root.after(READY_MS, self.get_ready)
-        problem = shortcuts.take_problem()
-        if problem:
-            self.show_card(actions.Result("shortcuts.json has a mistake", [problem], ok=False, seconds=12))
+        for file in (shortcuts, bookmarks):
+            problem = file.take_problem()
+            if problem:
+                self.show_card(actions.Result(f"{file.FILE.name} has a mistake", [problem], ok=False, seconds=12))
 
     def get_ready(self):
         """Do the slow parts of likely requests while you are still talking."""
@@ -1570,7 +1572,7 @@ class Bar:
         hold = not wrong and not asking_muse and not discord and router.nearly_ready(text, call)
         self._quick_control = control in actions.KEYS or hold
         # An agent takes focus straight from the bar, so the bar has to keep it until then
-        stay = call[0] in ("open_app", "open_url", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
+        stay = call[0] in ("open_app", "open_url", "open_bookmark", "search_web", "find_files") if call else bool(self.asked or MAY_LIST_FILES.search(text))
         stay = not asking_muse and not discord and (stay or self._quick_control)
         # Haiku takes long enough that you've moved on, so its card never starts where the bar was
         corner = asking_muse or bool(wrong) or router.needs_haiku(text, call)
