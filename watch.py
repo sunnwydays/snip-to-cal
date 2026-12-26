@@ -1,12 +1,15 @@
 """Waits for something on the screen to finish, then tells you: "tell me when this is done".
 
-The extension in Brave reads web pages, so a chat can be in a tab you aren't looking at. Anything else is watched as a
-picture of its window (watch_window.py), and watch_signs.py decides when it's over. All of it stays on this PC.
+The extension in Brave reads web pages, so a chat can be in a tab you aren't looking at. A download is watched in its
+folder (downloads.py), a terminal by its text, and anything else as a picture of its window (watch_window.py), where
+watch_signs.py decides when it's over. All of it stays on this PC.
 Each watch is a thread that only sets plain values. watch_cards.py draws them.
 """
 import contextlib
+import ctypes
 import random
 import re
+import subprocess
 import threading
 import time
 import uuid
@@ -16,6 +19,7 @@ import win32gui
 import win32process
 
 import actions
+import downloads
 import muse
 import pcstats
 import tabs
@@ -43,7 +47,8 @@ SPLIT = re.compile(r"\s+[-–—|·]\s+")
 OLD_EXTENSION = "The original Muse tab closed."         # one from before this only sees openTab, and says this
 NOT_NOW = "Still waiting for Muse."
 
-KEEP, PICK, GONE = "keep watching", "pick another spot", "gone"       # what can still be done about some news
+# what can still be done about some news
+KEEP, PICK, OVER, GONE = "keep watching", "pick another spot", "only open it", "nothing"
 
 running = []            # every Watch you haven't stopped, oldest first
 pick = lambda: None     # bar.py's: lets you drag a box, and gives it in real pixels, or None if you changed your mind
@@ -56,7 +61,7 @@ class News:
     line: str = ""
     good: bool = True
     final: bool = True      # it's over, unless you say to keep watching
-    then: str = KEEP        # KEEP, PICK if it can't go on without a new box, or GONE if there is nothing left to see
+    then: str = KEEP        # KEEP, PICK if it can't go on without a new box, OVER, or GONE if there is nothing left to see
     picture: object = None
 
 
@@ -75,6 +80,8 @@ def _long(seconds):
 class Watch:
     until = "done"
     same = None         # two with the same one of these watch the same thing
+    opens = "Open"      # the button that goes to it
+    also = ""           # what else you may call it
 
     def __init__(self, name):
         self.id, self.name, self.began = uuid.uuid4().hex, name, time.time()
@@ -438,6 +445,42 @@ class Terminal(Judged):
         return win32gui.GetForegroundWindow() == self.hwnd
 
 
+class Download(Watch):
+    """A file that a browser is downloading."""
+
+    goal = "until it has downloaded"
+    opens, also = "Show in folder", "download"
+
+    def __init__(self, path):
+        info = path.stat()
+        super().__init__(downloads.name(path) or "the download")
+        self.path, self.file, self.same = path, info.st_ino, ("download", info.st_ino)
+        self.written, self.written_at, self.missing = info.st_mtime, 0, 0
+
+    def _look(self):
+        found = downloads.find(self.file, self.path)
+        self.missing = 0 if found else self.missing + 1
+        if not found:
+            return News("The download is gone", f"{self.name} was cancelled, or moved", good=False, then=GONE) \
+                if self.missing == 3 else None
+        self._saw(True)
+        self.path, self.name, info = found, downloads.name(found) or self.name, found.stat()
+        if not downloads.unfinished(found):
+            return News("Downloaded", f"{self.name} · {downloads.size(info.st_size)}", then=OVER)
+        if info.st_mtime != self.written:       # not its size, as it can be filled in from several places at once
+            self.written, self.written_at = info.st_mtime, self.clock
+        quiet = self.clock - self.written_at
+        self.trouble = f"Nothing has come in for {_long(quiet)}" if quiet > LOST_S else ""
+
+    def show(self):
+        """In its folder. Opening it could run it."""
+        if not self.path.exists():
+            return False
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)       # so Explorer can come to the front
+        subprocess.Popen(f'explorer /select,"{self.path}"')
+        return True
+
+
 def _topic(title, name):
     """"Poem" of "Poem - Claude"."""
     parts = SPLIT.split(title)
@@ -458,6 +501,9 @@ def watch(what="", until="done", front=None):
     until, what = until if until in ("done", "changes") else "done", what or ""
     hwnd = windows.current(front)
     chat = _chat_named(what)
+    files = downloads.going() if until == "done" and "download" in what.lower() else []
+    if files:
+        return _started(*map(Download, files[:4]))
     if chat == "Claude" and re.search(r"\bcode\b", what, re.I):
         if not hwnd or win32gui.GetClassName(hwnd) not in watch_window.TERMINALS:
             return Result("Claude Code tells you by itself", ["You get an alert here when it’s done or needs you"])
@@ -474,18 +520,21 @@ def watch(what="", until="done", front=None):
 CHANGED = "It is waiting for something, until you press Stop"
 
 
-def _started(found):
-    before = [w for w in running if w.same and w.same == found.same]
-    found.start()
+def _started(*found):
+    before = [w for w in running if w.same and w.same in [f.same for f in found]]
+    for w in found:
+        w.start()
     for w in before:        # you asked twice
         w.stop()
+    names = ", ".join(w.name for w in found)
 
     def undo():
-        found.stop()
-        return Result("Stopped watching", [found.name], undid=CHANGED, logged="Stopped watching")
+        for w in found:
+            w.stop()
+        return Result("Stopped watching", [names], undid=CHANGED, logged="Stopped watching")
     # no card of its own: the one in the corner is the answer. A name can be the title of a page, so it isn't logged
-    return Result(f"Waiting for {found.name}", [found.goal], seconds=3, changed=CHANGED, undo=undo, shows_itself=True,
-                  reminder=found.id, logged=f"Watching a {type(found).__name__}")
+    return Result(f"Waiting for {names}", [found[0].goal], seconds=3, changed=CHANGED, undo=undo, shows_itself=True,
+                  reminder=found[0].id, logged=f"Watching a {type(found[0]).__name__}")
 
 
 def _box_button(until):
@@ -552,10 +601,12 @@ def _window(hwnd, until):
                 later = ask(tab=page["tab"])
                 if "size" in later and (_busy(later) or later["size"] != page["size"]):
                     return _started(Page(later, by_text=not _busy(later)))
-                return _not_replying(name, until)
+                if not downloads.going():
+                    return _not_replying(name, until)
         elif page and re.search(rf"\b(?:{'|'.join(map(re.escape, CHATS.values()))})\b", windows.title(hwnd, 999)) and until == "done":
             return _no_extension(page, until)
-        return draw(until)
+        files = downloads.going() if until == "done" else []
+        return _started(*map(Download, files[:4])) if files else draw(until)
     if win32gui.GetClassName(hwnd) in watch_window.TERMINALS:
         with contextlib.suppress(Exception):
             import uiautomation as auto
@@ -618,8 +669,7 @@ def stop_watching(what=None):
     if not running:
         return Result("I’m not waiting for anything", ok=False)
     word = windows._plain(_chat_named(what or "") or what or "")
-    names = [(w, windows._plain(w.name)) for w in running]
-    found = [w for w, name in names if word in name or name and name in word]
+    found = [w for w in running if any(word in name or name in word for name in (windows._plain(w.name), w.also) if name)]
     if not found and len(running) > 1:      # "the render": its card has a Stop button for each
         return show_watches()
     found = found or list(running)
@@ -655,8 +705,9 @@ _CHAT = rf"(?:{'|'.join([*(re.escape(name.lower()) for name in CHATS.values()), 
 _THING = (rf"(?:this|that|it|(?:the |my )?{_CHAT}(?:['’]s)?(?: code)?(?: {_NOUN})?|"
           rf"(?:the|my|this|that|these|those)(?: [\w-]+){{0,2}}? {_NOUN})")
 _DOING = r"(?: (?:with )?(?:this|that|it|me|\w+ing)){0,2}"         # "done uploading that", "finished with this"
-_IS_OVER = (r"(?:(?:is|are|gets|has|have)(?: all| fully| finally| been)*(?: (?:done|finished|complete|completed|ready|over|through|"
-            r"loaded|uploaded|downloaded|installed|rendered|exported|compiled|built|replied|responded|answered|stopped|failed))|"
+_OVER = (r"(?:done|finished|complete|completed|ready|over|through|loaded|uploaded|downloaded|installed|rendered|exported|compiled|"
+         r"built|replied|responded|answered|stopped|failed)")
+_IS_OVER = (rf"(?:(?:is|are|gets|has|have)(?: all| fully| finally| been)*(?: {_OVER})|"
             r"finish(?:es)?|completes?|ends|stops|loads|replies|responds|answers|fails|crashes|comes? back)")
 _CHANGES = r"(?:changes|updates|moves|has changed|is different|gets updated)"
 _HERE = r"(?: (?:here|on here|on (?:this|the|my) (?:page|screen|site|window)|in (?:this|the) (?:app|window|page)))?"
@@ -680,7 +731,7 @@ def phrase(text):
     """(tool, input) for the usual ways to ask for this, else None."""
     words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", " ", text.lower()).split())
     words = re.sub(r"^(?:(?:hey|ok|okay|so|please|jarvis|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
-    words = re.sub(r"['’]s (?=(?:all |fully |finally )?(?:done|finished|complete|ready|over|loaded|changed)\b)", " is ", words)
+    words = re.sub(rf"['’]s (?=(?:all |fully |finally )?(?:{_OVER}|changed)\b)", " is ", words)
     for patterns, until in (_ENDS, "done"), (_CHANGE, "changes"):
         for m in filter(None, (p.fullmatch(words) for p in patterns)):
             found = m.groupdict()
@@ -689,7 +740,11 @@ def phrase(text):
                 if not app:
                     continue
             what = app or found["what"]
-            return "watch", {"what": "this" if what in ("it", "that", "something", "anything") else what, "until": until}
+            if what in ("it", "that", "something", "anything"):
+                what = "this"
+            if what == "this" and "download" in words:      # "when it's downloaded"
+                what = "the download"
+            return "watch", {"what": what, "until": until}
     if m := _STOP.fullmatch(words):
         what = m["what"] or m["which"]
         return "stop_watching", {"what": None if what in ("this", "that", "it", "everything", "for me") else what}

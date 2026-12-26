@@ -132,7 +132,7 @@ class WatchCards:
                 go = lambda w=w: self._open(w)
                 if news.picture:
                     card.buttons([(_whole(news.picture), go)])
-                buttons = [("Open", go)] if news.then != watch.GONE else []
+                buttons = [(w.opens, go)] if news.then != watch.GONE else []
                 if news.final and news.then == watch.KEEP:
                     buttons.append(("Keep watching", lambda w=w: self._keep(w)))
                 if news.then == watch.PICK:
