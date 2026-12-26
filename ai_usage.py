@@ -1507,16 +1507,16 @@ def find_session_hwnd(session: dict, win_list: list[dict] | None = None) -> int 
         title = str(w.get("title") or "")
         score = 0
 
-        if provider.startswith("antigravity_") and source not in ("VS Code", "CLI"):
-            if exe == "antigravity.exe":
+        if provider.startswith("antigravity_") and source != "CLI":
+            # The VS Code extension keeps its chats in the app's folder, so the hook calls both of them "App"
+            if exe == "antigravity.exe" and source != "VS Code":
                 if ag_title:
                     score = max(score, _score_ag_title(title, ag_title))
                 if specific:
                     score = max(score, _score_ag_title(title, project))
                 if score == 0:
                     score = 40
-        elif provider.startswith("antigravity_") and source == "VS Code":
-            if exe in _VSCODE_EXES:
+            elif exe in _VSCODE_EXES:
                 ws = _strip_editor_suffix(title, _VSCODE_SUFFIX_RE)
                 if ws:
                     if specific and ws.lower() == project.lower():
@@ -1527,6 +1527,8 @@ def find_session_hwnd(session: dict, win_list: list[dict] | None = None) -> int 
                     score = 60
                 if score == 0 and not specific and not cwd:
                     score = 30
+                if source != "VS Code":     # an app window showing this chat is surer than a folder's name
+                    score -= 35
         elif provider.startswith("antigravity_") and source == "CLI":
             if exe in _TERMINAL_EXES:
                 if (specific and _title_has_token(title, project)) or (cwd and cwd.lower() in title.lower()):

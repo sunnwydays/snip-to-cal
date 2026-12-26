@@ -2584,7 +2584,13 @@ class Bar:
 
     def _open_ai_alert(self, alert):
         self._dismiss_ai_alert(alert)
-        threading.Thread(target=ai_usage.focus_session, args=(alert,), daemon=True).start()
+
+        def work():
+            if not ai_usage.focus_session(alert):
+                self.root.after(0, lambda: self.show_card(actions.Result(
+                    f"Couldn't find the {alert['provider_label']} window",
+                    [f"No open window matches {alert['project']}"], ok=False)))
+        threading.Thread(target=work, daemon=True).start()
 
     def refresh_ai_cache_bg(self, min_age_s=60):
         def work():
