@@ -8,6 +8,7 @@ import contextlib
 import ctypes
 import json
 import logging
+import re
 import sys
 import threading
 import time
@@ -37,13 +38,16 @@ WINDOWS = ("minimize", "minimize this", "maximize", "maximize this", "full scree
 DESKTOPS = ("next desktop", "previous desktop", "move this to the next desktop", "move this to the previous desktop",
             *(f"{go} desktop {n}" for go in ("switch to", "go to", "move this to") for n in ("one", "two", "three")))
 CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "today's schedule", "buy list", "media",
-         "what's playing", "battery", "PC stats", "clipboard", "volume mixer", "copy text")
+         "what's playing", "clipboard", "volume mixer", "copy text",
+         "PC", "my PC", "PC usage", "PC stats", "PC info", "PC specs", "my computer", "computer usage", "computer resources",
+         "CPU", "CPU usage", "memory", "memory usage", "RAM", "RAM usage", "what's using my memory", "what's using my RAM",
+         "what's using my CPU", "battery", "battery life", "storage", "disk space", "disk usage")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
 # How a phrase sounds in words the model knows, where that differs
 SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
-          "unpin this": ("un pin this", "on pin this"), "PC stats": ("p c stats",)}
+          "unpin this": ("un pin this", "on pin this")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
 QUIET_MS = 200          # this much quiet ends a command
 LONGER_MS = 500         # and this much one of CARDS or APPS, which often start a longer request: "to do, email Alex"
@@ -61,7 +65,7 @@ class Ear:
     def __init__(self):
         import vosk
         vosk.SetLogLevel(-1)
-        self._phrases = {sound: phrase for phrase in PHRASES for sound in SOUNDS.get(phrase, (phrase,))}
+        self._phrases = {sound: phrase for phrase in PHRASES for sound in _sounds(phrase)}
         self._vosk = vosk.KaldiRecognizer(vosk.Model(str(MODEL)), RATE, json.dumps([*self._phrases, "[unk]"]))
         self.reset()
         self.hear(bytes(RATE))      # the first time is slow
@@ -227,6 +231,11 @@ class Listener:
                     phrase = ear.hear(chunk)
                     if phrase and self._on:
                         self._heard(phrase)
+
+
+def _sounds(phrase):
+    said = phrase.lower()
+    return SOUNDS.get(phrase) or {said, re.sub(r"\b(?:pc|cpu)\b", lambda m: " ".join(m[0]), said)}
 
 
 def install():

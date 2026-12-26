@@ -91,7 +91,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 **To speak,** tap the hotkey: the bar opens and starts Wispr Flow. Stop it with a second tap or its own shortcut, and the text is sent as soon as it arrives. Wispr Flow is cancelled whenever the bar closes, and when you send something by typing or clicking instead: what it heard is dropped, and no other window gets the Esc that does it. Turning a shortcut on leaves it listening, so you can say the rest. When Wispr Flow isn't running, the bar just opens.
 
-**Short commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, a small model on this PC also listens for a fixed list of about 120 phrases. Say just one, stop, and it runs without a second tap; Wispr Flow is dropped.
+**Short commands** don't wait for Wispr Flow, which often isn't listening yet when you say one. While the bar is open, a small model on this PC also listens for a fixed list of about 140 phrases. Say just one, stop, and it runs without a second tap; Wispr Flow is dropped.
 
 | Kind | For example |
 | --- | --- |
@@ -99,7 +99,8 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | Screen | "night light on", "turn off the night light", "brighter", "brightness down" |
 | Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back" |
 | Desktops | "next desktop", "switch to desktop two", "move this to the next desktop" |
-| Cards | "to do", "schedule", "buy list", "what's playing", "battery", "clipboard", "copy text" |
+| Cards | "to do", "schedule", "buy list", "what's playing", "clipboard", "copy text" |
+| PC | "my PC", "PC usage", "CPU", "memory", "what's using my RAM", "battery", "storage", "PC specs" |
 | Apps | "open Discord", "open Spotify", "open Notepad", "open Settings", "open Brave" |
 
 Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "pause" already runs it. Cards and apps wait for half a second, so "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.

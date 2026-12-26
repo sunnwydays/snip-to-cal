@@ -1177,14 +1177,14 @@ def pc_info_phrase(words):
                 match(rf"how much {thing} (?:am i using|is (?:being )?used|is in use|do i have left|is left)") or \
                 match(rf"what(?:'s| is) (?:using|eating|hogging|taking)(?: up)?(?: all)?(?: of)?(?: my| the)? {thing}"):
             return call(show)
-    if match(rf"{ask}(?:{pc}|system) (?:usage|stats|performance)|how(?:'s| is) my {pc}(?: doing)?|"
+    if match(rf"{ask}(?:{pc}|system) (?:usage|stats|performance|resources|info)|{ask}{pc}|how(?:'s| is) my {pc}(?: doing)?|"
              rf"{ask}(?:ram and cpu|cpu and ram)(?: usage)?"):
         return call("usage")
     if match(rf"{ask}(?:{pc}(?:'s)? |system )?specs|what are the specs of (?:my|this) {pc}"):
         return call("specs")
     if match(rf"{ask}battery(?: level| percentage| life)?|how much battery (?:do i have(?: left)?|is left)"):
         return call("battery")
-    if match(rf"{ask}(?:storage|disk space|free space)|"
+    if match(rf"{ask}(?:storage|disk space|disk usage|free space)|"
              r"how much (?:storage|disk space|space) (?:do i have(?: left)?|is left)"):
         return call("storage")
     return None
