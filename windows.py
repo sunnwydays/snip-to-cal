@@ -72,11 +72,18 @@ def _elsewhere(hwnd):
 
 def _same_program(path, program):
     """Whether a window's program is the one in the Start menu. Some apps (Wispr Flow, Slack) start through a
-    launcher of the same name, one folder above an "app-1.2.3" folder that holds the real one."""
+    launcher of the same name, one folder above an "app-1.2.3" folder that holds the real one. Autodesk's
+    FusionLauncher.exe and Fusion360.exe are in folders side by side, each named by a long version code."""
     path, program = os.path.normcase(path), os.path.normcase(program)
     if not program.endswith(".exe"):
         return False
     folder = os.path.dirname(path)
+    launcher = re.fullmatch(r"(.+)launcher\.exe", os.path.basename(program))
+    if launcher and os.path.basename(path).startswith(launcher[1]):
+        home = os.path.dirname(program)
+        if os.path.dirname(folder) == os.path.dirname(home) and \
+                all(re.fullmatch(r"[0-9a-f]{32,}", os.path.basename(f)) for f in (folder, home)):
+            return True
     return path == program or (os.path.basename(path) == os.path.basename(program)
                                and os.path.basename(folder).startswith("app-")
                                and os.path.dirname(folder) == os.path.dirname(program))
