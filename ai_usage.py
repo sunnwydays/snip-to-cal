@@ -1,8 +1,8 @@
 """Standalone AI usage checker (Claude, Codex, Antigravity) and agent alert reader.
 
 Reads Antigravity live via `agy usage --json`, Codex from its newest session rate_limits
-snapshot, and Claude Code from recent local JSONL logs calibrated by ai_usage.json
-(snapping straight to 0% whenever a rejected quotaLimits record is logged).
+snapshot, and Claude Code live from Anthropic using its saved login, falling back to
+an estimate from local JSONL logs calibrated by ai_usage.json.
 Agent alerts come from ~/.claude/claude-status/*.json and yield while ai-usage-tracker runs.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 
 import windows
@@ -484,6 +485,41 @@ def _parse_claude_file(path: Path, st_mtime_ns: int, st_size: int):
     return result
 
 
+CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_LIVE_MIN_S = 60
+CLAUDE_LIVE_KEEP_S = 900
+_CLAUDE_LIVE: dict[str, tuple[float, float, dict | None]] = {}  # path: (tried, got, windows)
+
+
+def _fetch_claude_live(cred_path: Path) -> dict | None:
+    """Account-wide usage as {'5h': (used_pct, resets_at), '7d': ...}, or None.
+
+    Only reads Claude Code's token: refreshing it here could log Claude Code out.
+    """
+    now = time.time()
+    tried, got, last = _CLAUDE_LIVE.get(str(cred_path), (0.0, 0.0, None))
+    if now - tried >= CLAUDE_LIVE_MIN_S:
+        tried = now
+        try:
+            oauth = json.loads(cred_path.read_text(encoding="utf-8"))["claudeAiOauth"]
+            if float(oauth.get("expiresAt") or 0) / 1000 > now:
+                req = urllib.request.Request(CLAUDE_USAGE_URL, headers={
+                    "Authorization": f"Bearer {oauth['accessToken']}",
+                    "anthropic-beta": "oauth-2025-04-20",
+                })
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    data = json.load(resp)
+                last = {
+                    key: (float(data[name]["utilization"]), _parse_iso_ts(data[name].get("resets_at")))
+                    for key, name in (("5h", "five_hour"), ("7d", "seven_day"))
+                }
+                got = now
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        _CLAUDE_LIVE[str(cred_path)] = (tried, got, last)
+    return last if now - got < CLAUDE_LIVE_KEEP_S else None
+
+
 def _read_claude(
     claude_root: str | Path | None = None,
     now_ts: int | None = None,
@@ -500,6 +536,14 @@ def _read_claude(
         "resets_7d_at": None,
         "error": None,
     }
+    live = _fetch_claude_live(root.parent / ".credentials.json")
+    if live:
+        for key, (used, resets_at) in live.items():
+            if resets_at is not None and resets_at <= now:
+                used, resets_at = 0.0, None
+            pool[f"rem_{key}"] = _clamp(100.0 - used)
+            pool[f"resets_{key}_at"] = resets_at
+        return pool
     if not root.exists():
         pool["error"] = "No Claude logs"
         pool["rem_5h"] = None
@@ -537,6 +581,11 @@ def _read_claude(
                 if prev is None or val[0] >= prev[0]:
                     merged[dk] = val
             rejected_all.extend(rej)
+
+    # A logged rejection gives a real 5h reset time: nothing before it counts in the next window.
+    last_5h = max((r for t, r, _ in rejected_all if t == "five_hour"), default=None)
+    if last_5h is not None:
+        a5 = max(a5 or 0, last_5h)
 
     evs = sorted(((ts, w) for _, ts, w in merged.values()), key=lambda item: item[0])
     ts_list = [ts for ts, _ in evs]
