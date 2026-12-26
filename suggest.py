@@ -19,6 +19,7 @@ import shortcuts
 APP, ASK, WEB, FILE, FOLDER, RECENT, SCHEDULE, LIST = "app", "ask", "web", "file", "folder", "recent", "schedule", "list"
 TIMER = "timer"
 MEDIA, PC, COPY = "media", "pc", "copy"
+PLACE = "place"
 PERSON = "person"
 MAX_PEOPLE = 5
 MAX_APPS = 3
@@ -128,7 +129,7 @@ def bookmark_rows(text):
 def map_rows(text):
     """The row for a request that is plainly for Google Maps, if it is one."""
     call = maps.phrase(text)
-    return [Row(WEB, maps.title(call[1]), call[1]["mode"] or "", ask=text, call=call)] if call else []
+    return [Row(PLACE, maps.title(call[1]), call[1]["mode"] or "", ask=text, call=call)] if call else []
 
 
 def correction_rows(wrong, text):
@@ -146,7 +147,8 @@ def shortcut_rows(shortcut, text, typed=""):
         return []
     word = shortcuts.find_word(typed.strip())
     s, query = shortcuts.resolve(shortcut, typed, text) if word else (shortcut, text)
-    row = Row(s.icon, s.title(query), ask=s.said(query), call=s.call(query))
+    call = s.call(query)
+    row = Row(s.icon, s.title(query), call and call[1].get("mode") or "", ask=s.said(query), call=call)
     if not word or s.kind == "muse":
         return [row]
     full = typed + text

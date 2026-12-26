@@ -1084,6 +1084,10 @@ def _render_icon(name, size, color):
         line(12.0, 14.8, 12.0, 21.0)
         if name == "pin":
             img = img.rotate(-45, Image.BICUBIC)
+    elif name == "place":       # a map marker
+        d.arc((p(5.4), p(3.0), p(18.6), p(16.2)), 150, 390, fill=color, width=sw)
+        poly([(6.7, 12.6), (12.0, 21.0), (17.3, 12.6)])
+        d.ellipse((p(9.8), p(7.4), p(14.2), p(11.8)), outline=color, width=sw)
     elif name == "check":
         poly([(5.2, 12.6), (9.8, 17.2), (18.8, 7.4)], w=sw_bold)
     elif name == "alert":

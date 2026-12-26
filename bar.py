@@ -89,7 +89,7 @@ DICTATED_MS = 150           # dictated text shows this long before it is sent
 VOICE_DISMISS_S = 10        # seconds to listen from first display, 0 disables it
 LOCAL_COMMANDS = True       # while the bar is open, voice_commands.py listens for short commands beside Wispr Flow
 SECTION_NAMES = {suggest.APP: "APPS", suggest.FILE: "FILES", suggest.FOLDER: "FILES",
-                 suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS"}
+                 suggest.ASK: "ACTIONS", suggest.WEB: "ACTIONS", suggest.PLACE: "ACTIONS"}
 # These may list files to pick from, so the bar stays open until the answer is in.
 PIN_HOVER = -2          # hover_idx on the file list's pin, which is no row
 MAY_LIST_FILES = re.compile(r"\b(find|where|search|look for|locate|show|open)\b", re.I)

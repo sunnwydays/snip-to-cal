@@ -56,9 +56,13 @@ def _route(rest, mode):
     return _call(m["b"], True, m["a"], mode)
 
 
+def _tidy(text):
+    return POLITE.sub("", re.sub(r"[.!?\s]+$", "", " ".join(text.split())))
+
+
 def phrase(text):
     """(tool, input) for a request that is plainly about a route or a map, else None."""
-    text = POLITE.sub("", re.sub(r"[.!?\s]+$", "", " ".join(text.split())))
+    text = _tidy(text)
     said, mode = text, None
     while True:
         by, extra = BY.search(text), EXTRA.search(text)
@@ -82,6 +86,23 @@ def phrase(text):
                 return phrase(place if "directions" in place.lower() else "directions " + place)
             return _call(place, False)
     return None
+
+
+def after_shortcut(text):
+    """(the request in words, its call) for what is typed after "maps ": a route if it reads like one, else a place.
+    The call is None for a route with a time, which Haiku takes."""
+    text = _tidy(text)
+    call = phrase(text)
+    if call:
+        return text, call
+    vague = VAGUE.fullmatch(text)       # here it can only be about a place
+    route = vague["rest"] if vague else text
+    if re.match(r"(?:to|from)\s", route, re.I) or BY.search(route):
+        words = "directions " + (route if re.match(r"(?:to|from|home)\b", route, re.I) else "to " + route)
+        return words, phrase(words)
+    if any(p.match(text) for p in ROUTES):
+        return text, None
+    return "maps " + text, _call(text, False)
 
 
 def title(args):

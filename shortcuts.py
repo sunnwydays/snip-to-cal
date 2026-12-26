@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
 import actions
+import maps
 
 FILE = Path(__file__).resolve().parent / "shortcuts.json"
 DEFAULTS = {
@@ -17,6 +18,7 @@ DEFAULTS = {
     "b": {"name": "Buy", "add_to": "Buy"},
     "s": {"name": "Google", "url": actions.SEARCH_URL + "%s", "words": ["search"]},
     "yt": {"name": "YouTube", "url": "https://www.youtube.com/results?search_query=%s"},
+    "gm": {"name": "Maps", "maps": True, "words": ["google maps"]},
     "f": {"name": "Files", "find": True},
     "m": {"name": "Muse", "muse": True, "words": ["ask muse", "arlo", "ask arlo"]},
     "d": {"name": "Discord", "discord": True, "words": ["dm"]},
@@ -29,7 +31,7 @@ FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
 class Shortcut:
     key: str
     name: str
-    kind: str       # "add_to", "url", "find", "muse" or "discord"
+    kind: str       # "add_to", "url", "maps", "find", "muse" or "discord"
     target: str     # the Dash category, or the address with %s where the words go
     words: tuple = ()   # whole words that turn it on too, besides its name
     chat: dict = None   # for Discord, the person or group you picked
@@ -38,7 +40,7 @@ class Shortcut:
     def label(self):
         if self.chat:
             return self.chat["title"]
-        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "find": "Find files",
+        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "maps": "Google Maps", "find": "Find files",
                 "muse": "Ask Muse", "discord": "Discord"}[self.kind]
 
     @property
@@ -46,18 +48,22 @@ class Shortcut:
         if self.chat:
             return "Your message, or Enter to see what’s new"
         return {"add_to": "Type or say what to add", "url": "Type or say what to search for",
+                "maps": "A place, or “to” and where you’re going",
                 "find": "Type or say part of the name", "muse": "Type or say your question",
                 "discord": "A name, then your message"}[self.kind]
 
     @property
     def icon(self):
-        return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "find": "file",
+        return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "maps": "place", "find": "file",
                 "muse": "ask", "discord": "person"}[self.kind]
 
     def title(self, text):
         """The row that says what Enter does."""
         if self.kind == "muse":
             return text
+        if self.kind == "maps":
+            words, call = maps.after_shortcut(text)
+            return maps.title(call[1]) if call else words
         if self.kind == "url" and copied(text):
             return f"Search {self.name} for what you copied"
         if self.kind == "add_to" and text.lower() == "list":
@@ -69,6 +75,8 @@ class Shortcut:
         """The same request in words, for the log. Choosing it again under Recent sends these."""
         if self.kind == "muse":
             return f"Ask Muse {text}"
+        if self.kind == "maps":
+            return maps.after_shortcut(text)[0]
         if self.target == GOOGLE:
             return f"google {text}"
         if self.kind == "add_to" and text.lower() == "list":
@@ -77,9 +85,11 @@ class Shortcut:
                 "find": f"find {text}"}[self.kind]
 
     def call(self, text):
-        """(tool, input), or None to route the explicit request outside tool replay."""
+        """(tool, input), or None to send what said() gives through the router instead."""
         if self.kind == "muse":
             return None
+        if self.kind == "maps":
+            return maps.after_shortcut(text)[1]
         if self.kind == "add_to" and text.lower() == "list":    # "buy list" is asking for it
             return "read_notes", {"category": self.target, "search": None, "open_only": False}
         if self.kind == "add_to":
@@ -107,7 +117,7 @@ def _parse(data):
         return [], "It should be a list of shortcuts in { }"
     found, problem = [], None
     for key, item in data.items():
-        kinds = [k for k in ("add_to", "url", "find", "muse", "discord") if isinstance(item, dict) and item.get(k)]
+        kinds = [k for k in ("add_to", "url", "maps", "find", "muse", "discord") if isinstance(item, dict) and item.get(k)]
         name = item.get("name") if isinstance(item, dict) else None
         words = item.get("words", []) if isinstance(item, dict) else []
         if not key or key.split() != [key]:
@@ -117,7 +127,7 @@ def _parse(data):
         elif not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
             problem = f"“{key}”: words should look like [\"search\", \"look up\"]"
         elif len(kinds) != 1:
-            problem = f"“{key}” needs one of add_to, url, find, muse or discord"
+            problem = f"“{key}” needs one of add_to, url, maps, find, muse or discord"
         elif kinds[0] in ("add_to", "url") and not isinstance(item[kinds[0]], str):
             problem = f"“{key}”: {kinds[0]} should be text in quotes"
         elif kinds[0] == "url" and ("%s" not in item["url"] or not actions.web_link(item["url"])):

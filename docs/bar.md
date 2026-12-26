@@ -337,6 +337,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `b` | "buy" | Adds to Buy in Dash |
 | `s` | "search", "google" | Searches Google. "search youtube " moves on to YouTube |
 | `yt` | "youtube" | Searches YouTube |
+| `gm` | "maps", "google maps" | [Google Maps](#google-maps): "to Union by transit" is a route, and anything else is a place |
 | `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
 | `d` | "discord", "dm" | [Discord](#discord): Enter shows anything new. A name shows what's new from them, and a name and a message sends it, with the same popup |
 | `f` | "files" | Finds files by name, listing matches as you type |
@@ -353,6 +354,7 @@ To change them, right-click the tray icon and choose **Edit › Shortcuts** (`sh
 | --- | --- |
 | `"add_to": "Bring"` | A Dash category |
 | `"url": "https://www.amazon.ca/s?k=%s"` | A website's search page, with `%s` where the words go |
+| `"maps": true` | Google Maps, for a route or a place |
 | `"find": true` | File search |
 | `"muse": true` | Ask Muse |
 | `"discord": true` | Send and check Discord messages |
@@ -380,6 +382,7 @@ Opens Google Maps in your browser with the route or place filled in.
 - **Routes:** "directions to", "navigate to", "how long does it take to get to", "how far is it to" and "how do I get to". Add "from Bahen" to start somewhere else; otherwise Google starts from where you are.
 - **How you travel:** "by transit", "by car", "walking", "by bike", or in the question: "how long to walk to Robarts". Without one, Google picks.
 - **Places:** "maps ramen near campus", "map of Toronto" or "show me Kensington Market on the map".
+- **Typed:** `gm` or "maps", then Space, then "to Union by transit" or "ramen near campus". "maps" and Enter just opens the site.
 - **What you copied:** "directions to this" goes to the address you copied.
 - **Times are left out.** Google's links can't take a time to leave or arrive, so set that on the page.
 
