@@ -1740,7 +1740,7 @@ CLIPBOARD = "{clipboard}"
 ON_SCREEN = re.compile(r"\bon (?:the |my |this )?screen\b|\bscreenshot\b", re.I)
 POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
 # What may be taken from the clipboard into each input, in characters
-CLIPBOARD_MAX = {"text": 2000, "query": 500, "url": 2000, "command": 1000}
+CLIPBOARD_MAX = {"place": 300, "origin": 300, "text": 2000, "query": 500, "url": 2000, "command": 1000}
 
 
 def clipboard_phrase(text):

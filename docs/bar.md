@@ -43,6 +43,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "open github.com" | Opens the website | No |
 | "Google Drive", "open YouTube", "localhost" | Opens that [bookmark](#bookmarks) in your default browser, even if an app has the same name | No |
 | "new Google Doc", "create a Google Sheet", "new slides" | Opens a blank one | No |
+| "directions to Union Station by transit", "how long does it take to get to Kitchener?", "maps ramen near campus" | Opens [Google Maps](#google-maps) there | No for these forms |
+| "how do I get to the ROM?" | The same. Haiku first checks that it is a place | First time only |
 | "bookmark this as circuits notes" | Saves the link you copied as a [bookmark](#bookmarks) | No for these forms |
 | "open Reddit" | A site with no bookmark: opens the installed app if there is one, otherwise the website | First time only |
 | "volume up", "mute", "pause", "next", "previous" | Sends the media key | No for built-in phrases |
@@ -371,6 +373,18 @@ Say or type a bookmark's name, with or without "open", and its website opens wit
 
 Haiku sees the names, not the addresses, so it can work out other wordings.
 
+## Google Maps
+
+Opens Google Maps in your browser with the route or place filled in.
+
+- **Routes:** "directions to", "navigate to", "how long does it take to get to", "how far is it to" and "how do I get to". Add "from Bahen" to start somewhere else; otherwise Google starts from where you are.
+- **How you travel:** "by transit", "by car", "walking", "by bike", or in the question: "how long to walk to Robarts". Without one, Google picks.
+- **Places:** "maps ramen near campus", "map of Toronto" or "show me Kensington Market on the map".
+- **What you copied:** "directions to this" goes to the address you copied.
+- **Times are left out.** Google's links can't take a time to leave or arrive, so set that on the page.
+
+"How do I get to" with no way to travel goes to Haiku the first time, because it could be about a setting or a level in a game.
+
 ## Reminders
 
 A popup stays in the corner until you dismiss it, offers **Snooze 10 min**, and never takes keyboard focus. Waiting ones are saved in `reminders.json`, so they survive a restart; one that came due while the app was closed shows at the next start, marked late. They only pop up while the tray app runs and the PC is awake.
@@ -455,6 +469,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `suggest.py` | The rows under the bar |
 | `shortcuts.py` | Typed shortcuts, and searching a site by its name |
 | `bookmarks.py` | Opens websites by name, and saves new ones |
+| `maps.py` | Works out routes and places, and opens Google Maps |
 | `phrases.py` | The examples on the "What can you do?" card |
 | `muse.py` | Handles explicit Muse requests and runs as the extension’s Windows host |
 | `discord_chats.py` | Works out Discord requests, matches names, sends and checks |

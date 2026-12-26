@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, set phrases for help, windows, tabs, volume,
-Night light, timers and undo, bookmarks, app names, nicknames, system controls, web addresses, searches of the web or one site,
+Night light, timers and undo, bookmarks, Google Maps, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
@@ -17,6 +17,7 @@ import ai_usage
 import bookmarks
 import corrections
 import discord_chats
+import maps
 import media
 import memory
 import muse
@@ -97,6 +98,13 @@ TOOLS = [
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
     _tool("open_bookmark", "Open one of their bookmarks, a website they open by name.", strict=False,
           name={**STR, "description": "Exact name from their bookmarks"}),
+    _tool("open_maps", "Open Google Maps with directions or the travel time to a real place, or at a place when they say "
+                       "map or maps. It can't take a time to leave or arrive: leave that out. Not for getting to a "
+                       "setting, page or level, and not for fares.", strict=False,
+          place={**STR, "description": "Where to, or what to find, in their words"},
+          directions={"type": "boolean", "description": "false only to look a place up on the map"},
+          origin={**OPT, "description": "Where from, or null for where they are"},
+          mode={**OPT, "description": "driving, transit, walking or bicycling, only if they named one. Otherwise null: never pick one for them"}),
     _tool("save_bookmark", "Save a website as a bookmark. Only when they say bookmark, or to save a link under a name.",
           strict=False,
           name={**STR, "description": "What they want to call it"},
@@ -325,6 +333,8 @@ Examples:
 - "open my resume" -> find_files (a file, not an app)
 - "open Reddit", with no Reddit app or bookmark in the lists -> open_url "https://www.reddit.com"
 - "pull my Google Drive up for me" -> open_bookmark name "Google Drive"
+- "how do I get to the ROM" -> open_maps place "the ROM", directions true, origin null, mode null
+- "how do I get to dark mode in Word" -> search_web
 - "make this link a bookmark called circuits notes" -> save_bookmark name "circuits notes", url "{clipboard}"
 - "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
 - "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
@@ -542,6 +552,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return discord_chats.run_tool(name, args)
     if name in ("open_bookmark", "save_bookmark"):
         return getattr(bookmarks, name)(**args)
+    if name == "open_maps":
+        return maps.open_maps(**args)
     if name in repos.TOOLS:
         return repos.run_tool(name, args, words, front)
     if name == "ask_agent":
@@ -781,7 +793,8 @@ def _direct(text):
         return [copied], None
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
-    said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) or bookmarks.call(text)
+    said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
+        or bookmarks.call(text) or maps.phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -823,7 +836,7 @@ def shows_itself(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
-        calls[0][0] in ("search_web", "open_url", "open_bookmark", "set_volume", "set_night_light", "go_back", "move_windows",
+        calls[0][0] in ("search_web", "open_url", "open_bookmark", "open_maps", "set_volume", "set_night_light", "go_back", "move_windows",
                         "switch_desktop", "start_timer")
         or calls[0][0] == "set_brightness" and any(calls[0][1].get(k) is not None for k in ("level", "change"))
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)

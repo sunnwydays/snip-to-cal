@@ -37,6 +37,7 @@ BANK = {
         ("is it going to snow tomorrow", "when is the next full moon"),
         ("open Google Drive", "open YouTube", "new Google Doc"),
         ("bookmark this as my notes",),
+        ("directions to Union Station by transit", "how long does it take to walk to the CN Tower"),
         ("open github.com",),
     ],
     "Virtual desktops": [

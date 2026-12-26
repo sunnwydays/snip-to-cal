@@ -10,6 +10,7 @@ import agents
 import bookmarks
 import corrections
 import discord_chats
+import maps
 import muse
 import reminders
 import router
@@ -124,6 +125,12 @@ def bookmark_rows(text):
             [bookmark_row(*b) for b in bookmarks.starting(text) if not found or b[0] != found[0]])
 
 
+def map_rows(text):
+    """The row for a request that is plainly for Google Maps, if it is one."""
+    call = maps.phrase(text)
+    return [Row(WEB, maps.title(call[1]), call[1]["mode"] or "", ask=text, call=call)] if call else []
+
+
 def correction_rows(wrong, text):
     """What was said and done, then the correction being typed."""
     fix = corrections.chain(wrong)
@@ -150,7 +157,7 @@ def shortcut_rows(shortcut, text, typed=""):
     apps = app_rows(full)
     exact = [a for a in apps if a.app.casefold() == phrase or a.app == actions.nickname(phrase)]
     if s.kind == "url":     # "google drive"
-        exact = bookmark_rows(full)[0] + exact
+        exact = (bookmark_rows(full)[0] or map_rows(full)) + exact
     return exact + [row] + [a for a in apps if a not in exact] + [ask]
 
 
@@ -222,6 +229,9 @@ def typed_rows(text):
     named, close = bookmark_rows(text)
     if named:
         return named + hint + app_rows(text) + close + [Row(ASK, text, "Ask", ask=text), web]
+    route = map_rows(text)
+    if route:
+        return route + [Row(ASK, text, "Ask", ask=text), web]
     site = shortcuts.site_search(text)
     if site:    # an app can still be meant: "youtube music"
         s, words = site
