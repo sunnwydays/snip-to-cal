@@ -50,7 +50,11 @@ PHRASES = QUICK + CARDS + APPS
 # How a phrase sounds in words the model knows, where that differs
 SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "unpin this": ("un pin this", "on pin this"),
-          "open wispr flow": ("open whisper flow", "open whisper")}
+          "open wispr flow": ("open whisper flow", "open whisper", "whisper flow"),
+          "open discord": ("open discord", "discord"),
+          # "antigravity" isn't a word it knows. A tool's name by itself asks for its usage
+          "Claude usage": ("claude usage", "claude"), "Codex usage": ("codex usage", "codex"),
+          "Antigravity usage": ("anti gravity usage", "anti gravity")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
 QUIET_MS = 200          # this much quiet ends a command
 LONGER_MS = 500         # and this much one of CARDS or APPS, which often start a longer request: "to do, email Alex"
