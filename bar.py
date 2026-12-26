@@ -964,7 +964,8 @@ class Bar:
 
     def get_ready(self):
         """Do the slow parts of likely requests while you are still talking."""
-        threading.Thread(target=actions.warm_lists, daemon=True).start()
+        for part in (actions.warm_lists, router.connect):
+            threading.Thread(target=part, daemon=True).start()
 
     # ---- dictation
 

@@ -135,6 +135,8 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 
 **To-dos, the buy list and today's schedule** are fetched from Dash when Jarvis starts, and again when you open the bar if they are over 5 minutes old, so their cards open at once. Each card then checks Dash and changes in place if something is different, unless you've already ticked something on it. If Dash can't be reached, it says what time the list is from. Other lists you've asked for that day open the same way. Changing a note from Jarvis clears them all. They are kept in memory only, never on disk.
 
+Opening the bar also connects to Anthropic, so a request that needs Haiku doesn't wait for that. It sends no key and nothing you said, and costs nothing.
+
 **How long it stays.** Cards go quickly; pin what you want to keep. Resting the mouse on one keeps it open until 3 seconds after you leave it. A card that opens under the mouse doesn't count until you move.
 
 | Card | Stays |
@@ -388,6 +390,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | Hear short commands without Wispr Flow, or `False` to turn it off | `LOCAL_COMMANDS` in `bar.py` |
 | Which commands, which mic, and how much quiet ends one | `PHRASES`, `MIC`, `QUIET_MS` and `LONGER_MS` in `voice_commands.py` |
 | How long the bar waits for a card that is nearly ready, and for which ones | `HOLD_MS` in `bar.py`, `nearly_ready()` in `router.py` |
+| How long an idle connection to Anthropic is kept | `KEEP_OPEN_S` in `router.py` |
 | Which Dash lists are fetched ahead, and how old they can get | `WARM` and `WARM_S` in `actions.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |

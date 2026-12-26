@@ -2453,14 +2453,23 @@ def _ask_dash(method, path, **kw):
     return r.json()
 
 
-def categories():
-    """Dash categories with what each allows; [] if Dash can't be reached."""
+def _load_categories():
+    try:
+        _categories["list"] = _dash("GET", "/api/categories")["categories"]
+    except Exception:
+        pass  # the action itself will report the problem
+
+
+def categories(wait=True):
+    """Dash categories with what each allows; [] if Dash can't be reached. An old list is refreshed in the
+    background. wait=False never asks Dash first, for the thread that draws."""
     if time.time() - _categories["at"] > 3600 and os.environ.get("DASH_API_KEY"):
-        try:
-            _categories["list"] = _dash("GET", "/api/categories")["categories"]
-        except Exception:
-            pass  # the action itself will report the problem
-        _categories["at"] = time.time()
+        if wait and not _categories["list"]:
+            _load_categories()
+            _categories["at"] = time.time()
+        else:
+            _categories["at"] = time.time()
+            threading.Thread(target=_load_categories, daemon=True).start()
     return _categories["list"]
 
 
@@ -2542,7 +2551,7 @@ def dash_phrase(text):
     name = {"to do": "todo", "to-do": "todo"}.get(name, name)
     if name in ("", "it", "this", "that", "list", "the list", "this list", "that list"):
         return "open_dash", {"category": None}
-    for known in [*(c["name"] for c in categories()), *CATEGORIES, "Schedule"]:
+    for known in [*(c["name"] for c in categories(wait=False)), *CATEGORIES, "Schedule"]:
         if known.lower() in (name, f"{name} on"):     # "Working on" can lose its "on" above
             return "open_dash", {"category": known}
     return None

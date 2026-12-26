@@ -4,6 +4,7 @@ Night light, timers and undo, app names, nicknames, system controls, web address
 import datetime as dt
 import json
 import re
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -26,7 +27,9 @@ ROOT = Path(__file__).resolve().parent
 CAPTURES = ROOT / "captures"     # screenshots given to agents
 LOG = ROOT / "bar.jsonl"    # every request and where it went
 CARDS = ROOT / "cards.jsonl"    # how long each answer was up and how it went away
-_client = None
+_client = _http = None
+_client_lock = threading.Lock()
+KEEP_OPEN_S = 60        # an idle connection to Anthropic is kept this long. Longer risks a dead one after a Wi-Fi change
 
 
 def _load_history():
@@ -385,11 +388,26 @@ def log(row):
 
 def client():
     """Shared Haiku client. Importing the SDK is slow the first time, so bar.py calls this at startup."""
-    global _client
-    if _client is None:
-        import anthropic
-        _client = anthropic.Anthropic(timeout=15, max_retries=1)
+    global _client, _http
+    with _client_lock:
+        if _client is None:
+            import anthropic
+            import httpx2       # what the SDK is built on
+            # The SDK hangs up after 5 idle seconds, and connecting again takes over 0.1 s
+            _http = anthropic.DefaultHttpxClient(
+                limits=httpx2.Limits(max_connections=20, max_keepalive_connections=5, keepalive_expiry=KEEP_OPEN_S))
+            _client = anthropic.Anthropic(timeout=15, max_retries=1, http_client=_http)
     return _client
+
+
+def connect():
+    """Connect to Anthropic, so the next request doesn't wait for it. Sends no key and nothing you said, and uses no
+    tokens."""
+    try:
+        host = client().base_url
+        _http.head(host, timeout=3)
+    except Exception:       # offline: the request itself will report it
+        pass
 
 
 def ask_haiku(text, fix=None, examples=True):
