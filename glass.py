@@ -783,6 +783,111 @@ def _bullet_dot_img(dot_r):
     return layer.resize((sz, sz), Image.BOX)
 
 
+def _ring_color(pct, is_outer):
+    if pct is None:
+        return (255, 255, 255, 55)
+    if pct <= 15.0:
+        return (255, 98, 92, 250)
+    if pct <= 35.0:
+        return (255, 190, 72, 250)
+    return (96, 196, 255, 245) if is_outer else (72, 224, 148, 245)
+
+
+def _draw_dot(canvas, cx, cy, r, color, halo=False):
+    k = 4
+    pad = max(2, int(round(r))) if halo else 2
+    sz = max(4, int(round((r + pad) * 2)))
+    layer = Image.new("RGBA", (sz * k, sz * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    c = sz * k / 2.0
+    if halo:
+        hr = (r + max(1.5, r * 0.7)) * k
+        d.ellipse((c - hr, c - hr, c + hr, c + hr), fill=(*color[:3], 68))
+    dr = r * k
+    d.ellipse((c - dr, c - dr, c + dr, c + dr), fill=color)
+    small = layer.resize((sz, sz), Image.BOX)
+    canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
+
+
+def _week_left_pct(resets_7d_at):
+    if resets_7d_at is None:
+        return None
+    diff = int(resets_7d_at) - int(time.time())
+    if diff <= 0 or diff >= 7 * 86400:
+        return None
+    return (diff / (7 * 86400)) * 100.0
+
+
+def _draw_concentric_ring(canvas, cx, cy, outer_d, stroke, gap, rem_7d, rem_5h, pace_7d=None):
+    """4x-supersampled concentric ring: outer=7d, inner=5h, clockwise from 12 o'clock."""
+    k = 4
+    sz = int(round(outer_d)) + 8
+    N = sz * k
+    layer = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    sw = max(2, int(round(stroke * k)))
+    track = (255, 255, 255, 36)
+    center = (N - 1) / 2.0
+
+    for idx, (rem, is_outer) in enumerate(((rem_7d, True), (rem_5h, False))):
+        inset = 4 * k + idx * (stroke + gap) * k
+        box = (inset, inset, N - 1 - inset, N - 1 - inset)
+        d.ellipse(box, outline=track, width=sw)
+        if rem is None or rem <= 0:
+            continue
+        color = _ring_color(rem, is_outer)
+        if rem >= 99.5:
+            d.ellipse(box, outline=color, width=sw)
+            continue
+        sweep = 360.0 * (rem / 100.0)
+        start, end = -90.0, -90.0 + sweep
+        d.arc(box, start, end, fill=color, width=sw)
+        cap = (sw - 1) / 2.0
+        r = (N - 1) / 2.0 - inset - cap
+        for a in (math.radians(start), math.radians(end)):
+            x, y = center + r * math.cos(a), center + r * math.sin(a)
+            d.ellipse((x - cap, y - cap, x + cap, y + cap), fill=color)
+
+    if pace_7d is not None:
+        angle = math.radians(-90.0 + 360.0 * (pace_7d / 100.0))
+        r_outer = center - 4 * k
+        r_inner = r_outer - sw
+        r0 = r_inner - 1.5 * k
+        r1 = r_outer + 2.0 * k
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        p0 = (center + r0 * cos_a, center + r0 * sin_a)
+        p1 = (center + r1 * cos_a, center + r1 * sin_a)
+        for col, width in (
+            ((14, 18, 28, 200), max(3, int(round(3.6 * k)))),
+            ((255, 255, 255, 245), max(2, int(round(1.8 * k)))),
+        ):
+            d.line((p0, p1), fill=col, width=width)
+            cr = width / 2.0
+            for px_c, py_c in (p0, p1):
+                d.ellipse((px_c - cr, py_c - cr, px_c + cr, py_c + cr), fill=col)
+
+    small = layer.resize((sz, sz), Image.BOX)
+    canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
+
+
+def _fmt_ring_reset(resets_at):
+    if resets_at is None:
+        return ""
+    diff = int(resets_at) - int(time.time())
+    if diff <= 0:
+        return ""
+    mins = diff // 60
+    hours = mins // 60
+    days = hours // 24
+    if days >= 1:
+        rem_h = hours % 24
+        return f"{days}d {rem_h}h" if rem_h else f"{days}d"
+    if hours >= 1:
+        rem_m = mins % 60
+        return f"{hours}h {rem_m}m" if rem_m else f"{hours}h"
+    return f"{max(1, mins)}m"
+
+
 def draw_bullet_dot(canvas, cx, cy, dot_r=3):
     dot = _bullet_dot_img(max(2, int(dot_r)))
     canvas.alpha_composite(dot, (int(round(cx - dot.width / 2)), int(round(cy - dot.height / 2))))
@@ -1523,9 +1628,15 @@ class Card:
         """A line with room around it, between two things on one card."""
         self._items.append(("separator",))
 
-    def pill(self, time, more=""):
-        """The whole card is one small pill, such as a timer's time left, with a note after it such as "+1"."""
-        self._items.append(("pill", time, more))
+    def pill(self, time, more="", dot=None):
+        """The whole card is one small pill, such as a timer's time left, with a note after it such as "+1".
+        With dot=(r, g, b, a), draws a tinted status dot before the label."""
+        self._items.append(("pill", time, more, dot))
+
+    def rings(self, pools):
+        """Concentric usage rings (outer 7d, inner 5h) for one or more AI providers."""
+        self._has_list = True
+        self._items.append(("rings", list(pools)))
 
     def label(self, text, fg=FG, bold=False, size=None):
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
@@ -1576,12 +1687,14 @@ class Card:
 
     # ---- layout & rendering
 
-    def _render_pill(self, text, more, backdrop, measure_only):
+    def _render_pill(self, text, more, dot, backdrop, measure_only):
         px = self.px
         fnt = gdi_font("semibold", px(BODY_SIZE))
+        label = fit_text_gdi(text, fnt, px(220)) if dot is not None else text
         more = f"  {more}" if more else ""
-        clock = steady_width(text, fnt)
-        wide = clock + fnt.measure(more)
+        dot_space = px(14) if dot is not None else 0
+        main_w = steady_width(label, fnt) if dot is None else fnt.measure(label)
+        wide = dot_space + main_w + fnt.measure(more)
         w, h = max(px(66), wide + px(28)), px(34)
         self._card_size = (w, h)
         if measure_only:
@@ -1589,8 +1702,14 @@ class Card:
         canvas, pad = glass_surface(w, h, h // 2, backdrop=backdrop, pad=self.pad)
         self._btn_hits, self._tool_hits, self.lw.spinner = [], [], None
         self._close_hit = self._pin_hit = self._track = None
-        x, y = pad + (w - wide) // 2, pad + (h - fnt.height) // 2
-        return render_gdi_texts(canvas, steady_ops(x, y, text, fnt, PRIMARY) + [(x + clock, y, more, fnt, PRIMARY)])
+        x = pad + (w - wide) // 2
+        y = pad + (h - fnt.height) // 2
+        if dot is not None:
+            _draw_dot(canvas, x + px(4), pad + h // 2, max(3, px(3.5)), dot, halo=True)
+            ops = [(x + dot_space, y, label, fnt, PRIMARY), (x + dot_space + main_w, y, more, fnt, SECONDARY)]
+        else:
+            ops = steady_ops(x, y, label, fnt, PRIMARY) + [(x + main_w, y, more, fnt, PRIMARY)]
+        return render_gdi_texts(canvas, ops)
 
     def _measure_and_render(self, backdrop=None, measure_only=False):
         if self._items and self._items[0][0] == "pill":
@@ -1676,6 +1795,15 @@ class Card:
                 content_w = max(content_w, steady_width(item[1], fnt))
                 ops.append(("clock", y, item[1], fnt))
                 y += fnt.height + px(2)
+            elif kind == "rings":
+                pools = item[1]
+                content_w = max_body
+                if len(pools) == 1:
+                    h_block = max(px(108), 2 * (f_bullet.height + f_sub.height + px(8))) + px(6)
+                else:
+                    h_block = f_btn.height + px(8) + px(84) + px(10) + 2 * f_sub.height + px(10)
+                ops.append(("rings", y, pools, h_block))
+                y += h_block + px(6)
             elif kind == "media":
                 now = self.player.now
                 spare = 0 if any(icon == "undo" for icon, _, _ in self._tools) else px(28)   # it comes with a press
@@ -1797,7 +1925,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule", "timer", "media"):
+            elif self._icon in ("list", "schedule", "timer", "media", "pc"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))
@@ -1939,6 +2067,92 @@ class Card:
                 col = _hex_rgba(fg, 250 if fg == FG else 240)
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
+            elif kind == "rings":
+                _, oy, pools, h_block = op
+                top = pad + oy
+                row_w = body_right - ox
+                if len(pools) == 1:
+                    p = pools[0]
+                    ring_d = px(104)
+                    ring_cx = ox + px(56)
+                    ring_cy = top + h_block // 2
+                    _draw_concentric_ring(
+                        canvas, ring_cx, ring_cy, ring_d, px(7), px(5),
+                        p.get("rem_7d"), p.get("rem_5h"),
+                        pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
+                    )
+                    if p.get("error"):
+                        ew = f_header.measure("—")
+                        text_ops.append((ring_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
+                    rx = ox + px(128)
+                    f_val = gdi_font("semibold", px(BODY_SIZE))
+                    block_gap = px(14)
+                    block_h = f_val.height + px(2) + f_sub.height
+                    by = top + (h_block - (2 * block_h + block_gap)) // 2
+                    for win_label, rem, rst, is_outer in (
+                        ("5-hour", p.get("rem_5h"), p.get("resets_5h_at"), False),
+                        ("7-day", p.get("rem_7d"), p.get("resets_7d_at"), True),
+                    ):
+                        dot_col = _ring_color(rem, is_outer)
+                        _draw_dot(canvas, rx + px(4), by + f_val.height // 2, max(3, px(3.5)), dot_col)
+                        lbl_x = rx + px(14)
+                        text_ops.append((lbl_x, by + (f_val.height - f_sub.height) // 2, win_label, f_sub, SECONDARY))
+                        val_x = lbl_x + f_sub.measure("5-hour") + px(10)
+                        val_str = "—" if rem is None else f"{rem:.0f}% left"
+                        text_ops.append((val_x, by, val_str, f_val, PRIMARY if rem is not None else SECONDARY))
+                        if p.get("error"):
+                            sub_str = p["error"]
+                        else:
+                            r_str = _fmt_ring_reset(rst)
+                            sub_str = f"Resets in {r_str}" if r_str else ("Ready" if rem is not None else "")
+                        if sub_str:
+                            text_ops.append((lbl_x, by + f_val.height + px(2), sub_str, f_sub, SECONDARY))
+                        by += block_h + block_gap
+                else:
+                    n = len(pools)
+                    col_w = row_w / n
+                    ring_d = px(84)
+                    f_lbl = gdi_font("semibold", px(CAPTION_SIZE + 1))
+                    for idx, p in enumerate(pools):
+                        col_cx = int(round(ox + (idx + 0.5) * col_w))
+                        max_col = int(col_w) - px(8)
+                        lbl = fit_text_gdi(p["label"], f_lbl, max_col)
+                        text_ops.append((col_cx - f_lbl.measure(lbl) // 2, top, lbl, f_lbl, PRIMARY))
+                        ring_cy = top + f_btn.height + px(8) + ring_d // 2
+                        _draw_concentric_ring(
+                            canvas, col_cx, ring_cy, ring_d, px(6), px(4),
+                            p.get("rem_7d"), p.get("rem_5h"),
+                            pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
+                        )
+                        if p.get("error"):
+                            ew = f_header.measure("—")
+                            text_ops.append((col_cx - ew // 2, ring_cy - f_header.height // 2, "—", f_header, SECONDARY))
+                        ly = top + f_btn.height + px(8) + ring_d + px(10)
+                        for tag, rem, rst, is_outer in (
+                            ("5h", p.get("rem_5h"), p.get("resets_5h_at"), False),
+                            ("7d", p.get("rem_7d"), p.get("resets_7d_at"), True),
+                        ):
+                            dot_col = _ring_color(rem, is_outer)
+                            pct_str = "—" if rem is None else f"{rem:.0f}%"
+                            r_str = "" if p.get("error") else _fmt_ring_reset(rst)
+                            tail = f" · {r_str}" if r_str else ""
+                            tag_s = f"{tag} "
+                            w_dot = px(10)
+                            w_tag = f_sub.measure(tag_s)
+                            w_pct = f_btn.measure(pct_str)
+                            tail = fit_text_gdi(tail, f_sub, max(0, max_col - w_dot - w_tag - w_pct)) if tail else ""
+                            w_tail = f_sub.measure(tail) if tail else 0
+                            total_w = w_dot + w_tag + w_pct + w_tail
+                            sx = col_cx - total_w // 2
+                            _draw_dot(canvas, sx + px(3), ly + f_sub.height // 2, max(2, px(3)), dot_col)
+                            tx = sx + w_dot
+                            text_ops.append((tx, ly, tag_s, f_sub, SECONDARY))
+                            tx += w_tag
+                            text_ops.append((tx, ly, pct_str, f_btn, PRIMARY if rem is not None else SECONDARY))
+                            if tail:
+                                text_ops.append((tx + w_pct, ly, tail, f_sub, SECONDARY))
+                            ly += f_sub.height + px(4)
+                draw = ImageDraw.Draw(canvas)
             elif kind == "media":
                 _, oy, title, who, control = op
                 now = self.player.now

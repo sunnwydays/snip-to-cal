@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw
 
 import actions
 import agents
+import ai_usage
 import corrections
 import discord_chats
 import muse
@@ -67,6 +68,11 @@ CORNER_S = 8                # least time in the corner, where you may not be loo
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
 REMINDER_CHECK_MS = 1000
 MAX_POPUP = 4           # reminders on the popup at once
+AI_ALERT_MS = 500
+AI_ALERT_CARD_S = 7
+AI_ALERT_LINGER_S = 0.4
+AI_PRESENCE_REFRESH_S = 60
+MAX_AI_ALERTS = 4
 TIMER_MS = 60           # how often the countdown looks at the clock and the mouse
 TIMER_CARD_S = 5        # a new timer or reminder's card shows this long, then shrinks to a pill
 TIMER_LINGER_S = 0.35   # it stays open this long after the mouse leaves
@@ -275,6 +281,14 @@ class Bar:
         self.open_until = 0     # that card is full size until then
         self.running = []       # [(id, time left or time)] of everything still to come
         self.made = {}          # id -> the request that set it, for "Wrong"
+        self.ai_alert = None    # corner card/pill for agent done/needs-input alerts
+        self.ai_alert_state = None
+        self.ai_alert_small = False
+        self.ai_alert_open_until = 0
+        self.ai_alert_seen = {}
+        self.ai_alert_inited = False
+        self.ai_dismissed = ai_usage.load_dismissed()
+        self._ai_presence_at = 0
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
         self.tooltip = ""
         self.sent_at, self.sent_middle = 0, False
@@ -1608,7 +1622,7 @@ class Bar:
         room = self.root.winfo_screenheight() - self.px(64)
         gap = self.px(10)
         aside = lift = widest = 0
-        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.card):
+        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card):
             if c is card:
                 break
             if not c or not c.shown or c.spot:
@@ -1623,7 +1637,7 @@ class Bar:
 
     def restack(self):
         """Move every card in the corner to where it now belongs."""
-        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.card):
+        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card):
             if c and c.shown and not c.spot and c.moved():
                 c.dock()
 
@@ -1927,6 +1941,14 @@ class Bar:
                         card.buttons([(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in buttons])
                 for line in result.lines:
                     card.label(line, fg=DIM)
+            elif result.rings:
+                card.header(result.title, subtitle=result.subtitle)
+                card.divider()
+                card.rings(result.rings)
+                if result.footer:
+                    card.footer(result.footer)
+                for line in result.lines:
+                    card.label(line, fg=DIM, size=CAPTION_SIZE)
             elif result.items:
                 card.header(result.title, subtitle=result.subtitle)
                 card.divider()
@@ -2016,7 +2038,7 @@ class Bar:
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not (pending or quick or pin or card.pinned)
         card.pinnable = not (pending or quick or card in self.outgoing) and bool(
-            result.items or result.body or result.entries or result.files or result.lines or result.copy
+            result.items or result.rings or result.body or result.entries or result.files or result.lines or result.copy
             or result.phrases)
         if into:
             card.change(build, icon, seconds)
@@ -2431,6 +2453,117 @@ class Bar:
         if self.card:
             self.card.lw.lift()
 
+    # ---- agent alerts
+
+    def check_ai_alerts(self):
+        self.root.after(AI_ALERT_MS, self.check_ai_alerts)
+        self.update_ai_alerts()
+
+    def update_ai_alerts(self):
+        """Show agent done / needs-input alerts in the corner, yielding when AI Usage Tracker is running."""
+        if ai_usage.tracker_is_running():
+            if self.ai_alert and self.ai_alert.shown:
+                self.ai_alert.close(fade=True)
+                self.restack()
+            self.ai_alert = self.ai_alert_state = None
+            self._ai_presence_at = 0
+            return
+        now = time.time()
+        if now - self._ai_presence_at >= AI_PRESENCE_REFRESH_S:
+            ai_usage.claim_presence()
+            self._ai_presence_at = now
+
+        alerts = ai_usage.read_alerts(self.ai_dismissed, now_ts=now)
+        if not self.ai_alert_inited:
+            self.ai_alert_seen = {a["session_id"]: a["updated_at_ms"] for a in alerts}
+            self.ai_alert_inited = True
+        else:
+            fresh = [a for a in alerts if a["updated_at_ms"] > self.ai_alert_seen.get(a["session_id"], 0)]
+            for a in fresh:
+                self.ai_alert_seen[a["session_id"]] = a["updated_at_ms"]
+            if fresh:
+                ai_usage.play_chime(fresh[0]["status"], fresh[0]["provider"])
+                self.ai_alert_open_until = now + AI_ALERT_CARD_S
+
+        card = self.ai_alert if self.ai_alert and self.ai_alert.shown else None
+        if not alerts:
+            if card:
+                card.close()
+                self.ai_alert = self.ai_alert_state = None
+                self.restack()
+            return
+
+        if card:
+            w, h, x, y = card._place
+            mx, my = win32api.GetCursorPos()
+            if x <= mx <= x + w and y <= my <= y + h:
+                self.ai_alert_open_until = max(self.ai_alert_open_until, now + AI_ALERT_LINGER_S)
+
+        small = now >= self.ai_alert_open_until
+        ages = tuple(ai_usage.fmt_age(a["updated_at_ms"], now) for a in alerts[:MAX_AI_ALERTS])
+        key_items = tuple((a["session_id"], a["status"], a["updated_at_ms"], a["project"], a["title"], a["message"])
+                          for a in alerts[:MAX_AI_ALERTS])
+        state = (small, key_items, len(alerts), () if small else ages)
+        if card and state == self.ai_alert_state:
+            return
+        reshape = small != self.ai_alert_small
+        self.ai_alert_state, self.ai_alert_small = state, small
+
+        def build():
+            if small:
+                a = alerts[0]
+                dot = (255, 190, 72, 255) if a["status"] == "needs_input" else (82, 235, 122, 255)
+                more = f"+{len(alerts) - 1}" if len(alerts) > 1 else ""
+                card.pill(f"{a['provider_label']} · {a['project']}", more, dot=dot)
+                return
+            for i, a in enumerate(alerts[:MAX_AI_ALERTS]):
+                if i:
+                    card.separator()
+                needs = a["status"] == "needs_input"
+                prefix = "! " if needs else "✓ "
+                card.label(f"{prefix}{a['provider_label']} · {a['project']}", bold=True)
+                age = ages[i]
+                if needs and a["message"]:
+                    sub = f"{a['message']} · {age}"
+                elif ai_usage.is_distinct_title(a["title"], a["project"]):
+                    sub = f"{a['title']} · {age}"
+                else:
+                    sub = f"Done · {age}"
+                card.label(sub, fg=WARN if needs else DIM, size=CAPTION_SIZE)
+                card.buttons([("Open", lambda a=a: self._open_ai_alert(a)),
+                              ("Dismiss", lambda a=a: self._dismiss_ai_alert(a))])
+            if len(alerts) > MAX_AI_ALERTS:
+                card.label(f"+ {len(alerts) - MAX_AI_ALERTS} more", fg=DIM)
+            if len(alerts) > 1:
+                card.separator()
+                card.buttons([("Dismiss all", lambda alerts=alerts: self._dismiss_all_ai_alerts(alerts))], every=True)
+
+        if card:
+            card.update(build, glide=reshape)
+            self.restack()
+            return
+        self.ai_alert = card = Card(self.root)
+        card.arrange = self.arrange
+        card.show(build, icon="list")
+        self.restack()
+
+    def _dismiss_ai_alert(self, alert):
+        self.ai_dismissed[alert["session_id"]] = int(alert["updated_at_ms"])
+        ai_usage.save_dismissed(self.ai_dismissed)
+        self.ai_alert_state = None
+        self.update_ai_alerts()
+
+    def _dismiss_all_ai_alerts(self, alerts):
+        for a in alerts:
+            self.ai_dismissed[a["session_id"]] = int(a["updated_at_ms"])
+        ai_usage.save_dismissed(self.ai_dismissed)
+        self.ai_alert_state = None
+        self.update_ai_alerts()
+
+    def _open_ai_alert(self, alert):
+        self._dismiss_ai_alert(alert)
+        threading.Thread(target=ai_usage.focus_session, args=(alert,), daemon=True).start()
+
     # ---- hotkey
 
     def listen(self):
@@ -2456,6 +2589,7 @@ class Bar:
     def run(self):
         self.root.after(1000, self.check_reminders)
         self.root.after(1000, self.check_timers)
+        self.root.after(1000, self.check_ai_alerts)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
         if LOCAL_COMMANDS:
             self.commands.load()

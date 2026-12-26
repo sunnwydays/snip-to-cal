@@ -49,6 +49,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. The words can be in any order. "Faster" and "slower" go by 0.25 | No for these forms |
 | "go to the video", "switch to the music", "show me the video" | Goes to the window or tab that is playing | No for these forms |
 | "PC stats", "what's using my RAM", "CPU usage", "GPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
+| "AI usage", "what's my Claude usage?", "how much Antigravity do I have left?", "Codex quota" | Shows concentric 7d (outer) and 5h (inner) usage rings for Claude, Codex and Antigravity, or one of them | No for these forms |
 | "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |
 | "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
 | "mute my mic", "unmute my mic", "mic volume 70" | Mutes the mic or sets its level | No for these forms |
@@ -105,7 +106,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 
 Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "pause" already runs it. Cards and apps wait for half a second, so "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
 
-**Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing), **PC** ([how busy it is](#pc-stats)) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
+**Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing), **AI** (usage rings), **PC** ([how busy it is](#pc-stats)) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
 You can type as soon as the bar appears. While a request runs, the white arc speeds up and stretches, then slows down and shortens. It repeats until the result arrives, so its length doesn't tell you how much time is left. A loading card starts as wide as its answer will be when the app can tell from the request, so it only grows taller. Requests that need Haiku start small and widen. An answer is never narrower than its loading card. These animations run even when Windows animation effects are off.
 
@@ -422,6 +423,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |
 | `pcstats.py` | CPU, GPU, RAM, battery, storage and specs |
+| `ai_usage.py` | Standalone Claude, Codex and Antigravity usage rings plus agent done/needs-input corner alerts (yields when AI Usage Tracker is open) |
 | `reminders.py` | Saved popup reminders |
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |

@@ -1,0 +1,1390 @@
+"""Standalone AI usage checker (Claude, Codex, Antigravity) and agent alert reader.
+
+Reads Antigravity live via `agy usage --json`, Codex from its newest session rate_limits
+snapshot, and Claude Code from recent local JSONL logs calibrated by ai_usage.json
+(snapping straight to 0% whenever a rejected quotaLimits record is logged).
+Agent alerts come from ~/.claude/claude-status/*.json and yield while ai-usage-tracker runs.
+"""
+from __future__ import annotations
+
+import ctypes
+from ctypes import wintypes
+import datetime as dt
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+import windows
+
+ROOT = Path(__file__).resolve().parent
+CONFIG_FILE = ROOT / "ai_usage.json"
+DISMISSED_FILE = ROOT / "ai_dismissed.json"
+TRACKER_MUTEX = r"Local\AIUsageTrackerOverlayMutex"
+CREATE_NO_WINDOW = 0x08000000
+SYNCHRONIZE = 0x00100000
+
+DEFAULT_CLAUDE_CONFIG = {
+    "limits": {"5h": 1840293, "7d": 368660020},
+    "reset_anchors": {
+        "5h": None,
+        "7d": 1797210000,
+        "weekly_fixed": True,
+        "daily_5h_triggers": ["05:05", "10:15", "15:25"],
+    },
+}
+
+PROVIDER_LABELS = {
+    "claude_code": "Claude",
+    "codex": "Codex",
+    "antigravity_gemini": "Antigravity",
+    "antigravity_partner": "Antigravity",
+}
+
+PROVIDER_DONE_WAVS = {
+    "claude_code": (
+        Path(r"C:\Windows\Media\Windows Notify Messaging.wav"),
+        Path(r"C:\Windows\Media\Windows Notify.wav"),
+    ),
+    "codex": (
+        Path(r"C:\Windows\Media\Windows Notify Calendar.wav"),
+        Path(r"C:\Windows\Media\Windows Notify.wav"),
+    ),
+    "antigravity_gemini": (
+        Path(r"C:\Windows\Media\Windows Notify Email.wav"),
+        Path(r"C:\Windows\Media\Windows Notify.wav"),
+    ),
+    "antigravity_partner": (
+        Path(r"C:\Windows\Media\Windows Notify Email.wav"),
+        Path(r"C:\Windows\Media\Windows Notify.wav"),
+    ),
+}
+INPUT_WAVS = (
+    Path(r"C:\Windows\Media\Windows Notify System Generic.wav"),
+    Path(r"C:\Windows\Media\Windows Notify Calendar.wav"),
+)
+
+_STATUS_PRIORITY = {"needs_input": 0, "done": 1}
+_VSCODE_EXES = frozenset({"code.exe", "code - insiders.exe"})
+_ALT_EDITOR_EXES = frozenset({"cursor.exe", "windsurf.exe"})
+_TERMINAL_EXES = frozenset({
+    "windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe",
+    "mintty.exe", "wezterm-gui.exe", "alacritty.exe", "conemu64.exe",
+    "conemu.exe", "hyper.exe",
+})
+_GENERIC_PROJECTS = frozenset({"", "claude", "codex", "antigravity"})
+_VSCODE_SUFFIX_RE = re.compile(r"\s+-\s+Visual Studio Code(?:\s+-\s+Insiders)?\s*$", re.I)
+_ALT_EDITOR_SUFFIX_RE = re.compile(r"\s+-\s+(?:Cursor|Windsurf)\s*$", re.I)
+_BOILERPLATE_PREFIXES = ("<", "[request interrupted", "[image:", "role: you are", "[steer:")
+
+_CLAUDE_USAGE_CACHE: dict[tuple[str, int, int], tuple[dict[str, tuple[tuple[int, int, int], int, float]], list[tuple[str, int, int]]]] = {}
+_CLAUDE_TITLE_CACHE: dict[str, tuple[int, int, str]] = {}
+_CLAUDE_SESSION_PATH_CACHE: dict[tuple[str, str], Path] = {}
+_CODEX_INDEX_CACHE: dict[str, tuple[int, int, dict[str, str]]] = {}
+_CODEX_DB_TITLE_CACHE: dict[tuple[str, str], tuple[int, int, str]] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _clamp(val: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    return max(lo, min(hi, float(val)))
+
+
+def _parse_iso_ts(val) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        v = float(val)
+        if v > 1e12:
+            v /= 1000.0
+        return int(v)
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        if s.isdigit():
+            return _parse_iso_ts(int(s))
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        try:
+            parsed = dt.datetime.fromisoformat(s)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return int(parsed.timestamp())
+        except ValueError:
+            return None
+    return None
+
+
+def _write_json_atomic(path: Path, payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_config(path: Path = CONFIG_FILE) -> dict:
+    """Load Claude calibration config, falling back to built-in defaults."""
+    cfg = {
+        "limits": dict(DEFAULT_CLAUDE_CONFIG["limits"]),
+        "reset_anchors": {
+            **DEFAULT_CLAUDE_CONFIG["reset_anchors"],
+            "daily_5h_triggers": list(DEFAULT_CLAUDE_CONFIG["reset_anchors"]["daily_5h_triggers"]),
+        },
+    }
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            if isinstance(raw.get("limits"), dict):
+                cfg["limits"].update(raw["limits"])
+            if isinstance(raw.get("reset_anchors"), dict):
+                cfg["reset_anchors"].update(raw["reset_anchors"])
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def save_config(cfg: dict, path: Path = CONFIG_FILE) -> None:
+    """Persist Claude calibration config atomically."""
+    _write_json_atomic(Path(path), cfg)
+
+
+def fmt_reset(resets_at: int | None, now_ts: int | None = None) -> str:
+    """Compact reset duration: '', '42m', '2h 30m', '2h', '1d 17h', '2d'."""
+    if resets_at is None:
+        return ""
+    now = int(time.time() if now_ts is None else now_ts)
+    diff = int(resets_at) - now
+    if diff <= 0:
+        return ""
+    mins = diff // 60
+    hours = mins // 60
+    days = hours // 24
+    if days >= 1:
+        rem_h = hours % 24
+        return f"{days}d {rem_h}h" if rem_h else f"{days}d"
+    if hours >= 1:
+        rem_m = mins % 60
+        return f"{hours}h {rem_m}m" if rem_m else f"{hours}h"
+    return f"{max(1, mins)}m"
+
+
+def fmt_age(updated_at_ms: int, now_ts: float | None = None) -> str:
+    """Compact relative age for an alert: 'just now', '3m ago', '2h ago'."""
+    now = time.time() if now_ts is None else float(now_ts)
+    diff_sec = max(0, int(now - (updated_at_ms / 1000.0)))
+    if diff_sec < 45:
+        return "just now"
+    if diff_sec < 3600:
+        return f"{max(1, diff_sec // 60)}m ago"
+    return f"{diff_sec // 3600}h ago"
+
+
+# ---------------------------------------------------------------- usage reading
+
+def _find_agy_bin(agy_bin: str | Path | None = None) -> str | None:
+    if agy_bin:
+        p = Path(agy_bin)
+        return str(p) if p.is_file() else None
+    found = shutil.which("agy")
+    if found:
+        return found
+    candidate = Path.home() / ".gemini" / "bin" / "agy.exe"
+    return str(candidate) if candidate.is_file() else None
+
+
+def _read_antigravity(agy_bin: str | Path | None = None) -> dict:
+    pool = {
+        "key": "antigravity",
+        "label": "Antigravity",
+        "rem_5h": None,
+        "resets_5h_at": None,
+        "rem_7d": None,
+        "resets_7d_at": None,
+        "error": None,
+    }
+    bin_path = _find_agy_bin(agy_bin)
+    if not bin_path:
+        pool["error"] = "Unavailable"
+        return pool
+    try:
+        res = subprocess.run(
+            [bin_path, "usage", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=12,
+            creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            check=False,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            pool["error"] = "Unavailable"
+            return pool
+        data = json.loads(res.stdout)
+        groups = ((data.get("command") or {}).get("data") or {}).get("groups") or []
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        pool["error"] = "Unavailable"
+        return pool
+
+    gemini_buckets = []
+    for g in groups:
+        if not isinstance(g, dict):
+            continue
+        name = str(g.get("name") or "").lower()
+        buckets = g.get("buckets") or []
+        if "gemini" in name:
+            gemini_buckets = buckets
+            break
+    if not gemini_buckets:
+        for g in groups:
+            if not isinstance(g, dict):
+                continue
+            for b in g.get("buckets") or []:
+                if isinstance(b, dict) and str(b.get("id") or "").startswith("gemini-"):
+                    gemini_buckets.append(b)
+
+    for b in gemini_buckets:
+        if not isinstance(b, dict):
+            continue
+        bid = str(b.get("id") or "").lower()
+        window = str(b.get("window") or "").lower()
+        frac = b.get("remaining_fraction")
+        reset = _parse_iso_ts(b.get("reset_time"))
+        if frac is None:
+            continue
+        pct = _clamp(float(frac) * 100.0)
+        if window == "5h" or "5h" in bid:
+            pool["rem_5h"] = pct
+            pool["resets_5h_at"] = reset
+        elif window in ("weekly", "7d") or "weekly" in bid:
+            pool["rem_7d"] = pct
+            pool["resets_7d_at"] = reset
+
+    if pool["rem_5h"] is None and pool["rem_7d"] is None:
+        pool["error"] = "Unavailable"
+    return pool
+
+
+def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None) -> dict:
+    now = int(time.time() if now_ts is None else now_ts)
+    root = Path(codex_root) if codex_root is not None else Path.home() / ".codex" / "sessions"
+    pool = {
+        "key": "codex",
+        "label": "Codex",
+        "rem_5h": 100.0,
+        "resets_5h_at": None,
+        "rem_7d": 100.0,
+        "resets_7d_at": None,
+        "error": None,
+    }
+    if not root.exists():
+        pool["error"] = "No Codex logs"
+        pool["rem_5h"] = None
+        pool["rem_7d"] = None
+        return pool
+
+    files: list[tuple[float, Path]] = []
+    for dirpath, _, filenames in os.walk(root, onerror=lambda _e: None):
+        for fname in filenames:
+            if not fname.endswith(".jsonl"):
+                continue
+            p = Path(dirpath) / fname
+            try:
+                files.append((p.stat().st_mtime, p))
+            except OSError:
+                continue
+    files.sort(key=lambda item: item[0], reverse=True)
+
+    latest: tuple[int, dict] | None = None
+    for mtime, p in files[:20]:
+        if latest is not None and mtime < latest[0]:
+            break
+        try:
+            with p.open("r", encoding="utf-8", errors="replace") as f:
+                for raw in f:
+                    if '"token_count"' not in raw or '"rate_limits"' not in raw:
+                        continue
+                    try:
+                        d = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(d, dict):
+                        continue
+                    payload = d.get("payload")
+                    if not isinstance(payload, dict) or payload.get("type") != "token_count":
+                        continue
+                    rl = payload.get("rate_limits")
+                    if not isinstance(rl, dict) or not (rl.get("primary") or rl.get("secondary")):
+                        continue
+                    ts = _parse_iso_ts(d.get("timestamp"))
+                    if ts is None:
+                        continue
+                    if latest is None or ts >= latest[0]:
+                        latest = (ts, rl)
+        except OSError:
+            continue
+
+    if latest is None:
+        return pool
+
+    rl = latest[1]
+    primary = rl.get("primary") if isinstance(rl.get("primary"), dict) else {}
+    secondary = rl.get("secondary") if isinstance(rl.get("secondary"), dict) else {}
+
+    p_resets = _parse_iso_ts(primary.get("resets_at"))
+    if primary:
+        if p_resets is not None and p_resets <= now:
+            pool["rem_5h"] = 100.0
+            pool["resets_5h_at"] = None
+        elif primary.get("used_percent") is not None:
+            pool["rem_5h"] = _clamp(100.0 - float(primary["used_percent"]))
+            pool["resets_5h_at"] = p_resets
+
+    s_resets = _parse_iso_ts(secondary.get("resets_at"))
+    if secondary:
+        if s_resets is not None and s_resets <= now:
+            pool["rem_7d"] = 100.0
+            pool["resets_7d_at"] = None
+        elif secondary.get("used_percent") is not None:
+            pool["rem_7d"] = _clamp(100.0 - float(secondary["used_percent"]))
+            pool["resets_7d_at"] = s_resets
+
+    return pool
+
+
+def _expand_daily_triggers(hhmm_list: list[str], now_ts: int, min_ts: int) -> list[int]:
+    parsed: list[tuple[int, int]] = []
+    for item in hhmm_list:
+        if not isinstance(item, str) or ":" not in item:
+            continue
+        try:
+            hh_s, mm_s = item.strip().split(":", 1)
+            hh, mm = int(hh_s), int(mm_s)
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                parsed.append((hh, mm))
+        except ValueError:
+            continue
+    if not parsed or now_ts < min_ts:
+        return []
+    start_date = dt.date.fromtimestamp(max(0, min_ts - 86400))
+    end_date = dt.date.fromtimestamp(now_ts)
+    out: list[int] = []
+    day = start_date
+    while day <= end_date:
+        for hh, mm in parsed:
+            ts = int(dt.datetime(day.year, day.month, day.day, hh, mm).timestamp())
+            if min_ts <= ts <= now_ts:
+                out.append(ts)
+        day += dt.timedelta(days=1)
+    return out
+
+
+def _resolve_fixed_window(
+    timestamps: list[int],
+    duration_sec: int,
+    now_ts: int,
+    anchor_end_ts: int | None = None,
+    fixed_schedule: bool = False,
+    daily_triggers: list[str] | None = None,
+) -> tuple[int | None, int | None]:
+    if anchor_end_ts is not None and now_ts < anchor_end_ts:
+        return anchor_end_ts - duration_sec, anchor_end_ts
+    if anchor_end_ts is not None and fixed_schedule:
+        k = ((now_ts - anchor_end_ts) // duration_sec) + 1
+        end = anchor_end_ts + k * duration_sec
+        return end - duration_sec, end
+    floor_ts = anchor_end_ts if anchor_end_ts is not None else max(0, now_ts - 14 * 86400)
+    ev_ts = [ts for ts in timestamps if floor_ts <= ts <= now_ts]
+    if daily_triggers:
+        merged = sorted(ev_ts + _expand_daily_triggers(daily_triggers, now_ts, floor_ts))
+    else:
+        merged = ev_ts
+    b_start: int | None = None
+    b_end = 0
+    for ts in merged:
+        if ts >= b_end:
+            b_start = ts
+            b_end = ts + duration_sec
+    if b_start is None or now_ts >= b_end:
+        return None, None
+    return b_start, b_end
+
+
+def _parse_claude_file(path: Path, st_mtime_ns: int, st_size: int):
+    key = (str(path), st_mtime_ns, st_size)
+    with _CACHE_LOCK:
+        cached = _CLAUDE_USAGE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    events: dict[str, tuple[tuple[int, int, int], int, float]] = {}
+    rejected: list[tuple[str, int, int]] = []
+    fallback_session = path.stem
+
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as f:
+            for line_no, raw in enumerate(f, start=1):
+                if '"usage"' not in raw and '"quotaLimits"' not in raw:
+                    continue
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+
+                ts = _parse_iso_ts(d.get("timestamp"))
+                ql = d.get("quotaLimits")
+                if isinstance(ql, dict) and ql.get("status") == "rejected" and ql.get("resetsAt"):
+                    r_ts = _parse_iso_ts(ql.get("resetsAt"))
+                    r_type = str(ql.get("rateLimitType") or "").strip().lower()
+                    if r_ts is not None and r_type:
+                        rejected.append((r_type, r_ts, ts or 0))
+
+                msg = d.get("message")
+                if not isinstance(msg, dict):
+                    continue
+                usage = msg.get("usage")
+                if not isinstance(usage, dict) or ts is None:
+                    continue
+
+                in_tok = int(usage.get("input_tokens") or 0)
+                cw = int(usage.get("cache_creation_input_tokens") or 0)
+                cr = int(usage.get("cache_read_input_tokens") or 0)
+                out_tok = int(usage.get("output_tokens") or 0)
+                total = in_tok + cw + cr + out_tok
+                if total <= 0:
+                    continue
+
+                session_id = str(d.get("sessionId") or fallback_session)
+                msg_id = msg.get("id")
+                dedup_key = str(msg_id) if msg_id else f"{session_id}:{d.get('uuid') or line_no}"
+                weighted = in_tok + 1.25 * cw + 0.1 * cr + 5.0 * out_tok
+                rank = (out_tok, total, ts)
+                prev = events.get(dedup_key)
+                if prev is None or rank >= prev[0]:
+                    events[dedup_key] = (rank, ts, weighted)
+    except OSError:
+        return {}, []
+
+    result = (events, rejected)
+    with _CACHE_LOCK:
+        _CLAUDE_USAGE_CACHE[key] = result
+    return result
+
+
+def _read_claude(
+    claude_root: str | Path | None = None,
+    now_ts: int | None = None,
+    config_path: Path = CONFIG_FILE,
+) -> dict:
+    now = int(time.time() if now_ts is None else now_ts)
+    root = Path(claude_root) if claude_root is not None else Path.home() / ".claude" / "projects"
+    pool = {
+        "key": "claude",
+        "label": "Claude",
+        "rem_5h": 100.0,
+        "resets_5h_at": None,
+        "rem_7d": 100.0,
+        "resets_7d_at": None,
+        "error": None,
+    }
+    if not root.exists():
+        pool["error"] = "No Claude logs"
+        pool["rem_5h"] = None
+        pool["rem_7d"] = None
+        return pool
+
+    cfg = load_config(config_path)
+    limits = cfg.get("limits") or DEFAULT_CLAUDE_CONFIG["limits"]
+    anc = cfg.get("reset_anchors") or DEFAULT_CLAUDE_CONFIG["reset_anchors"]
+    lim_5h = max(1.0, float(limits.get("5h") or DEFAULT_CLAUDE_CONFIG["limits"]["5h"]))
+    lim_7d = max(1.0, float(limits.get("7d") or DEFAULT_CLAUDE_CONFIG["limits"]["7d"]))
+    a5 = int(anc["5h"]) if anc.get("5h") is not None else None
+    a7 = int(anc["7d"]) if anc.get("7d") is not None else None
+    weekly_fixed = bool(anc.get("weekly_fixed", True))
+    daily_5h = anc.get("daily_5h_triggers") or []
+
+    cutoff = now - 15 * 86400
+    merged: dict[str, tuple[tuple[int, int, int], int, float]] = {}
+    rejected_all: list[tuple[str, int, int]] = []
+
+    for dirpath, _, filenames in os.walk(root, onerror=lambda _e: None):
+        for fname in filenames:
+            if not fname.endswith(".jsonl"):
+                continue
+            p = Path(dirpath) / fname
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if st.st_mtime < cutoff:
+                continue
+            ev_map, rej = _parse_claude_file(p, st.st_mtime_ns, st.st_size)
+            for dk, val in ev_map.items():
+                prev = merged.get(dk)
+                if prev is None or val[0] >= prev[0]:
+                    merged[dk] = val
+            rejected_all.extend(rej)
+
+    evs = sorted(((ts, w) for _, ts, w in merged.values()), key=lambda item: item[0])
+    ts_list = [ts for ts, _ in evs]
+
+    s5, e5 = _resolve_fixed_window(ts_list, 5 * 3600, now, anchor_end_ts=a5, fixed_schedule=False, daily_triggers=daily_5h)
+    s7, e7 = _resolve_fixed_window(ts_list, 7 * 86400, now, anchor_end_ts=a7, fixed_schedule=weekly_fixed)
+
+    w_5h = sum(w for t, w in evs if s5 is not None and s5 <= t <= now + 60)
+    w_7d = sum(w for t, w in evs if s7 is not None and s7 <= t <= now + 60)
+
+    pool["rem_5h"] = _clamp(100.0 - (w_5h / lim_5h) * 100.0)
+    pool["resets_5h_at"] = e5 if w_5h > 0 else None
+    pool["rem_7d"] = _clamp(100.0 - (w_7d / lim_7d) * 100.0)
+    pool["resets_7d_at"] = e7 if w_7d > 0 else None
+
+    # Smart 0% snap from server-logged quotaLimits rejections still in effect.
+    latest_rej: dict[str, tuple[int, int]] = {}
+    for r_type, resets_at, logged_at in rejected_all:
+        if resets_at <= now:
+            continue
+        prev = latest_rej.get(r_type)
+        if prev is None or resets_at > prev[0] or (resets_at == prev[0] and logged_at > prev[1]):
+            latest_rej[r_type] = (resets_at, logged_at)
+
+    if "five_hour" in latest_rej:
+        pool["rem_5h"] = 0.0
+        pool["resets_5h_at"] = latest_rej["five_hour"][0]
+    if "seven_day" in latest_rej:
+        pool["rem_7d"] = 0.0
+        pool["resets_7d_at"] = latest_rej["seven_day"][0]
+
+    return pool
+
+
+def read_usage(
+    provider: str = "all",
+    *,
+    now_ts: int | None = None,
+    claude_root: str | Path | None = None,
+    codex_root: str | Path | None = None,
+    agy_bin: str | Path | None = None,
+    config_path: Path = CONFIG_FILE,
+) -> list[dict]:
+    """Return usage pool dicts for 'all' (Claude, Codex, Antigravity) or one provider."""
+    now = int(time.time() if now_ts is None else now_ts)
+    want = (provider or "all").strip().lower()
+    if want == "claude":
+        return [_read_claude(claude_root, now, config_path)]
+    if want == "codex":
+        return [_read_codex(codex_root, now)]
+    if want == "antigravity":
+        return [_read_antigravity(agy_bin)]
+
+    ag_box: list[dict] = []
+    t = threading.Thread(target=lambda: ag_box.append(_read_antigravity(agy_bin)), daemon=True)
+    t.start()
+    claude = _read_claude(claude_root, now, config_path)
+    codex = _read_codex(codex_root, now)
+    t.join(timeout=13)
+    antigravity = ag_box[0] if ag_box else {
+        "key": "antigravity",
+        "label": "Antigravity",
+        "rem_5h": None,
+        "resets_5h_at": None,
+        "rem_7d": None,
+        "resets_7d_at": None,
+        "error": "Unavailable",
+    }
+    return [claude, codex, antigravity]
+
+
+# ---------------------------------------------------------------- presence & alerts
+
+def default_status_dir() -> Path:
+    override = os.environ.get("CLAUDE_STATUS_DIR", "").strip()
+    if override:
+        return Path(override)
+    return Path.home() / ".claude" / "claude-status"
+
+
+def tracker_is_running() -> bool:
+    """True when AI Usage Tracker holds its single-instance Windows mutex."""
+    if sys.platform != "win32":
+        return False
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.OpenMutexW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+        handle = k32.OpenMutexW(SYNCHRONIZE, False, TRACKER_MUTEX)
+        if handle:
+            k32.CloseHandle(handle)
+            return True
+        return False
+    except OSError:
+        return False
+
+
+def claim_presence(status_dir: Path | None = None, sound_enabled: bool = True) -> bool:
+    """Publish Jarvis PID to _overlay.json so hooks don't double-play chimes. Yields to tracker."""
+    if tracker_is_running():
+        return False
+    root = Path(status_dir) if status_dir is not None else default_status_dir()
+    payload = {
+        "pid": os.getpid(),
+        "sound_enabled": bool(sound_enabled),
+        "source": "jarvis",
+        "updated_at_ms": int(time.time() * 1000),
+    }
+    try:
+        _write_json_atomic(root / "_overlay.json", payload)
+        return True
+    except OSError:
+        return False
+
+
+def clear_presence(status_dir: Path | None = None) -> None:
+    """Remove _overlay.json on exit only if Jarvis currently owns it."""
+    root = Path(status_dir) if status_dir is not None else default_status_dir()
+    p = root / "_overlay.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("pid") == os.getpid():
+            p.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
+def load_dismissed(path: Path = DISMISSED_FILE) -> dict[str, int]:
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        try:
+            out[str(k)] = int(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def save_dismissed(
+    dismissed: dict[str, int],
+    path: Path = DISMISSED_FILE,
+    max_age_sec: int = 24 * 3600,
+    now_ts: float | None = None,
+) -> None:
+    now = time.time() if now_ts is None else float(now_ts)
+    cutoff_ms = int((now - max_age_sec) * 1000)
+    pruned = {str(k): int(v) for k, v in dismissed.items() if int(v) >= cutoff_ms}
+    try:
+        _write_json_atomic(Path(path), pruned)
+    except OSError:
+        pass
+
+
+def is_distinct_title(title: str, project: str) -> bool:
+    t = " ".join(str(title or "").split()).lower()
+    if not t:
+        return False
+    p = " ".join(str(project or "").split()).lower()
+    if not p:
+        return True
+    if t == p:
+        return False
+    if p.endswith("…"):
+        prefix = p[:-1].strip()
+        if prefix and t.startswith(prefix):
+            return False
+    return True
+
+
+def _clean_snippet(text: str, max_len: int = 60) -> str:
+    clean = " ".join(str(text or "").split())
+    if not clean or any(clean.lower().startswith(p) for p in _BOILERPLATE_PREFIXES):
+        return ""
+    return clean if len(clean) <= max_len else clean[: max_len - 1] + "…"
+
+
+def _extract_claude_title(jsonl_path: Path) -> str:
+    try:
+        st = jsonl_path.stat()
+    except OSError:
+        return ""
+    cache_key = str(jsonl_path)
+    with _CACHE_LOCK:
+        cached = _CLAUDE_TITLE_CACHE.get(cache_key)
+    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+
+    custom_title = ai_title = summary = first_user = ""
+    try:
+        with jsonl_path.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if (
+                    '"custom-title"' not in line
+                    and '"ai-title"' not in line
+                    and '"summary"' not in line
+                    and (first_user or '"user"' not in line)
+                ):
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                rt = obj.get("type")
+                if rt == "custom-title":
+                    val = str(obj.get("customTitle") or obj.get("title") or "").strip()
+                    if val:
+                        custom_title = val
+                elif rt == "ai-title":
+                    val = str(obj.get("aiTitle") or obj.get("title") or "").strip()
+                    if val:
+                        ai_title = val
+                elif rt == "summary":
+                    val = str(obj.get("summary") or "").strip()
+                    if val:
+                        summary = val
+                elif rt == "user" and not first_user:
+                    msg = obj.get("message")
+                    if isinstance(msg, dict):
+                        content = msg.get("content")
+                        if isinstance(content, list):
+                            txt = " ".join(
+                                str(b.get("text") or "")
+                                for b in content
+                                if isinstance(b, dict) and b.get("type") == "text"
+                            )
+                        elif isinstance(content, str):
+                            txt = content
+                        else:
+                            txt = ""
+                        snip = _clean_snippet(txt)
+                        if snip:
+                            first_user = snip
+    except OSError:
+        return ""
+
+    title = " ".join((custom_title or ai_title or summary or first_user).split())
+    with _CACHE_LOCK:
+        _CLAUDE_TITLE_CACHE[cache_key] = (st.st_mtime_ns, st.st_size, title)
+    return title
+
+
+def _find_claude_jsonl(projects_dir: Path, session_id: str, cwd: str) -> Path | None:
+    if not session_id or not projects_dir.exists():
+        return None
+    ck = (str(projects_dir), session_id)
+    with _CACHE_LOCK:
+        cached = _CLAUDE_SESSION_PATH_CACHE.get(ck)
+    if cached is not None and cached.exists():
+        return cached
+
+    if cwd:
+        encoded = re.sub(r"[^a-zA-Z0-9-]", "-", cwd)
+        cand = projects_dir / encoded / f"{session_id}.jsonl"
+        if cand.is_file():
+            with _CACHE_LOCK:
+                _CLAUDE_SESSION_PATH_CACHE[ck] = cand
+            return cand
+    try:
+        for sub in projects_dir.iterdir():
+            if not sub.is_dir():
+                continue
+            cand = sub / f"{session_id}.jsonl"
+            if cand.is_file():
+                with _CACHE_LOCK:
+                    _CLAUDE_SESSION_PATH_CACHE[ck] = cand
+                return cand
+    except OSError:
+        return None
+    return None
+
+
+def _enrich_claude_titles(alerts: list[dict], projects_dir: Path) -> list[dict]:
+    if not projects_dir.exists():
+        return alerts
+    for a in alerts:
+        if a["provider"] == "claude_code" and not a["title"]:
+            fp = _find_claude_jsonl(projects_dir, a["session_id"], a["cwd"])
+            if fp is not None:
+                t = _extract_claude_title(fp)
+                if t:
+                    a["title"] = t
+    return alerts
+
+
+def _read_codex_index(index_path: Path) -> dict[str, str]:
+    try:
+        st = index_path.stat()
+    except OSError:
+        return {}
+    key = str(index_path)
+    with _CACHE_LOCK:
+        cached = _CODEX_INDEX_CACHE.get(key)
+    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+
+    mapping: dict[str, str] = {}
+    try:
+        with index_path.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    tid = str(obj.get("id") or "").strip()
+                    tname = " ".join(str(obj.get("thread_name") or "").split())
+                    if tid and tname:
+                        mapping[tid] = tname
+    except OSError:
+        return {}
+    with _CACHE_LOCK:
+        _CODEX_INDEX_CACHE[key] = (st.st_mtime_ns, st.st_size, mapping)
+    return mapping
+
+
+def _enrich_codex_titles(alerts: list[dict], codex_dir: Path) -> list[dict]:
+    if not codex_dir.exists():
+        return alerts
+    needed = []
+    for a in alerts:
+        if a["provider"] == "codex" and not a["title"]:
+            sid = a["session_id"]
+            tid = sid[6:] if sid.startswith("codex:") else sid
+            if tid:
+                needed.append(tid)
+    if not needed:
+        return alerts
+
+    resolved: dict[str, str] = {}
+    idx_path = codex_dir / "session_index.jsonl"
+    if idx_path.exists():
+        idx = _read_codex_index(idx_path)
+        for tid in needed:
+            if tid in idx:
+                resolved[tid] = idx[tid]
+
+    remaining = [tid for tid in dict.fromkeys(needed) if tid not in resolved]
+    if remaining:
+        db_files: list[tuple[int, int, Path]] = []
+        try:
+            for p in codex_dir.glob("state_*.sqlite"):
+                try:
+                    st = p.stat()
+                    db_files.append((st.st_mtime_ns, st.st_size, p))
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        db_files.sort(key=lambda item: item[0], reverse=True)
+
+        for mtime_ns, size, db_path in db_files:
+            if not remaining:
+                break
+            db_key = str(db_path)
+            uncached: list[str] = []
+            with _CACHE_LOCK:
+                for tid in remaining:
+                    ce = _CODEX_DB_TITLE_CACHE.get((db_key, tid))
+                    if ce and ce[0] == mtime_ns and ce[1] == size:
+                        if ce[2]:
+                            resolved[tid] = ce[2]
+                    else:
+                        uncached.append(tid)
+            if uncached:
+                try:
+                    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.05)
+                except (sqlite3.Error, OSError):
+                    continue
+                try:
+                    ph = ",".join("?" for _ in uncached)
+                    found: dict[str, str] = {}
+                    try:
+                        rows = conn.execute(
+                            f"SELECT id, name, title, first_user_message FROM threads WHERE id IN ({ph})",
+                            uncached,
+                        ).fetchall()
+                        for r_id, r_name, r_title, r_first in rows:
+                            val = (
+                                " ".join(str(r_name or "").split())
+                                or " ".join(str(r_title or "").split())
+                                or _clean_snippet(str(r_first or ""))
+                            )
+                            if r_id:
+                                found[str(r_id)] = val
+                    except sqlite3.Error:
+                        try:
+                            rows = conn.execute(
+                                f"SELECT id, title, first_user_message FROM threads WHERE id IN ({ph})",
+                                uncached,
+                            ).fetchall()
+                            for r_id, r_title, r_first in rows:
+                                val = (
+                                    " ".join(str(r_title or "").split())
+                                    or _clean_snippet(str(r_first or ""))
+                                )
+                                if r_id:
+                                    found[str(r_id)] = val
+                        except sqlite3.Error:
+                            pass
+                    with _CACHE_LOCK:
+                        for tid in uncached:
+                            val = found.get(tid, "")
+                            _CODEX_DB_TITLE_CACHE[(db_key, tid)] = (mtime_ns, size, val)
+                            if val:
+                                resolved[tid] = val
+                finally:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+            remaining = [tid for tid in remaining if tid not in resolved]
+
+    for a in alerts:
+        if a["provider"] == "codex" and not a["title"]:
+            sid = a["session_id"]
+            tid = sid[6:] if sid.startswith("codex:") else sid
+            if tid in resolved:
+                a["title"] = resolved[tid]
+    return alerts
+
+
+def _filter_and_enrich_ag(alerts: list[dict], ag_db_paths: list[Path] | tuple[Path, ...]) -> list[dict]:
+    if not any(a["provider"].startswith("antigravity_") for a in alerts):
+        return alerts
+    dbs = [Path(p) for p in ag_db_paths if Path(p).exists()]
+    if not dbs:
+        return alerts
+    ag_ids = {
+        a["conversation_id"]
+        for a in alerts
+        if a["provider"].startswith("antigravity_") and a.get("conversation_id")
+    }
+    if not ag_ids:
+        return alerts
+
+    subagent_ids: set[str] = set()
+    titles: dict[str, str] = {}
+    id_list = list(ag_ids)
+    ph = ",".join("?" for _ in id_list)
+
+    for db_path in dbs:
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.05)
+        except (sqlite3.Error, OSError):
+            continue
+        try:
+            try:
+                for (cid,) in conn.execute(
+                    f"SELECT conversation_id FROM conversation_parents WHERE conversation_id IN ({ph})",
+                    id_list,
+                ):
+                    if cid:
+                        subagent_ids.add(str(cid))
+            except sqlite3.Error:
+                pass
+            try:
+                for cid, title, depth, parent in conn.execute(
+                    f"SELECT conversation_id, title, nesting_depth, parent_conversation_id "
+                    f"FROM conversation_summaries WHERE conversation_id IN ({ph})",
+                    id_list,
+                ):
+                    cs = str(cid or "")
+                    if not cs:
+                        continue
+                    if (depth and int(depth) > 0) or str(parent or "").strip():
+                        subagent_ids.add(cs)
+                    elif str(title or "").strip() and cs not in titles:
+                        titles[cs] = str(title).strip()
+            except sqlite3.Error:
+                pass
+        finally:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+    out: list[dict] = []
+    for a in alerts:
+        if a["provider"].startswith("antigravity_"):
+            cid = a.get("conversation_id") or ""
+            if cid and cid in subagent_ids:
+                continue
+            if cid and cid in titles:
+                a["title"] = titles[cid]
+                if a["project"] == "Antigravity":
+                    t = titles[cid]
+                    a["project"] = t if len(t) <= 24 else t[:23] + "…"
+        out.append(a)
+    return out
+
+
+def read_alerts(
+    dismissed: dict[str, int] | None = None,
+    *,
+    status_dir: Path | None = None,
+    now_ts: float | None = None,
+    done_ttl_sec: int = 1800,
+    ag_db_paths: list[Path] | tuple[Path, ...] | None = None,
+    claude_projects_dir: Path | None = None,
+    codex_dir: Path | None = None,
+) -> list[dict]:
+    """Read active, undismissed 'needs_input' and 'done' agent alerts sorted by priority."""
+    root = Path(status_dir) if status_dir is not None else default_status_dir()
+    if not root.exists():
+        return []
+    dismissed_map = dismissed or {}
+    now = time.time() if now_ts is None else float(now_ts)
+    now_ms = int(now * 1000)
+
+    alerts: list[dict] = []
+    try:
+        entries = list(root.glob("*.json"))
+    except OSError:
+        return []
+
+    for fp in entries:
+        if fp.name.startswith("_"):
+            continue
+        try:
+            raw = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+
+        status = str(raw.get("status") or "").strip()
+        if status not in _STATUS_PRIORITY:
+            continue
+
+        try:
+            if raw.get("updated_at_ms") is not None:
+                ts_ms = int(raw["updated_at_ms"])
+            elif raw.get("updated_at") is not None:
+                ts_ms = int(float(raw["updated_at"]) * 1000)
+            else:
+                continue
+        except (TypeError, ValueError):
+            continue
+
+        if (now_ms - ts_ms) > done_ttl_sec * 1000:
+            continue
+
+        provider = str(raw.get("provider") or "claude_code").strip()
+        if provider not in PROVIDER_LABELS:
+            provider = "claude_code"
+
+        sid = str(raw.get("session_id") or fp.stem).strip() or fp.stem
+        if int(dismissed_map.get(sid, 0)) >= ts_ms:
+            continue
+
+        default_proj = PROVIDER_LABELS[provider]
+        conv_id = str(raw.get("conversation_id") or "").strip()
+        if not conv_id and sid.startswith("ag:"):
+            conv_id = sid[3:]
+
+        alerts.append({
+            "session_id": sid,
+            "provider": provider,
+            "provider_label": PROVIDER_LABELS[provider],
+            "source": str(raw.get("source") or "").strip(),
+            "conversation_id": conv_id,
+            "cwd": str(raw.get("cwd") or "").strip(),
+            "project": str(raw.get("project") or "").strip() or default_proj,
+            "title": str(raw.get("title") or "").strip(),
+            "status": status,
+            "message": str(raw.get("message") or "").strip(),
+            "updated_at_ms": ts_ms,
+        })
+
+    is_default = status_dir is None or Path(status_dir) == default_status_dir()
+    if ag_db_paths is None and is_default:
+        home = Path.home()
+        ag_db_paths = (
+            home / ".gemini" / "antigravity" / "conversation_summaries.db",
+            home / ".gemini" / "antigravity-ide" / "conversation_summaries.db",
+        )
+    if ag_db_paths is not None:
+        alerts = _filter_and_enrich_ag(alerts, ag_db_paths)
+
+    if claude_projects_dir is None and is_default:
+        claude_projects_dir = Path.home() / ".claude" / "projects"
+    if claude_projects_dir is not None:
+        alerts = _enrich_claude_titles(alerts, Path(claude_projects_dir))
+
+    if codex_dir is None and is_default:
+        codex_dir = Path.home() / ".codex"
+    if codex_dir is not None:
+        alerts = _enrich_codex_titles(alerts, Path(codex_dir))
+
+    alerts.sort(key=lambda a: (_STATUS_PRIORITY.get(a["status"], 99), -a["updated_at_ms"]))
+    return alerts
+
+
+def play_chime(status: str = "done", provider: str = "claude_code") -> bool:
+    """Play a distinct non-blocking Windows notification chime for the event/provider."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winsound
+    except ImportError:
+        return False
+    candidates = INPUT_WAVS if status == "needs_input" else PROVIDER_DONE_WAVS.get(provider, PROVIDER_DONE_WAVS["claude_code"])
+    for wav in candidates:
+        if wav.exists():
+            try:
+                winsound.PlaySound(
+                    str(wav),
+                    winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
+                )
+                return True
+            except RuntimeError:
+                continue
+    try:
+        winsound.MessageBeep(winsound.MB_ICONASTERISK if status == "needs_input" else winsound.MB_OK)
+        return True
+    except RuntimeError:
+        return False
+
+
+def _strip_editor_suffix(title: str, suffix_re: re.Pattern) -> str | None:
+    s = str(title or "").strip()
+    if not s or not suffix_re.search(s):
+        return None
+    rest = suffix_re.sub("", s).strip()
+    if not rest:
+        return None
+    seg = rest.rsplit(" - ", 1)[-1].strip()
+    for _ in range(3):
+        prev = seg
+        seg = re.sub(r"\s*\[[^\]]+\]$", "", seg).strip()
+        seg = re.sub(r"\s*\(Workspace\)$", "", seg, flags=re.I).strip()
+        if seg == prev:
+            break
+    return seg or None
+
+
+def _ws_matches(ws: str, session: dict) -> bool:
+    ws_low = str(ws or "").strip().lower()
+    if not ws_low:
+        return False
+    if str(session.get("project") or "").strip().lower() == ws_low:
+        return True
+    cwd = str(session.get("cwd") or "").strip()
+    if not cwd:
+        return False
+    generic = {"users", "home", "documents", "desktop", "downloads", Path.home().name.strip().lower()}
+    cur = PureWindowsPath(cwd)
+    for _ in range(2):
+        parent = cur.parent
+        if parent == cur:
+            break
+        pname = parent.name.strip().lower()
+        if pname and pname not in generic and pname == ws_low:
+            return True
+        cur = parent
+    return False
+
+
+def _title_has_token(title: str, token: str) -> bool:
+    low = str(title or "").lower()
+    tok = str(token or "").strip().lower()
+    if not low or len(tok) < 2:
+        return False
+    if "\\" in tok or "/" in tok:
+        return tok in low
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", low))
+
+
+def _score_ag_title(win_title: str, cand: str) -> int:
+    w = " ".join(str(win_title or "").split()).lower()
+    c = " ".join(str(cand or "").split()).lower()
+    if not w or not c:
+        return 0
+    if w == c:
+        return 100
+    wp, cp = w.rstrip(".…").strip(), c.rstrip(".…").strip()
+    if (len(wp) >= 6 and c.startswith(wp)) or (len(cp) >= 6 and w.startswith(cp)):
+        return 90
+    if len(c) >= 3 and c in w:
+        return 70
+    return 0
+
+
+def _enumerate_windows() -> list[dict]:
+    if sys.platform != "win32":
+        return []
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+    u32.EnumWindows.restype = wintypes.BOOL
+    u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    u32.IsWindowVisible.restype = wintypes.BOOL
+    u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    u32.GetWindowTextLengthW.restype = ctypes.c_int
+    u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.GetWindowTextW.restype = ctypes.c_int
+    u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    exe_cache: dict[int, str] = {}
+    out: list[dict] = []
+
+    def cb(hwnd, _lp):
+        if not u32.IsWindowVisible(hwnd):
+            return True
+        length = u32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        u32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value
+        if not title:
+            return True
+        pid = wintypes.DWORD(0)
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        pv = int(pid.value)
+        exe = exe_cache.get(pv)
+        if exe is None:
+            exe = ""
+            if pv:
+                hp = k32.OpenProcess(0x1000, False, pv)
+                if hp:
+                    try:
+                        eb = ctypes.create_unicode_buffer(512)
+                        sz = wintypes.DWORD(512)
+                        if k32.QueryFullProcessImageNameW(hp, 0, eb, ctypes.byref(sz)):
+                            exe = os.path.basename(eb.value).lower()
+                    finally:
+                        k32.CloseHandle(hp)
+            exe_cache[pv] = exe
+        out.append({"hwnd": int(hwnd), "exe": exe, "title": title})
+        return True
+
+    cb_ref = WNDENUMPROC(cb)
+    u32.EnumWindows(cb_ref, 0)
+    return out
+
+
+def find_session_hwnd(session: dict, win_list: list[dict] | None = None) -> int | None:
+    """Return the best matching top-level HWND for an agent alert."""
+    wins = win_list if win_list is not None else _enumerate_windows()
+    if not session or not wins:
+        return None
+    provider = str(session.get("provider") or "claude_code")
+    source = str(session.get("source") or "")
+    project = str(session.get("project") or "").strip()
+    cwd = str(session.get("cwd") or "").strip()
+    ag_title = str(session.get("title") or "").strip()
+    specific = bool(project and project.lower() not in _GENERIC_PROJECTS)
+
+    best_score = 0
+    best_hwnd = None
+    for w in wins:
+        hwnd = w.get("hwnd")
+        if not hwnd:
+            continue
+        exe = str(w.get("exe") or "").lower()
+        title = str(w.get("title") or "")
+        score = 0
+
+        if provider.startswith("antigravity_") and source not in ("VS Code", "CLI"):
+            if exe == "antigravity.exe":
+                if ag_title:
+                    score = max(score, _score_ag_title(title, ag_title))
+                if specific:
+                    score = max(score, _score_ag_title(title, project))
+                if score == 0:
+                    score = 40
+        elif provider.startswith("antigravity_") and source == "VS Code":
+            if exe in _VSCODE_EXES:
+                ws = _strip_editor_suffix(title, _VSCODE_SUFFIX_RE)
+                if ws:
+                    if specific and ws.lower() == project.lower():
+                        score = 100
+                    elif _ws_matches(ws, session):
+                        score = 85
+                elif specific and _title_has_token(title, project):
+                    score = 60
+                if score == 0 and not specific and not cwd:
+                    score = 30
+        elif provider.startswith("antigravity_") and source == "CLI":
+            if exe in _TERMINAL_EXES:
+                if (specific and _title_has_token(title, project)) or (cwd and cwd.lower() in title.lower()):
+                    score = 90
+                elif _title_has_token(title, "antigravity") or _title_has_token(title, "agy"):
+                    score = 70
+                else:
+                    score = 25
+            elif exe in _VSCODE_EXES:
+                ws = _strip_editor_suffix(title, _VSCODE_SUFFIX_RE)
+                if ws and _ws_matches(ws, session):
+                    score = 85
+        elif provider in ("claude_code", "codex"):
+            kw = "claude" if provider == "claude_code" else "codex"
+            if exe in _VSCODE_EXES:
+                ws = _strip_editor_suffix(title, _VSCODE_SUFFIX_RE)
+                if ws:
+                    if specific and ws.lower() == project.lower():
+                        score = 100 + (5 if _title_has_token(title, kw) else 0)
+                    elif _ws_matches(ws, session):
+                        score = 85 + (5 if _title_has_token(title, kw) else 0)
+                elif not specific and not cwd:
+                    score = 45 if _title_has_token(title, kw) else 25
+            elif exe in _ALT_EDITOR_EXES:
+                ws = _strip_editor_suffix(title, _ALT_EDITOR_SUFFIX_RE)
+                if ws:
+                    if specific and ws.lower() == project.lower():
+                        score = 95 + (5 if _title_has_token(title, kw) else 0)
+                    elif _ws_matches(ws, session):
+                        score = 80 + (5 if _title_has_token(title, kw) else 0)
+            elif exe in _TERMINAL_EXES:
+                if (specific and _title_has_token(title, project)) or (cwd and cwd.lower() in title.lower()):
+                    score = 90 + (5 if _title_has_token(title, kw) else 0)
+                elif _title_has_token(title, kw):
+                    score = 65
+                elif not specific and not cwd:
+                    score = 20
+            elif provider == "claude_code" and exe == "claude.exe":
+                score = 50
+            elif provider == "codex" and exe == "codex.exe":
+                score = 95 if specific and _title_has_token(title, project) else 45
+
+        if score > best_score:
+            best_score = score
+            best_hwnd = int(hwnd)
+    return best_hwnd
+
+
+def focus_session(session: dict) -> bool:
+    """Bring the window corresponding to an agent alert to the foreground."""
+    hwnd = find_session_hwnd(session)
+    if not hwnd:
+        return False
+    try:
+        return bool(windows.bring_up(hwnd))
+    except Exception:
+        return False

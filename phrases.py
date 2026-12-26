@@ -94,6 +94,7 @@ BANK = {
     "Other assistants": [
         ("ask Claude why this test is failing", "ask Codex what this function does"),
         ("ask Muse when the next GO train leaves for Union",),
+        ("AI usage", "what's my Claude usage?", "how much Antigravity do I have left?"),
     ],
     "Undo and repeat": [
         ("undo", "reopen that"),

@@ -54,6 +54,7 @@ START = [
     Row(SCHEDULE, "Today", call=("read_schedule", {"date": "today", "days": 1})),
     Row(LIST, "Todo", call=("read_notes", {"category": "Todo", "search": None, "open_only": False})),
     Row(MEDIA, "Media", call=("control_media", {"action": "info", "app": None, "seconds": None})),
+    Row(ASK, "AI", ask="AI usage", call=("ai_usage", {"provider": "all"})),
     Row(PC, "PC", call=("pc_info", {"show": "usage"})),
     Row(COPY, "Copy text", ask="copy text", call=("copy_text", {})),
 ]

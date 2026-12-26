@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 from PIL import Image
 
 import actions
+import ai_usage
 import corrections
 import discord_chats
 import discord_link
@@ -102,6 +103,7 @@ def main():
     icon.run_detached()
     bar.on_timers = lambda text: setattr(icon, "title", text)    # hovering the icon shows the timers
     bar.run()
+    ai_usage.clear_presence()
     if again:       # a new process, so changes to the code are picked up
         subprocess.Popen([str(PYTHONW), str(ROOT / "tray.py"), "--after", str(os.getpid())], cwd=ROOT)
     del lock

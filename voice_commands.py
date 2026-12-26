@@ -42,7 +42,8 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "PC", "my PC", "PC usage", "PC stats", "PC info", "PC specs", "my computer", "computer usage", "computer resources",
          "CPU", "CPU usage", "memory", "memory usage", "RAM", "RAM usage", "what's using my memory", "what's using my RAM",
          "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
-         "battery", "battery life", "storage", "disk space", "disk usage")
+         "battery", "battery life", "storage", "disk space", "disk usage",
+         "AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS

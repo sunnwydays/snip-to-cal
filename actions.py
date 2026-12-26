@@ -30,6 +30,7 @@ import win32clipboard
 import win32con
 import win32gui
 
+import ai_usage as ai_quota
 import brightness
 import media
 import nightlight
@@ -84,6 +85,7 @@ class Result:
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
     items: list = field(default_factory=list)     # bulleted items: str or (text, tag)
+    rings: list = field(default_factory=list)     # concentric AI usage rings per provider
     footer: str = ""                              # subtle footer text (e.g. "+ 3 more")
     icon: str = None                              # optional card icon override ("list", "schedule", etc.)
     subtitle: str = ""                            # optional right-aligned header subtitle (e.g. "7 items")
@@ -1201,6 +1203,50 @@ def pc_info_phrase(words):
     if match(rf"{ask}(?:storage|disk space|disk usage|free space)|"
              r"how much (?:storage|disk space|space) (?:do i have(?: left)?|is left)"):
         return call("storage")
+    return None
+
+# ---------------------------------------------------------------- AI usage
+
+AI_PROVIDERS = ["all", "claude", "codex", "antigravity"]
+_AI_ALIASES = {
+    "claude": "claude", "claud": "claude", "cloud": "claude",
+    "codex": "codex", "codecs": "codex",
+    "antigravity": "antigravity", "anti gravity": "antigravity", "gemini": "antigravity",
+}
+
+
+def ai_usage(provider="all"):
+    """Remaining 5-hour and 7-day quota for Claude, Codex and Antigravity, or one of them."""
+    provider = provider if provider in AI_PROVIDERS else "all"
+    pools = ai_quota.read_usage(provider)
+    refresh = lambda label, p: (label, lambda p=p: ai_usage(p))
+    live = lambda: ai_usage(provider)
+    if provider == "all":
+        title = "AI usage"
+        buttons = [refresh("Refresh", "all"), refresh("Claude", "claude"),
+                   refresh("Codex", "codex"), refresh("Antigravity", "antigravity")]
+    else:
+        title = pools[0]["label"]
+        buttons = [refresh("Refresh", provider), refresh("All AI", "all")]
+    return Result(title, rings=pools, live=live, row=True,
+                  seconds=LOOK_S, icon="pc", buttons=buttons)
+
+
+def ai_usage_phrase(words):
+    """(tool, input) for set phrases about AI quota usage."""
+    match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
+    ask = r"(?:(?:what's|what is|check|show(?: me)?) )?(?:my |the )?"
+    if match(rf"{ask}(?:ai|a i) (?:usage|quota|limits?)") or \
+            match(r"how(?:'s| is) my (?:ai|a i) (?:usage|quota)") or \
+            match(r"how much (?:ai|a i) (?:usage|quota) do i have(?: left)?"):
+        return "ai_usage", {"provider": "all"}
+    prov = "|".join(_AI_ALIASES)
+    m = (match(rf"{ask}({prov})(?: code)? (?:usage|quota|limits?)")
+         or match(rf"{ask}(?:usage|quota) (?:for|on|of) ({prov})(?: code)?")
+         or match(rf"how much ({prov})(?: code)?(?: usage| quota)? (?:do i have(?: left)?|is left|left)")
+         or match(rf"how(?:'s| is) my ({prov})(?: code)? (?:usage|quota)"))
+    if m:
+        return "ai_usage", {"provider": _AI_ALIASES[m[1]]}
     return None
 
 # ---------------------------------------------------------------- what is playing
