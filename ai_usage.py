@@ -1605,13 +1605,17 @@ def is_showing(session: dict, exe: str, title: str) -> bool:
     return bool(folder) and _tab_shows(tab, session["title"])
 
 
+def away() -> bool:
+    """Nobody has touched the PC for a while."""
+    return ((win32api.GetTickCount() - win32api.GetLastInputInfo()) & 0xFFFFFFFF) >= AWAY_S * 1000
+
+
 def already_seen(alerts: list[dict]) -> list[dict]:
     """The alerts whose chat you are in right now, so they have nothing to tell you."""
     if not alerts:
         return []
-    idle_ms = (win32api.GetTickCount() - win32api.GetLastInputInfo()) & 0xFFFFFFFF
     hwnd = win32gui.GetForegroundWindow()
-    if not hwnd or idle_ms >= AWAY_S * 1000:
+    if not hwnd or away():
         return []
     exe, title = windows.program(hwnd), win32gui.GetWindowText(hwnd)
     return [a for a in alerts if is_showing(a, exe, title)]

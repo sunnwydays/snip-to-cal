@@ -1060,6 +1060,12 @@ def _render_icon(name, size, color):
     elif name in ("recent", "timer"):
         d.ellipse((p(3.6), p(3.6), p(20.4), p(20.4)), outline=color, width=sw)
         poly([(12.0, 7.6), (12.0, 12.2), (15.4, 14.0)])
+    elif name == "watch":       # an eye: two arcs that meet at the corners
+        for middle, start in ((15.7, 202), (8.3, 22)):
+            d.arc((p(2.1), p(middle - 9.9), p(21.9), p(middle + 9.9)), start, start + 136, fill=color, width=sw)
+        line(2.9, 12, 2.9, 12)
+        line(21.1, 12, 21.1, 12)
+        d.ellipse((p(9.0), p(9.0), p(15.0), p(15.0)), outline=color, width=sw)
     elif name == "app":
         d.rounded_rectangle((p(3.5), p(4.2), p(20.5), p(19.8)), radius=p(3.0), outline=color, width=sw)
         line(3.9, 9.0, 20.1, 9.0)
@@ -2127,7 +2133,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule", "timer", "media", "pc"):
+            elif self._icon in ("list", "schedule", "timer", "media", "pc", "watch"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))

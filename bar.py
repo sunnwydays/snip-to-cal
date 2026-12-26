@@ -32,6 +32,7 @@ import corrections
 import discord_chats
 import muse
 import pcstats
+import picker
 import pointing
 import reminders
 import router
@@ -39,6 +40,8 @@ import shortcuts
 import suggest
 import voice_commands
 import voice_dismiss
+import watch
+import watch_cards
 import windows
 from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY,
                    SECONDARY, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
@@ -352,6 +355,7 @@ class Bar:
         self.ai_alert_inited = False
         self.ai_dismissed = ai_usage.load_dismissed()
         self._ai_presence_at = 0
+        self.watches = watch_cards.WatchCards(self, tone)
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
         self.tooltip = ""
         self.sent_at, self.sent_middle = 0, False
@@ -432,6 +436,7 @@ class Bar:
         self.circled = None     # (x0, y0, x1, y1) it covers while it is up, which cards keep clear of
 
         actions.before_snip = self.clear_screen
+        watch.pick = self.pick_box
 
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
@@ -1014,6 +1019,7 @@ class Bar:
             self.prev = windows.front = front
         if not self.pill_lw.shown or fixing or correcting:
             self.reset(fixing, correcting)
+        picker.cancel()
         if not self.pill_lw.shown:
             self.take_shot(front)
         self.hide_circle()
@@ -1653,6 +1659,7 @@ class Bar:
         done = threading.Event()
 
         def hide():
+            picker.cancel()
             if self.pill_lw.shown:
                 self.close(fade=False)
             if self.card:
@@ -1662,6 +1669,11 @@ class Bar:
         self.root.after(0, hide)
         done.wait(2)
         time.sleep(0.2)     # until Windows has redrawn without them
+
+    def pick_box(self):
+        """Let you drag a box around what to watch. Called from a request's thread."""
+        self.clear_screen()
+        return picker.pick(self.root, keep_esc, "Drag a box around what I should watch")
 
     def spot(self):
         """Where the bar is, for a card that takes its place."""
@@ -1759,14 +1771,18 @@ class Bar:
 
     # ---- pinned cards
 
+    def _in_corner(self):
+        """Every card that has a place in the corner, bottom first."""
+        return [c for c in (*self.pins, *self.outgoing, self.popup, self.watches.popup, self.countdown, self.watches.card,
+                            self.ai_alert, self.card) if c]
+
     def arrange(self, card):
         """How far left of the corner and above it a card goes: pins at the bottom, then the reminders, the
         countdown and the latest answer. A full column starts another to its left, and none covers the circle."""
         room = self.root.winfo_screenheight() - self.px(64)
         gap = self.px(10)
         aside = lift = widest = 0
-        others = (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card)
-        before = [c for c in itertools.takewhile(lambda c: c is not card, others) if c and c.shown and not c.spot]
+        before = [c for c in itertools.takewhile(lambda c: c is not card, self._in_corner()) if c.shown and not c.spot]
         for c in (*before, card):
             w, h = c._card_size
             if lift and lift + h > room:
@@ -1791,8 +1807,8 @@ class Bar:
 
     def restack(self):
         """Move every card in the corner to where it now belongs."""
-        for c in (*self.pins, *self.outgoing, self.popup, self.countdown, self.ai_alert, self.card):
-            if c and c.shown and not c.spot and c.moved():
+        for c in self._in_corner():
+            if c.shown and not c.spot and c.moved():
                 c.dock()
 
     def toggle_pin(self, card):
@@ -1968,6 +1984,8 @@ class Bar:
                     now.undo, now.request = res.undo, res.request
 
                 def show():
+                    if res.quiet or res.ok and res.shows_itself and res.reminder:   # what it started has its own card
+                        return
                     tone(res.ok)
                     if now:
                         if card.shown:      # else you closed it meanwhile
@@ -2477,6 +2495,7 @@ class Bar:
     def check_timers(self):
         self.root.after(TIMER_MS, self.check_timers)
         self.update_timers()
+        self.watches.tick()
 
     def update_timers(self):
         """Keep the corner card, the tray icon's hover text and the bar's rows up to date. It never takes focus.

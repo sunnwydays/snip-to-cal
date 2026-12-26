@@ -43,6 +43,8 @@ SPLIT = re.compile(r"\s+[-–—|·]\s+")
 OLD_EXTENSION = "The original Muse tab closed."         # one from before this only sees openTab, and says this
 NOT_NOW = "Still waiting for Muse."
 
+KEEP, PICK, GONE = "keep watching", "pick another spot", "gone"       # what can still be done about some news
+
 running = []            # every Watch you haven't stopped, oldest first
 pick = lambda: None     # bar.py's: lets you drag a box, and gives it in real pixels, or None if you changed your mind
 
@@ -54,7 +56,7 @@ class News:
     line: str = ""
     good: bool = True
     final: bool = True      # it's over, unless you say to keep watching
-    lost: bool = False      # it can't go on without a new box
+    then: str = KEEP        # KEEP, PICK if it can't go on without a new box, or GONE if there is nothing left to see
     picture: object = None
 
 
@@ -80,6 +82,7 @@ class Watch:
         self.trouble = ""       # why it can't see it right now
         self.news = None
         self.picture = None     # what it looks at
+        self.fresh, self.hidden = True, False       # for its card: open it once, and "Hide"
         self.clock = 0          # seconds it could see it. Sleep or a minimized window must not look like the end
         self._seen, self._at, self._resume, self._failed = False, 0, False, 0
         self._stopped, self._poked = threading.Event(), threading.Event()
@@ -223,7 +226,7 @@ class Page(Watch):
         return "until it finishes replying" if self.site in CHATS else "until its Stop button is gone"
 
     def _keep_on(self):
-        self.idle, self.worked = 0, False       # it has to be busy again first
+        self.idle, self.worked, self.silent = 0, False, 0       # it has to be busy again first
 
     def _is_stuck(self):
         """Some pages only draw while you can see them, so their Stop button never goes. The end of a long request is a
@@ -241,7 +244,7 @@ class Page(Watch):
             self.woken_at, self.wakes = time.time(), self.wakes + 1
         page = ask(tab=self.tab, wake=wake, **how)
         if page.get("closed"):
-            return News(self._start_of("was closed"), "The tab is gone, so I stopped watching", good=False)
+            return News(self._start_of("was closed"), "The tab is gone, so I stopped watching", good=False, then=GONE)
         if page.get("error") == NOT_NOW:
             return None
         self.asleep = bool(page.get("asleep"))
@@ -284,7 +287,7 @@ class Page(Watch):
         return "title" in page and windows.bring_up_titled("^" + re.escape(page["title"]), wait=1.5)
 
     def in_front(self):
-        return not self.hidden and windows.title(win32gui.GetForegroundWindow(), 999).startswith(self.title)
+        return bool(self.title) and windows.title(win32gui.GetForegroundWindow(), 999).startswith(self.title)
 
     def _over(self):
         if not any(getattr(w, "tab", None) == self.tab for w in running):
@@ -300,21 +303,25 @@ class PageSpot(Judged, Page):
         self.gone, self.same = 0, None
 
     goal = Watch.goal
-    _keep_on = Judged._keep_on
+
+    def _keep_on(self):
+        Page._keep_on(self)
+        Judged._keep_on(self)
 
     def _look(self):
         page = self._page(spot=True)
         if not isinstance(page, dict):
             return page
         if page.get("lost"):
-            return News(f"Lost the spot in {self.name}", "The page was loaded again", good=False, lost=True)
+            return News(f"Lost the spot in {self.name}", "The page was loaded again", good=False, then=PICK)
         self.gone = self.gone + 1 if page["gone"] else 0
         if self.gone:
             if self.gone < 3:
                 return None
             if page["path"] != self.path:       # you went somewhere else, or it did when it was done
-                return News(self._start_of("is on another page now"), "What you picked isn’t there any more")
-            return News(self._start_of("is done" if self._was_going else "changed"), "What you picked is gone from the page")
+                return News(self._start_of("is on another page now"), "What you picked isn’t there any more", then=PICK)
+            return News(self._start_of("is done" if self._was_going else "changed"), "What you picked is gone from the page",
+                        then=PICK)
         return self._judged(text=page["text"])
 
 
@@ -324,7 +331,7 @@ class Box(Judged):
     def __init__(self, spot, until="done", log=False):
         super().__init__(spot.name, until, log=log, exact=False)
         self.spot, self.eye, self.size = spot, Eye(), spot.size
-        self.unread, self.read_at, self.frozen = True, -READ_S, 0
+        self.unread, self.read_at, self.every, self.frozen = True, -READ_S, READ_S, 0
 
     def _keep_on(self):
         super()._keep_on()
@@ -342,8 +349,10 @@ class Box(Judged):
         moved = self.eye.moved(picture, self._glance)
         self.picture, text = picture, None
         self.unread = self.unread or moved
-        if self.unread and self.clock - self.read_at >= READ_S:
+        if self.unread and self.clock - self.read_at >= self.every:
+            start = time.perf_counter()
             text, self.unread, self.read_at = self._read(picture), False, self.clock
+            self.every = max(READ_S, 20 * (time.perf_counter() - start))        # a whole window can take a second
         hover = self.until == "changes" and self.spot.under_mouse()     # buttons light up under it
         news = self._judged(moved, text, self.eye.away and not hover, picture)
         if frozen >= FROZE_S and not news and self.until == "done":
@@ -361,7 +370,7 @@ class Box(Judged):
         since = self._saw(False)
         if why == watch_window.CLOSED:
             return News(self._start_of("closed"), "So it’s probably done" if self._was_going else "So I stopped watching it",
-                        good=self._was_going, picture=self.picture)
+                        good=self._was_going, then=GONE, picture=self.picture)
         self.frozen = self.frozen + since if why == watch_window.FROZEN else 0
         self.trouble = {watch_window.MINIMIZED: "I can’t see it while it’s minimized",
                         watch_window.COVERED: "I can’t see it while it’s covered",
@@ -371,7 +380,7 @@ class Box(Judged):
         """The window changed size, so what you picked may be somewhere else now."""
         text = self._read(picture)
         if self.judge.lines and not self.judge.shares_a_line(text):
-            return News(f"Lost the spot in {self.name}", "Its window changed size", good=False, lost=True)
+            return News(f"Lost the spot in {self.name}", "Its window changed size", good=False, then=PICK)
         self.eye, self.picture, self.unread, self.read_at = Eye(), picture, False, self.clock
         self.eye.moved(picture, self._glance)
         return self._judged(text=text)
@@ -396,7 +405,7 @@ class Terminal(Judged):
 
     def _look(self):
         if not win32gui.IsWindow(self.hwnd):
-            return News("The terminal closed", "So I stopped watching it", good=False)
+            return News("The terminal closed", "So I stopped watching it", good=False, then=GONE)
         self.text = self.text or watch_window.terminal(self.hwnd)
         try:
             text = self.text()
@@ -449,19 +458,21 @@ def watch(what="", until="done", front=None):
     return _window(hwnd, until)
 
 
+CHANGED = "It is waiting for something, until you press Stop"
+
+
 def _started(found):
     before = [w for w in running if w.same and w.same == found.same]
     found.start()
     for w in before:        # you asked twice
         w.stop()
-    changed = f"It is waiting for {found.name}"
 
     def undo():
         found.stop()
-        return Result("Stopped watching", [found.name], undid=changed)
-    # no card of its own: the one in the corner is the answer
-    return Result(f"Waiting for {found.name}", [found.goal], seconds=3, changed=changed, undo=undo, shows_itself=True,
-                  reminder=found.id)
+        return Result("Stopped watching", [found.name], undid=CHANGED, logged="Stopped watching")
+    # no card of its own: the one in the corner is the answer. A name can be the title of a page, so it isn't logged
+    return Result(f"Waiting for {found.name}", [found.goal], seconds=3, changed=CHANGED, undo=undo, shows_itself=True,
+                  reminder=found.id, logged=f"Watching a {type(found).__name__}")
 
 
 def _box_button(until):
@@ -577,25 +588,96 @@ def draw(until="done", instead=None):
     hwnd = watch_window.window_at((x0 + x1) // 2, (y0 + y1) // 2)
     if not hwnd:
         return Result("There’s no window there", ["Draw the box on an app or a page"], ok=False)
-    whole = max(x1 - x0, y1 - y0) < 8       # just a click
-    found = None
-    if not whole:
-        box = watch_window.inside(box, hwnd)
-        on_page = watch_window.on_page(box, hwnd)
-        page = on_page and _page_of(hwnd, box=on_page)
-        if page and "text" in page:
-            found = PageSpot(page, until)
-    found = found or Box(watch_window.Spot(hwnd, None if whole else box), until)
+    whole, box = max(x1 - x0, y1 - y0) < 8, watch_window.inside(box, hwnd)       # just a click
+    on_page = watch_window.on_page(box, hwnd, whole)
+    page = on_page and _page_of(hwnd, box=on_page)
+    if page and "text" in page:
+        found = PageSpot(page, until)
+    else:
+        found = Box(watch_window.Spot(hwnd, None if whole else box), until)
     if instead:
         instead.stop()
     return _started(found)
 
 
-def stop_watching():
-    """Stop waiting for everything."""
-    names = [w.name for w in running]
-    for w in list(running):
-        w.stop()
-    if not names:
+def stop_watching(what=None):
+    """Stop waiting for one of them, or for everything."""
+    if not running:
         return Result("I’m not waiting for anything", ok=False)
-    return Result("Stopped watching", [", ".join(dict.fromkeys(names))])
+    word = windows._plain(_chat_named(what or "") or what or "")
+    names = [(w, windows._plain(w.name)) for w in running]
+    found = [w for w, name in names if word in name or name and name in word]
+    if not found and len(running) > 1:      # "the render": its card has a Stop button for each
+        return show_watches()
+    found = found or list(running)
+    for w in found:
+        w.stop()
+    return Result("Stopped watching", [", ".join(dict.fromkeys(w.name for w in found))])
+
+
+def show_watches():
+    """Open the card with everything it waits for, also what you hid."""
+    if not running:
+        return Result("I’m not waiting for anything", info=True)
+    for w in running:
+        w.fresh, w.hidden = True, False
+    return Result("Here’s what I’m waiting for", shows_itself=True)
+
+
+TOOLS = {"watch": watch, "stop_watching": stop_watching, "show_watches": show_watches}
+
+
+def run_tool(name, args, front):
+    return watch(**args, front=front) if name == "watch" else TOOLS[name](**args)
+
+
+# ---------------------------------------------------------------- which requests these are
+
+_TELL = r"(?:tell me|let me know|notify me|ping me|alert me|remind me|warn me|give me a (?:ping|shout|heads[- ]?up))"
+_WHEN = r"(?:when|once|as soon as|the moment|if|after)"
+_NOUN = (r"(?:render|export|upload|download|build|install|installation|installer|update|deploy|deployment|tests?|run|job|script|"
+         r"command|terminal|process|copy|transfer|import|conversion|compile|compilation|video|files?|page|tab|window|app|"
+         r"program|chat|reply|response|answer|research|report|queue|scan|backup|sync|training|simulation|code|thing|stuff)")
+_CHAT = rf"(?:{'|'.join([*(re.escape(name.lower()) for name in CHATS.values()), *HEARD])})"
+_THING = (rf"(?:this|that|it|(?:the |my )?{_CHAT}(?:['’]s)?(?: code)?(?: {_NOUN})?|"
+          rf"(?:the|my|this|that|these|those)(?: [\w-]+){{0,2}}? {_NOUN})")
+_DOING = r"(?: (?:with )?(?:this|that|it|me|\w+ing)){0,2}"         # "done uploading that", "finished with this"
+_IS_OVER = (r"(?:(?:is|are|gets|has|have)(?: all| fully| finally| been)*(?: (?:done|finished|complete|completed|ready|over|through|"
+            r"loaded|uploaded|downloaded|installed|rendered|exported|compiled|built|replied|responded|answered|stopped|failed))|"
+            r"finish(?:es)?|completes?|ends|stops|loads|replies|responds|answers|fails|crashes|comes? back)")
+_CHANGES = r"(?:changes|updates|moves|has changed|is different|gets updated)"
+_HERE = r"(?: (?:here|on here|on (?:this|the|my) (?:page|screen|site|window)|in (?:this|the) (?:app|window|page)))?"
+_TO_END = r"to (?:be (?:done|ready|over)|finish|complete|load|end|stop|reply|respond|answer)"
+_ENDS = [re.compile(p) for p in (
+    rf"{_TELL} {_WHEN} (?P<what>{_THING}) {_IS_OVER}{_DOING}",
+    rf"{_TELL} {_WHEN} (?P<app>[\w][\w .+-]{{2,30}}?) {_IS_OVER}{_DOING}",
+    rf"wait (?:until|till) (?P<what>{_THING}) {_IS_OVER}{_DOING}",
+    rf"wait (?:for|on) (?P<what>{_THING})(?: {_TO_END}{_DOING})?",
+    rf"(?:keep|have) an eye on (?P<what>{_THING})(?: for me)?",
+    r"watch (?P<what>this|that|it)(?: for me)?")]
+_CHANGE = [re.compile(p) for p in (
+    rf"{_TELL} {_WHEN} (?P<what>{_THING}|something|anything) {_CHANGES}{_HERE}",
+    rf"(?:watch|check) (?P<what>{_THING}) for (?:any )?(?:changes|updates)")]
+_STOP = re.compile(r"(?:stop|quit|cancel) (?:watching|waiting)(?: (?:for|on))?(?: (?P<what>.+))?|"
+                   r"never ?mind (?:watching|waiting)(?: (?:for|on))?(?: (?P<which>.+))?")
+_WHAT = re.compile(r"(?:show me )?what(?: are you|(?: a|['’])re you|['’]?re you| you(?:['’]| a)re) (?:waiting for|watching)(?: right now| now)?")
+
+
+def phrase(text):
+    """(tool, input) for the usual ways to ask for this, else None."""
+    words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", " ", text.lower()).split())
+    words = re.sub(r"^(?:(?:hey|ok|okay|so|please|jarvis|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
+    words = re.sub(r"['’]s (?=(?:all |fully |finally )?(?:done|finished|complete|ready|over|loaded|changed)\b)", " is ", words)
+    for patterns, until in (_ENDS, "done"), (_CHANGE, "changes"):
+        for m in filter(None, (p.fullmatch(words) for p in patterns)):
+            found = m.groupdict()
+            if app := found.get("app"):
+                app = actions.exact_app(app) or actions.nickname(app)
+                if not app:
+                    continue
+            what = app or found["what"]
+            return "watch", {"what": "this" if what in ("it", "that", "something", "anything") else what, "until": until}
+    if m := _STOP.fullmatch(words):
+        what = m["what"] or m["which"]
+        return "stop_watching", {"what": None if what in ("this", "that", "it", "everything", "for me") else what}
+    return ("show_watches", {}) if _WHAT.fullmatch(words) else None
