@@ -47,11 +47,11 @@ _DOING = re.compile(r"\b[a-z]{2,}ing\b", re.I)
 _PERCENT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s?%")
 _COUNT = re.compile(r"(?<![\d/.,:-])(\d+(?:\.\d+)?) ?([kmgt]i?b)? ?(?:/|of|out of) ?(\d+(?:\.\d+)?) ?([kmgt]i?b)?(?![\d/:-])", re.I)
 # A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code grind\app>" can be
-# "PS C: grind\app>", and "PS C:\code>" just "PS C:\code", "PS C" or "PS".
+# "PS C: grind\app>", and "PS C:\code>" just "PS C:\code", "PS C" or "PS". Git Bash loses the "$" it has on a line of its own.
 _ENV = r"^(?:[^<>|]{0,30}\) ?)?"        # "(.venv) "
 _PS = _ENV + r"PS (?:[A-Za-z]:|[C-H](?=$|[ \\]))"
 _SHELL = (rf"{_PS}(?:\S*|[^<>|]*>)$|^PS$|{_ENV}[A-Z]:\\[^<>|]*>$|^\S+@\S+.*[$#]$|[❯➜λ]$|"       # only a terminal says these
-          r"\bgit: ?\([^()]+\)(?: \S{1,2})?$")
+          r"\bgit: ?\([^()]+\)(?: \S{1,2})?$|^(?:\S+ )?\S{1,4}NG[WI]\S*6")     # "sam@LAPTOP MINGW64 ~/code (main)"
 PROMPT = re.compile(rf"{_SHELL}|(?:^|[\w~/\])\s])[$#]$|\bpress any key\b", re.I)
 _COMMAND = re.compile(rf"{_PS}(?:[^<>|]*(?<![-=])> ?\S|\S* [^<>|]*[^<>|\s]$)|^PS [a-z.](?!:)|{_ENV}[A-Z]:\\[^<>|]*(?<![-=])> ?\S|"
                       r"^\S*[$❯➜λ] \S|^\S+@\S+[^$#]*[#$] \S")
@@ -175,6 +175,10 @@ class Judge:
 
     def _at_prompt(self):
         return bool(self.lines and PROMPT.search(self.lines[-1]))
+
+    def _at_command(self):
+        """A command that has nothing to say yet, or that you're still typing."""
+        return bool(self.log and self.lines and _COMMAND.search(self.lines[-1]))
 
     def _live(self):
         """The lines that say how it's going: all of a short text, else the last ones, and those that change in place."""
@@ -345,7 +349,7 @@ class Judge:
         self.was_busy = self.was_busy or bool(self.number or doing)
         if not (settling or self.moved or self.kept or doing or self.progress or self.log):
             self.until = "changes"
-        elif self.asked == "done" and (self.number or self.prose):
+        elif self.asked == "done" and (self.number or self.prose or self._at_command()):
             self.until = "done"         # you asked before it began
         if self.until == "done":
             return self._end(now, doing)
@@ -385,8 +389,8 @@ class Judge:
                 return Sign("asks", self.lines[-1])
         if (self.number and (not self.log or self.number in "".join(self.lines[-1:]))) or (doing and not label and not self.log):
             return Sign("stuck", self.number or doing) if quiet >= STUCK_S * self.patience else None
-        if self.log and self.lines and _COMMAND.search(self.lines[-1]):        # it has nothing to say yet, or you're still typing it
-            return None
+        if self._at_command() and not (self.changed_at > self.text_at and quiet >= STUCK_S * self.patience):
+            return None         # if more came that can't be read, such as "$", this may be over
         if doing or (self.log and not self.prose):
             least = SLOW_S
         if self.moved and quiet >= min(max(least, 3 * self.longest), most) * self.patience:
