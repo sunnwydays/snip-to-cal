@@ -46,12 +46,15 @@ BUSY = re.compile(
 _DOING = re.compile(r"\b[a-z]{2,}ing\b", re.I)
 _PERCENT = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s?%")
 _COUNT = re.compile(r"(?<![\d/.,:-])(\d+(?:\.\d+)?) ?([kmgt]i?b)? ?(?:/|of|out of) ?(\d+(?:\.\d+)?) ?([kmgt]i?b)?(?![\d/:-])", re.I)
-# A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code>" can be just "PS C:".
-_PATH = r"^(?:[^<>|]{0,30}\) ?)?(?:PS )?[A-Z]:\\[^<>|]*"        # "(.venv) PS C:\code"
-_SHELL = (rf"{_PATH}>$|^PS(?: [A-Z]:)?$|^\S+@\S+.*[$#]$|[❯➜λ]$|"      # only a terminal says these
+# A terminal waiting for the next command, and one that was given one. Read off a picture, "PS C:\code grind\app>" can be
+# "PS C: grind\app>", and "PS C:\code>" just "PS C:\code", "PS C" or "PS".
+_ENV = r"^(?:[^<>|]{0,30}\) ?)?"        # "(.venv) "
+_PS = _ENV + r"PS (?:[A-Za-z]:|[C-H](?=$|[ \\]))"
+_SHELL = (rf"{_PS}(?:\S*|[^<>|]*>)$|^PS$|{_ENV}[A-Z]:\\[^<>|]*>$|^\S+@\S+.*[$#]$|[❯➜λ]$|"       # only a terminal says these
           r"\bgit: ?\([^()]+\)(?: \S{1,2})?$")
 PROMPT = re.compile(rf"{_SHELL}|(?:^|[\w~/\])\s])[$#]$|\bpress any key\b", re.I)
-_COMMAND = re.compile(rf"{_PATH}(?<![-=])> ?\S|^PS [A-Z]: \S|^PS [a-z.]|^\S*[$❯➜λ] \S|^\S+@\S+[^$#]*[#$] \S")
+_COMMAND = re.compile(rf"{_PS}(?:[^<>|]*(?<![-=])> ?\S|\S* [^<>|]*[^<>|\s]$)|^PS [a-z.](?!:)|{_ENV}[A-Z]:\\[^<>|]*(?<![-=])> ?\S|"
+                      r"^\S*[$❯➜λ] \S|^\S+@\S+[^$#]*[#$] \S")
 _SMALL = frozenset("""a about after again all also am an and any are as at be because been before being both but by can could did
                    do does each every few for from had has have he her here him his how i if in into is it its just let ll may
                    me might more most must my no not of on once only or other our out over she should since so some still such
@@ -69,7 +72,7 @@ class Sign:
 
 def tidy(text):
     """Text read off a picture, with the usual slips put right: "100%" is read as "1000/0" or "løø%", "C:\\code" as "C: \\code"."""
-    text = re.sub(r"\b([A-Z]) ?: ?(?=\\)", r"\1:", text)
+    text = re.sub(r"\b([A-Za-z]) ?: ?(?=\\)", lambda m: m[1].upper() + ":", text)
     text = re.sub(r"(?<=[\w>.]) ?\\ ?(?=[\w.])", r"\\", text) if re.search(r"\b[A-Z]:\\", text) else text
     text = re.sub(r"(?<!\S)([\doøl]{1,3}?)[0oø]/[0oø](?!\S)", r"\1%", text, flags=re.I)
     text = re.sub(r"(?<!\S)(\d{1,2})/0(?!\S)", r"\1%", text)
