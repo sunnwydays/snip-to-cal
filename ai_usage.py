@@ -1239,7 +1239,7 @@ def read_alerts(
     *,
     status_dir: Path | None = None,
     now_ts: float | None = None,
-    done_ttl_sec: int = 60,
+    done_ttl_sec: int = 900,
     needs_input_ttl_sec: int = 1800,
     ag_db_paths: list[Path] | tuple[Path, ...] | None = None,
     claude_projects_dir: Path | None = None,
