@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def _detect_local_tz() -> str:
-    """Detect the Windows system's IANA timezone via icu.dll, falling back to America/Toronto."""
+    """Detect the Windows system's IANA timezone via icu.dll, falling back to UTC."""
     try:
         icu = ctypes.WinDLL("icu")
         buf = ctypes.create_unicode_buffer(64)
@@ -28,7 +28,7 @@ def _detect_local_tz() -> str:
             return buf.value
     except Exception:
         pass
-    return "America/Toronto"
+    return "UTC"
 
 
 _DEFAULT_TZ = _detect_local_tz()
@@ -100,7 +100,7 @@ EVENT_TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "title": {"type": "string", "description": "Short, e.g. 'ECE345 Midterm' or 'Due: ECE302 PS7'"},
+                        "title": {"type": "string", "description": "Short, e.g. 'Physics Midterm' or 'Due: Problem Set 7'"},
                         "date": {"type": "string", "description": "YYYY-MM-DD"},
                         "start": {"type": ["string", "null"], "description": "HH:MM 24h, null if all-day"},
                         "end": {"type": ["string", "null"], "description": "HH:MM 24h, null if unknown"},
@@ -177,7 +177,7 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         "- A time shown in another time zone: write date, start and end exactly as shown, and the zone in `zone`. "
         "It is converted afterwards.\n"
         "- No time at all: start and end null (all-day).\n"
-        "- Course codes (e.g. ECE345) go at the start of the title.\n"
+        "- Course or project codes (e.g. CS101) go at the start of the title.\n"
         "- Relative dates in a dated post/email resolve from that post's date, not today.\n"
         "- `in_doubt`: only when what you wrote may well be wrong: a day, time or place you could not read, or two "
         "readings are plausible (blurry digit, AM vs PM unclear, which week 'next Friday' means). `unsure` says "
@@ -189,11 +189,7 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
         "- Only use dates actually written in the image or derivable from it. If an item has no visible date "
         "(e.g. a calendar grid with no date headers), never assume today: skip it. "
         "Don't duplicate: the same title/time/place appearing twice is one event.\n"
-        "- `location`: only for University of Toronto rooms, write '<CODE> <room>', e.g. 'MY 150', 'BA 4134' "
-        "(no person names, parentheses or building names). Codes: Myhal MY, Galbraith GA, Bahen BA, "
-        "Exam Centre EX, Sandford Fleming SF, Mechanical Engineering MC, Medical Sciences MS; other UofT "
-        "buildings use their standard 2-3 letter code. Any other place (restaurant, address, non-UofT venue, "
-        "Zoom link): write it exactly as shown, unchanged.\n"
+        "- `location`: write the room, address, venue or link cleanly as shown, unchanged.\n"
         "- Use JSON null, never the string \"null\"."
     )
     if request:

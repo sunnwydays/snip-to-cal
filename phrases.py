@@ -31,13 +31,13 @@ BANK = {
         ("open a terminal in snip to cal",),
     ],
     "Files and web": [
-        ("find my ECE345 midterm", "find my resume"),
+        ("find my tax return", "find my resume"),
         ("google best ramen near campus", "search for cheap flights to Vancouver"),
         ("search YouTube for lofi beats", "YouTube how to solder"),
         ("is it going to snow tomorrow", "when is the next full moon"),
         ("open Google Drive", "open YouTube", "new Google Doc"),
         ("bookmark this as my notes",),
-        ("directions to Union Station by transit", "how long does it take to walk to the CN Tower"),
+        ("directions to the airport by transit", "how long does it take to walk to the library"),
         ("open github.com",),
     ],
     "Virtual desktops": [
@@ -78,7 +78,7 @@ BANK = {
         ("copy text",),
         ("where's the settings button", "where should I click to change the settings"),
         ("what's on my clipboard", "what did I copy before this"),
-        ("add this to my calendar", "save the ECE345 midterm"),
+        ("add this to my calendar", "save this event to my calendar"),
         ("add what I copied to my calendar",),
         ("google this", "open this link"),
         ("add this to Buy", "add the item on screen to Buy"),
@@ -99,7 +99,7 @@ BANK = {
     ],
     "Other assistants": [
         ("ask Claude why this test is failing", "ask Codex what this function does"),
-        ("ask Muse when the next GO train leaves for Union",),
+        ("ask Muse to summarize my last chat",),
         ("AI usage", "what's my Claude usage?", "how much Antigravity do I have left?"),
     ],
     "Undo and repeat": [
@@ -184,7 +184,7 @@ def pick(last=()):
             continue
         if area == "Files and web":
             keep = [f for f in features if not (
-                ("find my ECE345" in f[0] or "is it going to snow" in f[0]) and not has_ai
+                ("find my tax return" in f[0] or "is it going to snow" in f[0]) and not has_ai
             )]
             if keep:
                 bank[area] = keep

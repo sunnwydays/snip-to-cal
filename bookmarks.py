@@ -31,15 +31,10 @@ DEFAULTS = {
     "Claude website, Claude chat website": "https://claude.ai",     # "Claude" is the app
     "YouTube": "https://www.youtube.com",
     "GitHub": "https://github.com",
-    "Quercus": "https://q.utoronto.ca",
-    "Acorn": "https://acorn.utoronto.ca",
     "Outlook": "https://outlook.office.com/mail/",
     "Dash": actions.DASH_URL,
-    "Weather, Weather app": "https://sunnwydays.github.io/",
-    "Amazon": "https://www.amazon.ca",
-    "ECE Pathmaker, Pathmaker": "https://ecepathmaker.com",
+    "Amazon": "https://www.amazon.com",
     "localhost, localhost 3000": "http://localhost:3000",
-    "localhost 5127": "http://localhost:5127",
 }
 
 OPEN = re.compile(r"(?:please\s+|can you\s+)?(?:(?:open|launch|start|show|pull|bring)(?:\s+me)?(?:\s+up)?|visit|go\s+to|"
