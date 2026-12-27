@@ -408,9 +408,36 @@ def read(picture):
     if ImageStat.Stat(gray).median[0] < 128:
         gray = ImageOps.invert(gray)
     rows = _rows(gray)
-    if not rows or len(rows) > ROWS:
-        return tidy(screen.read_text(picture)) if rows else ""
-    return "\n".join(filter(None, map(_read_row, rows)))
+    if not rows:
+        return ""
+    text = tidy(screen.read_text(picture)) if len(rows) > ROWS else "\n".join(filter(None, map(_read_row, rows)))
+    # VS Code draws a hollow cursor when focus leaves the terminal. Windows reads it as a command like "Cl".
+    head, sep, last = text.rpartition("\n")
+    if re.search(r"\bPS [A-Z]:[^<>]*> ?\S{1,2}$", last, re.I):
+        if row := _without_cursor(rows[-1]):
+            clean = _ocr(row, 2)
+            if clean.endswith(">"):
+                return head + sep + clean
+    return text
+
+
+def _without_cursor(row):
+    """Remove only a separate hollow rectangle at the right edge of the writing."""
+    back = row.getpixel((0, 0))
+    ink = row.point(lambda v: 255 if abs(v - back) > 40 else 0)
+    left, top, right, bottom = ink.getbbox()
+    x = right - 1
+    while x > left and right - x <= bottom - top and ink.crop((x - 1, top, x, bottom)).getbbox():
+        x -= 1
+    box = ink.crop((x, top, right, bottom))
+    box = box.crop(box.getbbox())
+    w, h = box.size
+    if not 5 <= w < h:
+        return None
+    outline = Image.new("L", box.size)
+    ImageDraw.Draw(outline).rectangle((0, 0, w - 1, h - 1), outline=255)
+    if not ImageChops.difference(box, outline).getbbox():
+        return ImageOps.expand(row.crop((0, 0, x, row.height)), (0, 0, 10, 0), back)
 
 
 def _rows(gray):

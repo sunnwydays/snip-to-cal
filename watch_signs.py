@@ -61,6 +61,8 @@ _SMALL = frozenset("""a about after again all also am an and any are as at be be
                    t than that the their them then there these they this those through to too under until up us ve very was we
                    were what when where which while who will with without would you your""".split())
 _ASKS = re.compile(r"[\[(]y(?:es)?(?:/no?)?[\])]\W*$|\b(?:password|passphrase)\b.*:$|\b(?:proceed|continue|overwrite|sure)\b.*\?\W*$", re.I)
+_CODEX = re.compile(r"\b(?:Codex|Work locally|Ask for follow[- ]up changes|IDE context)\b", re.I)
+_WORKED = re.compile(r"^\W*Worked for(?:\s+\d+\s*[hms]){1,3}\W*$", re.I)
 
 
 @dataclass
@@ -160,6 +162,7 @@ class Judge:
         self.lines = None
         self.writing = set()    # the lines that are something to read
         self.prompt = False     # a terminal that has been waiting for a command since you asked
+        self.codex = False
 
     def _start(self, now):
         self.started = self.changed_at = self.text_at = now
@@ -212,6 +215,9 @@ class Judge:
     def _read(self, text, now):
         old, self.lines = self.lines, [s for s in (" ".join(s.split()) for s in text.splitlines()) if s][-80:]
         lines = self.lines
+        if not self.exact and not self.codex and not self.log:
+            cues = {s.lower() for s in _CODEX.findall(text)}
+            self.codex = len(cues) >= 2 or any(_WORKED.match(s) for s in lines)
         self.writing = _writing(lines)
         self.log = self.log or any(_COMMAND.search(s) for s in lines) or bool(lines and re.search(_SHELL, lines[-1], re.I))
         if old is None:
@@ -347,6 +353,14 @@ class Judge:
             self.moved, self.changed_at = True, now
         doing = self.doing
         self.was_busy = self.was_busy or bool(self.number or doing)
+        if self.asked == "done" and self.codex:
+            # The reply and the user's draft can both say "failed" or "done". Only a new turn summary counts.
+            self.until = "done"
+            if now - self.text_at >= SIGN_S and any(_WORKED.match(s) and self._is_new(s) for s in self.lines):
+                return Sign("done")
+            if self.moved and not doing and now - self.changed_at >= SLOW_S * self.patience:
+                return Sign("stopped")
+            return None
         if not (settling or self.moved or self.kept or doing or self.progress or self.log):
             self.until = "changes"
         elif self.asked == "done" and (self.number or self.prose or self._at_command()):

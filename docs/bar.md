@@ -282,6 +282,8 @@ Say "tell me when this is done" while you're in the thing you mean, then go do s
 | Something else on a page in Brave, such as an upload or a build | What it says in the box you drag | Its tab, which can be in the background |
 | A download in any browser | The file gets its real name | Just the browser |
 | A terminal | It's back at its prompt, or says it failed | Its tab. The window can be minimized |
+| Codex in VS Code | A new “Worked for …” line stays visible for six seconds | Box the chat including **Work locally** and **IDE context**. Leave the panel open and VS Code unminimized |
+| PowerShell inside VS Code | The prompt returns at the bottom of the picture | Box the output and the entire prompt through `>`, above the VS Code status bar. Leave that terminal visible in VS Code |
 | Anything else, such as a render, an export or a game queue | What it says and shows | Its window, not minimized. Most can be covered or on another desktop. The pill turns amber if this one can't be seen |
 
 - **The box.** When Jarvis can't tell which part you mean, the screen dims and you drag a box around it, such as the percentage or the word "Uploading". Clicking takes the whole window. Esc or a right click cancels. A small window, such as a copy dialog, is taken whole right away.

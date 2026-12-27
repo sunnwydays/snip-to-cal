@@ -84,7 +84,7 @@ If you change how text is read or judged, draw the text in the font it will have
 
 - **It forgets when Jarvis quits or restarts.**
 - **Minimized windows can't be seen,** except terminals. The pill turns amber until you bring it back.
-- **Chats in the desktop apps** have no extension, so they need a box.
+- **Chats in desktop apps** need a box. For a Codex pane, Jarvis looks for a new “Worked for 1m 2s” line instead of treating chat text as job status. Include the footer so it can recognize the pane while the reply is still running. A short reply without that line or a line that scrolls away can leave only the “stopped changing” fallback.
 - **A chat site can rename its Stop button.** `watch.js` knows "Stop", "Interrupt" and "Cancel ..."; otherwise it goes by whether the text still grows.
 - **Terminals inside other apps,** such as VS Code's, are read off a picture. PowerShell and Git Bash prompts are recognized. A bare `$` or `cmd`'s prompt often isn't, so it says "stopped changing" one to three minutes later, or 15 after a command that printed nothing.
 - **A lone number is sometimes missed** in a picture. Include the words around it in the box.
