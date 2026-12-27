@@ -41,7 +41,7 @@ import voice_commands
 import voice_dismiss
 import watch_cards
 import windows
-from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY,
+from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, DOTS, HOVER_MS, PANEL_RADIUS, PRIMARY,
                    SECONDARY, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of, steady_ops, steady_width, clusters)
@@ -2145,7 +2145,7 @@ class Bar:
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
         said = result.request.get("text", "") if result.request else ""
-        copied, error_copied = [], []
+        copied, error_copied, unfolded = [], [], []     # unfolded: "•••" is open
         quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
         def copy():
@@ -2166,6 +2166,11 @@ class Bar:
             tone(ok)
             error_copied[:] = [ok]
             redraw()
+
+        def show_more():
+            unfolded[:] = [] if unfolded else [True]
+            card.update(build)
+            self.restack()
 
         def try_it(text):
             if not card.pinned:
@@ -2269,6 +2274,10 @@ class Bar:
                     card.label(line, fg=DIM, size=CAPTION_SIZE)
             elif result.body:
                 card.header(result.title)
+                for i, line in enumerate(result.intro):
+                    card.label(line, **{"fg": DIM} if i else {})
+                if result.intro:
+                    card.divider()
                 card.body(result.body)
                 for line in result.lines:
                     card.label(line, fg=DIM)
@@ -2290,7 +2299,11 @@ class Bar:
                 card.choices(options, every, verb,
                              lambda picked, label: press(lambda: act(picked), label))
             else:
+                if result.more:
+                    specs = specs + [(DOTS, show_more)]
                 groups = [specs] if result.row else []
+                if result.more and unfolded:
+                    groups.append([(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.more])
                 for spec in [] if result.row else specs:    # one to a line, but pictures side by side
                     if groups and not isinstance(spec[0], str) and not isinstance(groups[-1][-1][0], str):
                         groups[-1].append(spec)

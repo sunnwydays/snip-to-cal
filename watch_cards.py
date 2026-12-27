@@ -12,7 +12,7 @@ import actions
 import router
 import watch
 from ai_usage import away
-from glass import CAPTION_SIZE, DIM, THUMB_H, WARN, Card, _cursor
+from glass import CAPTION_SIZE, DIM, DOTS, THUMB_H, WARN, Card, _cursor
 
 OPEN_S = 5              # a new one's card shows this long, then shrinks to a pill
 LINGER_S = 0.35         # it stays open this long after the mouse leaves
@@ -20,6 +20,7 @@ SEEN_S = 8              # a popup goes once you've had the thing itself in front
 SEEN_EVERY_S = 0.5      # how often it looks whether you do
 FROM_BAR_S = 3          # a card this soon after you asked comes over from where the bar was
 MOST = 4                # things on one card
+SLOW_MS = 400           # a button that takes longer than this gets a card that says it is at work
 BLUE, AMBER = (100, 170, 255, 255), (255, 190, 72, 255)
 WIDEST, THINNEST = 190 / THUMB_H, 44 / THUMB_H      # the shapes of picture a card shows without cutting any off
 
@@ -32,6 +33,7 @@ class WatchCards:
         self.small, self.open_until = False, 0
         self.troubled = set()
         self.seen, self.looked_at = {}, 0       # id -> seconds you've been looking at it since it was done
+        self.opened = self.opened_was = None    # the news whose "•••" is open, and when the popup was last drawn
 
     def tick(self):
         if not (watch.running or self.card or self.popup):
@@ -108,8 +110,9 @@ class WatchCards:
 
     def _show_news(self, told):
         state = [(w.id, w.news.title, w.news.line, w.news.good, w.news.final, w.news.then, id(w.news)) for w in told]
-        if state == self.told and (not told or self.popup and self.popup.shown):
+        if state == self.told and self.opened is self.opened_was and (not told or self.popup and self.popup.shown):
             return
+        self.opened_was = self.opened
         prev = set(self.told)
         fresh = [w for w, key in zip(told, state) if key not in prev]
         self.told = state
@@ -128,14 +131,25 @@ class WatchCards:
                     card.separator()
                 news = w.news
                 card.label(news.title, bold=True)
-                if news.line:
+                if news.line and news.aside:
+                    card.label(news.line)
+                elif news.line:
                     card.label(news.line, fg=DIM if news.good else WARN, size=CAPTION_SIZE)
+                if news.warn:
+                    card.label(news.warn, fg=WARN, size=CAPTION_SIZE)
+                if news.aside:
+                    text, fn = news.aside
+                    card.label(text, fg=DIM, size=CAPTION_SIZE, on_click=lambda fn=fn, w=w: self._custom(w, "Diff", fn))
                 go = lambda w=w: self._open(w)
                 if news.picture:
                     card.buttons([(_whole(news.picture), go)])
                 if news.buttons:
-                    card.buttons([(label, lambda fn=fn, label=label, w=w: self._custom(w, label, fn))
-                                  for label, fn in news.buttons])
+                    specs = [(label, lambda fn=fn, label=label, w=w: self._custom(w, label, fn))
+                             for label, fn in (*news.buttons, *(news.more or ()))]
+                    first, rest = specs[:len(news.buttons)], specs[len(news.buttons):]
+                    card.buttons(first + ([(DOTS, lambda news=news: self._more(news))] if rest else []))
+                    if rest and self.opened is news:
+                        card.buttons(rest)
                 else:
                     buttons = [(w.opens, go)] if news.then != watch.GONE else []
                     card.buttons([*buttons, ("Dismiss", lambda w=w: self._dismiss(w))])
@@ -181,7 +195,10 @@ class WatchCards:
 
     def _custom(self, w, label, fn):
         router.log_click(label, self.bar.made.get(w.id))
-        self._later(fn)
+        self._later(fn, label)
+
+    def _more(self, news):
+        self.opened = None if self.opened is news else news
 
     def _open(self, w):
         router.log_click("Open watched", self.bar.made.get(w.id))
@@ -195,12 +212,31 @@ class WatchCards:
         request["left"] = [x for x in request.get("left", []) if x != watch.CHANGED]
         self.bar.correct(request)
 
-    def _later(self, fn):
+    def _later(self, fn, doing=""):
+        """With doing, a card says so when it takes more than a moment, such as a push."""
+        over, busy = threading.Event(), []
+
+        def wait():
+            if not over.is_set():
+                self.bar.show_card(actions.Result(f"{doing.partition(' (')[0]}…", seconds=120), pending=True)
+                busy.append(self.bar.card)
+
+        def show(result):
+            over.set()
+            if result and not (result.quiet or result.ok and result.shows_itself):
+                self.tone(result.ok)
+                self.bar.show_card(result)
+            elif busy:
+                busy[0].close()
+
         def work():
             result = router._safely({}, fn)
-            if result and not (result.quiet or result.ok and result.shows_itself):
-                self.bar.root.after(0, lambda: (self.tone(result.ok), self.bar.show_card(result)))
+            if result:
+                router.pressed(result)
+            self.bar.root.after(0, show, result)
         threading.Thread(target=work, daemon=True).start()
+        if doing:
+            self.bar.root.after(SLOW_MS, wait)
 
 
 def _on(card):

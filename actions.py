@@ -95,6 +95,8 @@ class Result:
     request: dict = None        # the log row, so the card can offer "Wrong"
     entries: list = field(default_factory=list)   # dated things: (title, detail, warning or None, buttons)
     row: bool = False           # buttons side by side
+    more: list = field(default_factory=list)      # with row: the ones you need less, behind "•••"
+    intro: list = field(default_factory=list)     # lines above the body, the first one brighter
     body: str = ""              # long text, scrolled if it doesn't fit
     copy: str = ""              # what the card's Copy button copies
     quiet: bool = False         # nothing to show, e.g. a cancelled snip

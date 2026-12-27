@@ -69,7 +69,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what are you waiting for?", "stop watching" | Shows or stops active print notifications and small fixes | No |
 | "how's my print", "printer status", "is my print done" | Shows live [3D printer status](#3d-printer) (only when paired/enabled) | No for these forms |
 | "tell me when my print is done", "watch my print" | Watches the active 3D print and pops up when it finishes, pauses or fails | No for these forms |
-| "hand off a fix in <project>: <task>", "have Codex fix ..." | Hands a small fix to a coding CLI in an isolated worktree copy with [Keep / Diff / Throw away](#small-fixes) | No for these forms |
+| "hand off a fix in <project>: <task>", "have Opus fix ...", "have Codex fix ..." | Hands a small fix to a coding CLI in an isolated worktree copy, [to commit and push with a click](#small-fixes) | No for these forms |
 | "show my fixes", "pending fixes" | Shows running and finished small fixes waiting for review | No |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
@@ -284,7 +284,15 @@ Optional read-only status and print watching for a Bambu Lab printer on your loc
 Optional connector for handing off small code fixes to Claude, Codex or Antigravity CLIs in isolated git worktrees. It turns on automatically when at least one CLI is installed, and stays hidden if none is found or `"fixes": false` is set in `connectors.json`.
 
 - **Isolated copy:** each fix runs in a detached git worktree under `%LOCALAPPDATA%\Jarvis\Fixes`, so your real working tree is untouched while the agent works.
-- **Review first:** when it finishes, the popup offers **Keep**, **Diff** and **Throw away**. **Keep** checks with `git apply --check` before modifying your repo, refuses cleanly on conflicts without touching your files, and supports **Undo**. Agents never auto-commit or push.
+- **Model:** Claude does it unless you name another agent, on Sonnet 5.6 at medium effort. "Have Opus fix ..." or "... with Opus" uses Opus 5.6, also at medium. Codex and Antigravity use their own settings. The names are at the top of `fixes.py`.
+- **Review first:** when it finishes, the popup says what changed in one line, which is also the commit message, and anything the agent wasn't sure of. Click the size, such as "1 file, +3 −1", for the diff under the agent's own explanation.
+- **Buttons:** **Commit & push**, **Commit**, and behind **•••** **Keep** (leaves it uncommitted), **Diff** and **Throw away**. The blue one is always one that should work now:
+  - A push sends every commit GitHub doesn't have, so it says "+2 earlier" if some of yours would go too. If there are more by the time you click, it commits and asks first.
+  - It is **Commit** when the branch can't be pushed: it isn't on GitHub yet, or GitHub had newer commits at the last fetch.
+  - It is **Keep** when you have your own uncommitted edits in the same file, aren't on a branch, or a merge is under way.
+  - It is **Diff** when the agent stopped early or ran out of time.
+- **Safe with your work:** it checks with `git apply --check` before modifying your repo and refuses on conflicts without touching your files. A commit holds only the fix's files, not what else you changed or staged. Your hooks run; if one refuses, the fix is kept uncommitted. Nothing force pushes. The agent itself never commits or pushes.
+- **Undo** takes back a kept or committed fix, until it is on GitHub or has commits after it.
 - **After a restart:** unfinished running workers are stopped when Jarvis quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.
 
 ## Undo and again

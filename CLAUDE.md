@@ -27,7 +27,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 ## How it fits together
 - Explicit Muse or Arlo requests go through `muse.py` before tool routing. Keep them out of history and replay.
 - Discord requests go through `discord_chats.py`, which talks to the BetterDiscord plugin in `scripts/discord/` through `discord_link.py`. Keep names and message text out of the log, history, corrections and replay, never send twice, and never give a received message to Haiku.
-- Git goes through `repos.py`. Only pull, push, fetch, status and log run by themselves; any other command is typed into a terminal for Sunny to send. Never force push, never start a merge that would conflict, and strip line breaks from typed commands, since each one would be an Enter.
+- Git goes through `repos.py`. Only pull, push, fetch, status and log run by themselves; any other command is typed into a terminal for Sunny to send. The one exception is the Commit button of a finished small fix. Never force push, never start a merge that would conflict, and strip line breaks from typed commands, since each one would be an Enter.
 - `_direct` in `router.py` handles exact phrases without Haiku; the first match wins. Anything else goes to Haiku, which only picks a tool. A function does the work.
 - `voice_commands.py` hears a fixed list of commands with a local Vosk model, beside Wispr Flow. Keep it to ones that do no harm if misheard and that `_direct` handles. A phrase that often starts a longer request belongs in `CARDS` or `APPS`, which wait longer.
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
@@ -37,7 +37,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - `watch.py` and `watch_cards.py` support printer and small-fix notifications. General screen and page watching is parked.
 - Optional connectors go through `connectors.py` (`connectors.json` overrides auto-detect). When a connector like `printer.py` is off, hide its phrases, Haiku tool/examples, voice commands and `phrases.py` entries.
 - `printer.py` is strictly read-only telemetry (only publishes `pushall` to read a full snapshot); never log, cache, show, copy or raise the printer's `access_code`, and keep TLS verification enabled via `data/bambu.cert`.
-- `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. Keep verifies with `git apply --check` before touching the real repo, and agents never auto-commit or push.
+- `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. It verifies with `git apply --check` before touching the real repo. Agents never commit or push: only a click on a popup button does, and a commit holds only the fix's files (never Sunny's edits, staged or not). Pin full model names, as the installed CLI's "sonnet" and "opus" mean older ones.
 - Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
 - The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
 

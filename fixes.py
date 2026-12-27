@@ -1,8 +1,9 @@
 """Optional connector to hand off small code fixes to Claude, Codex or Antigravity in isolated git worktrees.
 
 Each fix runs in a detached worktree under %LOCALAPPDATA%\\Jarvis\\Fixes so your real working tree is never touched
-while the agent runs. When it finishes, the popup offers Keep, Diff and Throw away; Keep verifies with
-`git apply --check` before modifying your repo. Agents never auto-commit or push.
+while the agent runs. When it finishes, the popup says what changed in one line and offers to commit and push, commit,
+keep, look at or throw away the fix. It checks with `git apply --check` before modifying your repo. Agents never commit
+or push: only a click on a button does, and only that fix's own files.
 """
 import contextlib
 import glob
@@ -23,11 +24,13 @@ import agents
 import connectors
 import repos
 import windows
-from actions import ASK_S, LOOK_S, MAX_FILES, Result
+from actions import ASK_S, LOOK_S, MAX_FILES, Result, set_clipboard
+from glass import Main
 
 WORKTREES_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Jarvis" / "Fixes"
 TIMEOUT_S = 300
 MAX_DIFF_CHARS = 20000
+SUBJECT = 72            # letters in the line that says what changed, which is also the commit message
 AGENTS = ("claude", "codex", "antigravity")
 LABELS = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
 # Claude's model, unless you ask for Opus. Full names: an older CLI takes "sonnet" and "opus" to mean older models
@@ -217,9 +220,10 @@ def collect_diff(wt_path: Path, base_sha: str):
     repos._git(wt_path, "add", "-A", seconds=30)
     _, patch_bytes, _ = _git_bytes(wt_path, "diff", "--binary", base_sha, seconds=30)
     _, stat_out, _ = repos._git(wt_path, "diff", "--shortstat", base_sha, seconds=30)
-    _, names_out, _ = repos._git(wt_path, "diff", "--name-only", base_sha, seconds=30)
+    # a renamed file is both its names here, as a commit needs the old one too
+    _, names_out, _ = repos._git(wt_path, "diff", "--name-only", "--no-renames", "-z", base_sha, seconds=30)
     _, text_diff, _ = repos._git(wt_path, "diff", base_sha, seconds=30)
-    files = [line.strip() for line in names_out.splitlines() if line.strip()]
+    files = [name for name in names_out.split("\0") if name]
     return patch_bytes, stat_out.strip(), files, text_diff
 
 
@@ -287,7 +291,12 @@ def _build_prompt(repo_name: str, task: str) -> str:
         "- Make minimal, idiomatic edits for this task only.\n"
         "- Do NOT run git push, git commit, or modify any files outside this folder.\n"
         "- Run a quick relevant check if it is fast and obvious.\n"
-        "- Reply in 1-2 short plain sentences saying what changed (and what check ran).\n"
+        "\nYour final reply is read on a small popup and used as the commit message, so keep to this shape:\n"
+        "- First line: what changed, as a commit subject. Start with an imperative verb, like \"Move the sync button below "
+        "Refresh\". Under 60 characters, plain text, no prefix like \"fix:\" and no full stop.\n"
+        "- Then an empty line and 1-2 short plain sentences: how, and what check ran.\n"
+        "- Only if they should know something before committing, such as a guess you made or a check that failed, a last "
+        "line that starts with \"Unsure: \". Leave it out otherwise.\n"
     )
 
 
@@ -313,6 +322,37 @@ def _build_cmd(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str,
 def _last_sentence(text: str, limit: int = 180) -> str:
     cleaned = " ".join((text or "").strip().split())
     return cleaned if len(cleaned) <= limit else cleaned[: limit - 1].rstrip() + "…"
+
+
+def _in_a_line(text: str) -> str:
+    """Text as a commit subject: no Markdown or full stop, and cut between words if it is long."""
+    line = re.sub(r"^(?:[#>*\-•\s]+)|\*\*|`", "", text).strip().rstrip(".").strip()
+    if len(line) > SUBJECT:
+        line = line[:SUBJECT + 1].rpartition(" ")[0].rstrip(" ,;:-") or line[:SUBJECT]
+    return line[:1].upper() + line[1:]
+
+
+def _read_reply(text: str, task: str):
+    """(what changed in one line, the rest of what the agent said, what it wasn't sure of)."""
+    unsure, lines = "", []
+    for line in (text or "").strip().splitlines():
+        m = re.match(r"[\s*_>-]*unsure[*_]*:[*_]*\s*(.*)", line, re.I)
+        if m:
+            unsure = "" if re.match(r"(?:nothing|none|no|n/?a)\b[.\s]*$", m[1], re.I) else _last_sentence(m[1], 160)
+        else:
+            lines.append(line.strip())
+    said = "\n".join(lines).strip()
+    first, _, rest = said.partition("\n")
+    if len(first) > SUBJECT + 8 or re.search(r"[.!?] \S", first):      # it just talked, so take its first sentence
+        first, rest = re.split(r"(?<=[.!?])\s", first, maxsplit=1)[0], said
+    return _in_a_line(first) or _in_a_line(task), _last_sentence(rest, 300), unsure
+
+
+def _size(stat: str, files: list) -> str:
+    """"1 file, +3 −1" from git's "1 file changed, 3 insertions(+), 1 deletion(-)"."""
+    count = lambda word: (re.search(rf"(\d+) {word}", stat or "") or [0, "0"])[1]
+    n = int(count("file")) or len(files)
+    return f"{n} {'file' if n == 1 else 'files'}, +{count('insertion')} −{count('deletion')}"
 
 
 def _run_agent(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str,
@@ -364,7 +404,7 @@ def _run_agent(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str,
         summary = (stdout_buf[0] if stdout_buf else "").strip()
     if not summary and rc != 0:
         summary = (stderr_buf[0] if stderr_buf else "").strip()
-    return rc, _last_sentence(summary), timed_out, extra_files
+    return rc, summary[:4000], timed_out, extra_files
 
 
 # ---------------------------------------------------------------- FixWatch & actions
@@ -385,51 +425,95 @@ def _open_folder_in_code(folder: Path):
         return Result(e.args[0], [e.args[1]], ok=False)
 
 
-def _format_summary_line(summary: str, stat: str, files: list) -> str:
-    if stat and summary:
-        return f"{stat} · {summary}"
-    if stat:
-        return stat
-    if files:
-        n = len(files)
-        return f"{n} file changed" if n == 1 else f"{n} files changed"
-    return summary or "Ready to review"
+_busy, _busy_lock = set(), threading.Lock()
 
 
-def keep_fix(meta: dict, watch_obj=None) -> Result:
-    """Apply the worktree's patch cleanly to the real repo, remove the worktree, and offer Undo."""
+def _one_at_a_time(fn):
+    """A second click while the first is still at work does nothing."""
+    def run(meta, *args, **more):
+        with _busy_lock:
+            if meta["id"] in _busy:
+                return Result("", quiet=True)
+            _busy.add(meta["id"])
+        try:
+            return fn(meta, *args, **more)
+        except repos.Stopped as e:
+            return e.result
+        finally:
+            _busy.discard(meta["id"])
+    return run
+
+
+def _ready(repo: Path, files: list):
+    """(why these files can't be committed now, or "", how many other commits a push would send, or None if it can't
+    push). As of the last fetch: only the push itself asks GitHub."""
+    try:
+        now = repos._state(repo)
+        if not now.branch:
+            return f"{repo.name} isn’t on a branch.", None
+        if repos._merging(repo):
+            return f"A merge is under way in {repo.name}.", None
+        code, yours, _ = repos._git(repo, "--literal-pathspecs", "status", "--porcelain", "-uall", "-z", "--", *files)
+    except (repos.Stopped, OSError):
+        return f"Git couldn’t read {repo.name}.", None
+    if code or yours:
+        return "You have your own uncommitted edits in the same file.", None
+    follows = now.upstream.partition("/")[2] == now.branch and now.ahead is not None and not now.behind
+    return "", now.ahead if follows else None
+
+
+def _offer(meta: dict, watch_obj=None):
+    """(the buttons to show, the ones behind "•••"). The likeliest comes first, and is one that should work right now."""
+    keep = ("Keep", lambda: keep_fix(meta, watch_obj))
+    diff = ("Diff", lambda: show_diff(meta, watch_obj))
+    throw = ("Throw away", lambda: discard_fix(meta, watch_obj))
+    if meta.get("partial"):
+        return [(Main(diff[0]), diff[1]), ("Open copy", lambda: _open_folder_in_code(Path(meta["wt_path"]))), throw], []
+    why_not, others = _ready(Path(meta["repo"]), meta.get("files") or [])
+    if why_not:
+        return [(Main(keep[0]), keep[1]), diff, throw], []
+    commit = lambda: commit_fix(meta, watch_obj)
+    if others is None:
+        return [(Main("Commit"), commit)], [keep, diff, throw]
+    label = f"Commit & push (+{others} earlier)" if others else "Commit & push"
+    return [(Main(label), lambda: commit_fix(meta, watch_obj, push=True, others=others)), ("Commit", commit)], [keep, diff, throw]
+
+
+def _apply_fix(meta: dict, watch_obj=None):
+    """Put the fix into the real repo and remove its copy. Returns (patch, size, files), or raises repos.Stopped with
+    the card that says why not."""
     repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
-    base_sha = meta["base_sha"]
     if not wt_path.is_dir():
         _delete_meta(meta["id"])
         if watch_obj:
             watch_obj.heard()
-        return Result(f"Copy for {repo.name} is already gone", ok=False)
-    patch_bytes, stat, files, _ = collect_diff(wt_path, base_sha)
+        raise repos.Stopped(Result(f"Copy for {repo.name} is already gone", ok=False))
+    patch_bytes, stat, files, _ = collect_diff(wt_path, meta["base_sha"])
     if not patch_bytes:
         remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
         if watch_obj:
             watch_obj.heard()
-        return Result(f"No changes left in {repo.name}", ok=False)
+        raise repos.Stopped(Result(f"No changes left in {repo.name}", ok=False))
     ok, err = apply_patch(repo, patch_bytes)
     if not ok:
-        def open_copy():
-            return _open_folder_in_code(wt_path)
-
-        def throw_away():
-            return discard_fix(meta, watch_obj)
-
-        return Result(
+        raise repos.Stopped(Result(
             f"Couldn’t apply cleanly in {repo.name}",
             ["Files changed in your copy since the fix started. Nothing was modified."],
             ok=False,
             seconds=ASK_S,
-            buttons=[("Open copy in VS Code", open_copy), ("Throw away", throw_away)],
-        )
-
+            buttons=[("Open copy in VS Code", lambda: _open_folder_in_code(wt_path)),
+                     ("Throw away", lambda: discard_fix(meta, watch_obj))],
+        ))
     remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
     if watch_obj:
         watch_obj.heard()
+    return patch_bytes, _size(stat, files), files
+
+
+def _kept(meta: dict, patch_bytes: bytes, size: str, files: list, title="", why="") -> Result:
+    """The card for a fix that is in the repo but not committed."""
+    repo = Path(meta["repo"])
+    changed = f"Applied fix in {repo.name}"
 
     def undo_keep():
         rev_ok, rev_err = reverse_patch(repo, patch_bytes)
@@ -439,21 +523,102 @@ def keep_fix(meta: dict, watch_obj=None) -> Result:
                 ["Those lines changed since the fix was applied.", rev_err[:180]] if rev_err else ["Those lines changed since the fix was applied."],
                 ok=False,
             )
-        return Result(f"Undid fix in {repo.name}", [f"{len(files)} file(s) restored"], undid=f"Applied fix in {repo.name}")
-
-    line = stat or (f"{len(files)} file changed" if len(files) == 1 else f"{len(files)} files changed")
+        return Result(f"Undid fix in {repo.name}", [f"{len(files)} file(s) restored"], undid=changed)
     return Result(
-        f"Kept fix in {repo.name}",
-        [line],
+        title or f"Kept fix in {repo.name}",
+        [why or meta.get("summary") or size],
         seconds=LOOK_S,
         buttons=[("Open in VS Code", lambda: _open_folder_in_code(repo))],
         undo=undo_keep,
-        changed=f"Applied fix in {repo.name}",
+        changed=changed,
     )
 
 
+@_one_at_a_time
+def keep_fix(meta: dict, watch_obj=None) -> Result:
+    """Apply the worktree's patch cleanly to the real repo, remove the worktree, and offer Undo."""
+    return _kept(meta, *_apply_fix(meta, watch_obj))
+
+
+def _commit(repo: Path, files: list, subject: str) -> str:
+    """Commit these files and nothing else, also not what you had staged. The new commit's id."""
+    paths = "--", *files
+    try:
+        code, _, err = repos._git(repo, "--literal-pathspecs", "add", "-A", *paths)
+        if not code:        # your hooks run, and can take a while
+            code, _, err = repos._git(repo, "--literal-pathspecs", "commit", "-q", "-m", subject, "--only", *paths,
+                                      seconds=repos.CHANGE_S)
+        if code:
+            raise repos._failed("Couldn’t commit", repo, err)
+    except repos.Stopped:
+        repos._git(repo, "--literal-pathspecs", "reset", "-q", *paths)      # none of it was staged before
+        raise
+    return repos._head(repo)
+
+
+def _undo_commit(repo: Path, sha: str, patch_bytes: bytes, files: list, changed: str) -> Result:
+    """Take back the commit and its edits, unless something has been built on it."""
+    if repos._head(repo) != sha:
+        return Result("Can’t undo that commit", [f"{repo.name} has newer commits or is on another branch."], ok=False)
+    if repos._git(repo, "branch", "-r", "--contains", sha)[1].strip():
+        return Result("Can’t undo that commit", ["It’s already on GitHub."], ok=False)
+    if _git_bytes(repo, "apply", "-R", "--check", "-", stdin_bytes=patch_bytes)[0]:
+        return Result("Can’t undo that commit", ["Those lines changed since."], ok=False)
+    if repos._git(repo, "reset", "-q", "--soft", f"{sha}~1")[0]:
+        return Result("Can’t undo that commit", [repo.name], ok=False)
+    repos._git(repo, "--literal-pathspecs", "reset", "-q", "--", *files)
+    ok, err = reverse_patch(repo, patch_bytes)
+    if not ok:
+        return Result("Took back the commit, but not its edits", [repo.name, err[:180]], ok=False)
+    return Result("Undid the commit", [f"{repo.name} is back to how it was."], undid=changed)
+
+
+def _push_button(repo: Path, waiting: int):
+    return Main("Push" if waiting == 1 else f"Push {waiting} commits"), lambda: repos._do("push", repo)
+
+
+@_one_at_a_time
+def commit_fix(meta: dict, watch_obj=None, push=False, others=0) -> Result:
+    """Keep the fix and commit just its files, then push if asked. others is how many earlier commits the button said
+    would go too: if there are more by now, it asks first."""
+    repo = Path(meta["repo"])
+    files = collect_diff(Path(meta["wt_path"]), meta["base_sha"])[2] if Path(meta["wt_path"]).is_dir() else []
+    why_not = _ready(repo, files)[0] if files else ""
+    patch_bytes, size, files = _apply_fix(meta, watch_obj)
+    if why_not:
+        return _kept(meta, patch_bytes, size, files, f"Kept in {repo.name}, not committed", why_not)
+    subject = _in_a_line(meta.get("summary") or meta["task"])
+    try:
+        sha = _commit(repo, files, subject)
+    except repos.Stopped as e:
+        why = e.result.lines[-1] if len(e.result.lines) > 1 else e.result.title
+        res = _kept(meta, patch_bytes, size, files, f"Kept in {repo.name}, not committed", why)
+        res.ok = False
+        return res
+    changed = f"Committed “{subject}” in {repo.name}"
+    undo = lambda: _undo_commit(repo, sha, patch_bytes, files, changed)
+    waiting = _ready(repo, files)[1]
+    if push and waiting is not None and waiting - 1 <= others:
+        sent = repos._do("push", repo)
+        if sent.ok:
+            return sent
+        # the push's own card is about a push alone, where nothing else had happened
+        lines = [re.sub(r"\s*Nothing was changed[^.]*\.", "", line).strip() for line in sent.lines]
+        return Result("Committed, but not pushed", [sent.title, *(x for x in lines if x and x != repo.name)], ok=False,
+                      seconds=ASK_S, buttons=sent.buttons, row=sent.row, undo=undo, changed=changed)
+    lines = [subject, size]
+    if push:
+        lines = [subject, f"{waiting - 1} earlier commits would go to GitHub too." if waiting else "Its branch can’t be pushed right now."]
+    return Result(f"Committed in {repo.name}", lines, seconds=LOOK_S, undo=undo, changed=changed,
+                  buttons=[_push_button(repo, waiting)] if waiting else [])
+
+
+def _copy_diff(text: str) -> Result:
+    return Result("Copied the diff", seconds=3) if set_clipboard(text) else Result("Clipboard busy", ok=False)
+
+
 def show_diff(meta: dict, watch_obj=None) -> Result:
-    """Show a scrollable preview of the fix diff with Keep / Open copy / Throw away."""
+    """Show a scrollable preview of the fix, under what the agent said about it."""
     repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
     if not wt_path.is_dir():
         _delete_meta(meta["id"])
@@ -461,28 +626,34 @@ def show_diff(meta: dict, watch_obj=None) -> Result:
     _, stat, files, text_diff = collect_diff(wt_path, meta["base_sha"])
     if not text_diff.strip():
         return Result(f"No text diff in {repo.name}", [stat or f"{len(files)} binary/empty change(s)"], seconds=LOOK_S)
-    body = text_diff
-    lines = []
+    body, lines = text_diff, []
     if len(body) > MAX_DIFF_CHARS:
         body = body[:MAX_DIFF_CHARS] + "\n… (truncated)"
         lines.append("Diff truncated — open the copy to inspect everything.")
-    elif meta.get("summary"):
-        lines.append(meta["summary"])
+    unsure = f"Unsure: {meta['unsure']}" if meta.get("unsure") else ""
+    open_copy = "Open copy", lambda: _open_folder_in_code(wt_path)
+    copy_diff = "Copy diff", lambda: _copy_diff(text_diff[:MAX_DIFF_CHARS])
+    if meta.get("partial"):
+        buttons, more = [("Keep", lambda: keep_fix(meta, watch_obj)), open_copy,
+                         ("Throw away", lambda: discard_fix(meta, watch_obj))], [copy_diff]
+    else:
+        buttons, more = _offer(meta, watch_obj)
+        rest = [b for b in (*buttons, *more) if b[0] != "Diff"]     # this is it
+        n = len(buttons) if more else 1
+        buttons, more = rest[:n], [*rest[n:], open_copy, copy_diff]
     return Result(
         f"Diff · {repo.name}",
         lines=lines,
+        intro=[x for x in (meta.get("summary"), meta.get("detail"), unsure) if x],
         body=body,
-        copy=text_diff[:MAX_DIFF_CHARS],
         seconds=30,
         row=True,
-        buttons=[
-            ("Keep", lambda: keep_fix(meta, watch_obj)),
-            ("Open copy", lambda: _open_folder_in_code(wt_path)),
-            ("Throw away", lambda: discard_fix(meta, watch_obj)),
-        ],
+        buttons=buttons,
+        more=more,
     )
 
 
+@_one_at_a_time
 def discard_fix(meta: dict, watch_obj=None) -> Result:
     """Delete the isolated worktree and metadata without touching the real repo."""
     repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
@@ -624,19 +795,21 @@ class FixWatch:
 
         self.progress = _elapsed(time.time() - self.began)
         self._done = True
+        partial = rc != 0 or timed_out
+        said, detail, unsure = _read_reply("" if partial else summary, self.task)
 
         if not patch_bytes:
             remove_worktree(self.repo, self.wt_path, (_meta_path(self.id),))
             if rc == 0 and not timed_out:
                 self.news = w.News(
                     f"No changes in {self.repo.name}",
-                    summary or "Nothing needed editing",
+                    _last_sentence(summary) or "Nothing needed editing",
                     good=True,
                     final=True,
                     then=w.GONE,
                 )
             else:
-                line = "Timed out before making changes" if timed_out else (summary or f"Exited with code {rc}")
+                line = "Timed out before making changes" if timed_out else (_last_sentence(summary) or f"Exited with code {rc}")
                 self.news = w.News(
                     f"Fix failed in {self.repo.name}",
                     line,
@@ -653,37 +826,35 @@ class FixWatch:
             "base_sha": self.base_sha,
             "task": self.task,
             "agent": self.agent,
-            "summary": summary,
+            "summary": said,
+            "detail": detail,
+            "unsure": unsure,
+            "partial": partial,
             "stat": stat,
             "files": files,
         }
         _save_meta(meta)
+        buttons, more = _offer(meta, self)
 
-        if rc == 0 and not timed_out:
-            line = _format_summary_line(summary, stat, files)
+        if not partial:
             self.news = w.News(
                 f"Fix ready in {self.repo.name}",
-                line,
+                said,
                 good=True,
                 final=True,
-                buttons=[
-                    ("Keep", lambda: keep_fix(meta, self)),
-                    ("Diff", lambda: show_diff(meta, self)),
-                    ("Throw away", lambda: discard_fix(meta, self)),
-                ],
+                buttons=buttons,
+                more=more,
+                aside=(f"{_size(stat, files)} ›", lambda: show_diff(meta, self)),
+                warn=f"Unsure: {unsure}" if unsure else "",
             )
         else:
-            why = "Timed out with partial changes" if timed_out else (summary or f"Stopped early (code {rc})")
+            why = "Timed out with partial changes" if timed_out else (_last_sentence(summary) or f"Stopped early (code {rc})")
             self.news = w.News(
                 f"Fix stopped in {self.repo.name}",
                 why,
                 good=False,
                 final=True,
-                buttons=[
-                    ("Diff", lambda: show_diff(meta, self)),
-                    ("Open copy", lambda: _open_folder_in_code(self.wt_path)),
-                    ("Throw away", lambda: discard_fix(meta, self)),
-                ],
+                buttons=buttons,
             )
 
 
@@ -735,13 +906,11 @@ def list_fixes() -> Result:
         repo_name = Path(meta["repo"]).name
         agent_label = LABELS.get(meta.get("agent", ""), "Agent")
         title = f"{repo_name} · {agent_label}"
-        detail = _format_summary_line(meta.get("summary", ""), meta.get("stat", ""), meta.get("files", []))
-        buttons = [
-            ("Keep", lambda m=meta: keep_fix(m)),
-            ("Diff", lambda m=meta: show_diff(m)),
-            ("Throw away", lambda m=meta: discard_fix(m)),
-        ]
-        entries.append((title, detail, None, buttons))
+        size = _size(meta.get("stat", ""), meta.get("files", []))
+        buttons, more = _offer(meta)
+        if more:        # the diff has the rest of them
+            buttons = [*buttons, ("Diff", lambda m=meta: show_diff(m))]
+        entries.append((title, " · ".join(filter(None, (meta.get("summary"), size))), None, buttons))
     more = [f"+ {len(pending) - MAX_FILES} more"] if len(pending) > MAX_FILES else []
     return Result("Pending fixes", lines=more, entries=entries, seconds=30, row=True)
 
