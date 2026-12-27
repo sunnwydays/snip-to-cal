@@ -1300,7 +1300,7 @@ def ai_usage_phrase(words):
     """(tool, input) for set phrases about AI quota usage."""
     match = lambda pattern: re.fullmatch(pattern, words.replace("’", "'"))
     ask = r"(?:(?:what's|what is|check|show(?: me)?) )?(?:my |the )?"
-    if match(rf"{ask}(?:ai|a i) (?:usage|quota|limits?)") or \
+    if match(rf"{ask}(?:usage|(?:ai|a i) (?:usage|quota|limits?))") or \
             match(r"how(?:'s| is) my (?:ai|a i) (?:usage|quota)") or \
             match(r"how much (?:ai|a i) (?:usage|quota) do i have(?: left)?"):
         return "ai_usage", {}

@@ -80,6 +80,7 @@ SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "open discord": ("open discord", "discord"),
           "check discord": ("check discord", "discord messages"),
           # "antigravity" isn't a word it knows. A tool's name by itself asks for its usage
+          "AI usage": ("ai usage", "a i usage", "usage"),
           "Claude usage": ("claude usage", "claude"), "Codex usage": ("codex usage", "codex"),
           "Antigravity usage": ("anti gravity usage", "anti gravity")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
