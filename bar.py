@@ -2155,7 +2155,6 @@ class Bar:
 
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
-        said = result.request.get("text", "") if result.request else ""
         copied, error_copied, unfolded = [], [], []     # unfolded: "•••" is open
         quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
@@ -2342,9 +2341,6 @@ class Bar:
                     card.voice_tips["app"] = ("Say “Wrong”",) * 2
             if by_haiku:
                 card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
-            if said:
-                card.tool("edit", "Edit prompt", lambda s=said: (card.close(), clicked("Edit prompt"),
-                                                                 self.edit_prompt(s)))
             if result.link:
                 card.tool("open", "Open in Dash", open_link)
             if result.chat:
