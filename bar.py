@@ -310,6 +310,7 @@ class Bar:
         self.rows, self.pick = [], -1       # pick: the selected row, -1 for none
         self.recent_expanded = False
         self.hover_idx = -1
+        self.hover_btn = None
         self._sheet_pressed = self._pill_pressed = None
         self.hits = []          # (x0, y0, x1, y1, row_index) in sheet layered-window coords
         self.typed = 0          # goes up per edit, so late file results for older text are dropped
@@ -840,30 +841,46 @@ class Bar:
                     side_w = (wide(right_label, self.f_path) + px(12)) if right_label else 0
                     nick_w = (self.f_nick.measure(nick) + px(14)) if nick else 0
                     nick_space = (nick_w + px(8)) if nick else 0
-                    pill_space = 0      # taken by "Fix" or "Cancel", left of which the detail goes
-                    if row.past or row.timer:
-                        word = "Cancel" if row.timer else "Fix"
+                    pill_space = 0      # taken by icon buttons or "Cancel", left of which the detail goes
+                    if row.timer:
+                        word = "Cancel"
                         fw, fh = self.f_badge.measure(word) + px(20), px(22)
                         fx = right_edge - enter_space - fw
                         fy = bcy - fh // 2
-                        down = self._sheet_pressed == ("fix", i) and i == self.hover_idx
+                        down = self._sheet_pressed == ("fix", i) and self.hover_btn == ("fix", i)
+                        hov = self.hover_btn == ("fix", i)
                         draw_glass_pill(canvas, fx, fy, fw, fh, fh // 2,
-                                        fill=(255, 255, 255, 86 if down else 40), border=(255, 255, 255, 76))
+                                        fill=(255, 255, 255, 86 if down else 56 if hov else 40),
+                                        border=(255, 255, 255, 76))
                         text_ops.append((fx + px(10), fy + (fh - self.f_badge.height) // 2,
                                          word, self.f_badge, (255, 255, 255, 235)))
                         self.fix_hits.append((fx, fy, fx + fw, fy + fh, i))
                         pill_space = fw + px(8)
-                        if row.past and row.ask:
-                            ew_btn = self.f_badge.measure("Edit") + px(20)
-                            ex_btn = fx - px(6) - ew_btn
-                            down_edit = self._sheet_pressed == ("edit", i) and i == self.hover_idx
-                            draw_glass_pill(canvas, ex_btn, fy, ew_btn, fh, fh // 2,
-                                            fill=(255, 255, 255, 86 if down_edit else 40),
-                                            border=(255, 255, 255, 76))
-                            text_ops.append((ex_btn + px(10), fy + (fh - self.f_badge.height) // 2,
-                                             "Edit", self.f_badge, (255, 255, 255, 235)))
-                            self.edit_hits.append((ex_btn, fy, ex_btn + ew_btn, fy + fh, i))
-                            pill_space += ew_btn + px(6)
+                        side_w += pill_space
+                    elif row.past:
+                        bs = px(24)
+                        by = bcy - bs // 2
+
+                        def _row_icon(kind, icon_name, bx):
+                            down = self._sheet_pressed == (kind, i) and self.hover_btn == (kind, i)
+                            hov = self.hover_btn == (kind, i)
+                            fill = (255, 255, 255, 92 if down else 62 if hov else 32)
+                            border = (255, 255, 255, 110 if down else 92 if hov else 62)
+                            draw_glass_pill(canvas, bx, by, bs, bs, bs // 2,
+                                            fill=fill, border=border, top_sheen=(255, 255, 255, 84))
+                            draw_icon(canvas, icon_name, bx + bs // 2, bcy, px(12),
+                                      color=(255, 255, 255, 248 if (hov or down) else 225))
+
+                        if row.ask:
+                            ex = right_edge - enter_space - bs
+                            _row_icon("edit", "edit", ex)
+                            self.edit_hits.append((ex, by, ex + bs, by + bs, i))
+                            fx = ex - px(6) - bs
+                        else:
+                            fx = right_edge - enter_space - bs
+                        _row_icon("fix", "flag", fx)
+                        self.fix_hits.append((fx, by, fx + bs, by + bs, i))
+                        pill_space = (right_edge - enter_space - fx) + px(8)
                         side_w += pill_space
                     room = max(px(40), right_edge - tx - enter_space - side_w - nick_space)
                     title = fit_text_gdi(row.title, name_font, room)
@@ -1213,6 +1230,7 @@ class Bar:
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
+        self.hover_btn = None
         self._sheet_pressed = self._pill_pressed = None
         self._clear_hover = False
         self.quick.stop()
@@ -1305,6 +1323,7 @@ class Bar:
             self.commands.stop()
         self.shortcut = self.found = None
         self.hover_idx = -1
+        self.hover_btn = None
         self._clear_hover = False
         self._scroll_x = 0
         self.entry.configure(state="normal")
@@ -1577,15 +1596,19 @@ class Bar:
         return bool(box and box[0] <= x <= box[2] and box[1] <= y <= box[3])
 
     def motion(self, event):
+        target = self._sheet_target(event)
+        btn = target if target and target[0] in ("fix", "edit") else None
         idx = PIN_HOVER if self._on_pin(event.x, event.y) else self._hit_at(event.x, event.y)
         self.sheet.configure(cursor="hand2" if idx != -1 else "")
-        if idx != self.hover_idx:
+        if idx != self.hover_idx or btn != self.hover_btn:
             self.hover_idx = idx
+            self.hover_btn = btn
             self._ease_sheet()
 
     def leave(self, _event):
-        if self.hover_idx != -1:
+        if self.hover_idx != -1 or self.hover_btn is not None:
             self.hover_idx = -1
+            self.hover_btn = None
             self._ease_sheet()
 
     def _ease_sheet(self):

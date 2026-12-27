@@ -54,8 +54,8 @@ You can correct any request by saying it again your way.
 - If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
-- **Wrong** shows on a card only when Haiku picked the action. **Fix**, beside recent requests in the bar, covers the rest and stays available after a card disappears.
-- **Edit prompt** (pencil icon, on any logged card including errors) retries or tweaks your prompt as a fresh request without saving a correction pair. Both **Edit prompt** and **Wrong** pre-fill your original words highlighted with Wispr Flow listening: speak to replace and send, or click / press arrows / type to edit first. The latest failed request also appears at the top of Recent as **Failed**, and **Tab** on any Recent row loads it into the bar to edit.
+- **Wrong** shows on a card only when Haiku picked the action. The **flag** icon beside recent requests in the bar covers the rest and stays available after a card disappears.
+- **Edit prompt** (pencil icon, on any logged card including errors, and right of the flag icon on recent requests) retries or tweaks your prompt as a fresh request without saving a correction pair. Both **Edit prompt** and **Wrong** pre-fill your original words highlighted with Wispr Flow listening: speak to replace and send, or click / press arrows / type to edit first. The latest failed request also appears at the top of Recent as **Failed**, and **Tab** on any Recent row loads it into the bar to edit.
 
 ### Around it
 
