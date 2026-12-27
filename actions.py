@@ -110,7 +110,8 @@ class Result:
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
     items: list = field(default_factory=list)     # bulleted items: str or (text, tag)
-    hero: dict = None       # Card.hero's arguments, shown instead of the items, which other code still reads
+    hero: dict = None       # Card.hero's arguments, for a card with one main thing
+    under: list = field(default_factory=list)     # with hero: the items still listed under it
     rings: list = field(default_factory=list)     # concentric AI usage rings per provider
     footer: str = ""                              # subtle footer text (e.g. "+ 3 more")
     icon: str = None                              # optional card icon override ("list", "schedule", etc.)
@@ -1218,15 +1219,18 @@ def pc_info(show="usage", fresh=False):
         return Result(f"Battery {level}" if level else "This PC has no battery", seconds=3, info=True)
     if show == "storage":
         free, total = pcstats.disk()
-        return Result(f"{gb(free)} free", [f"of {gb(total)}"], seconds=3, info=True)
+        return Result("Storage", seconds=3, info=True, icon="pc",
+                      hero={"value": gb(free), "unit": "free", "side": gb(total),
+                            "percent": round(100 * (total - free) / total)})
     refresh, live = lambda label, what: (label, lambda: pc_info(what, fresh=True)), lambda: pc_info(show, fresh=True)
     if show == "memory":
         used, total, percent = pcstats.memory()
         top, compressed = pcstats.memory_by_app()
         squeezed = [f"{gb(compressed)} more is idle memory from all apps, compressed by Windows to save room"]
-        return Result(f"RAM {percent:.0f}%", subtitle=f"{used / pcstats.GB:.1f} of {gb(total)}", icon="list",
-                      items=[(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB")
-                             for app, n in top],
+        apps = [(app, gb(n) if n >= pcstats.GB else f"{n / 2 ** 20:.0f} MB") for app, n in top]
+        return Result("Memory", icon="list", items=apps, under=apps,
+                      hero={"value": f"{percent:.0f}%", "unit": "used", "percent": round(percent),
+                            "side": f"{used / pcstats.GB:.1f} of {gb(total)}"},
                       lines=squeezed if compressed >= pcstats.GB / 10 else [], live=live, refresh=live, seconds=LOOK_S, row=True,
                       buttons=[refresh("CPU", "cpu"), refresh("GPU", "gpu")])
     shares = lambda top: [(app, f"{n:.1f}%") for app, n in top if n >= 0.05]
@@ -1235,12 +1239,17 @@ def pc_info(show="usage", fresh=False):
         if not reading:
             return Result("Windows can't tell how busy the GPU is", ok=False)
         percent, top, used = reading
-        return Result(f"GPU {percent:.0f}%", subtitle=f"{gb(used)} video memory", icon="list", items=shares(top),
+        apps = shares(top)
+        return Result("GPU", icon="list", items=apps, under=apps,
+                      hero={"value": f"{percent:.0f}%", "unit": "used", "percent": round(percent),
+                            "side": f"{gb(used)} video memory"},
                       lines=[", ".join(pcstats.graphics())], live=live, refresh=live, seconds=LOOK_S, row=True,
                       buttons=[refresh("CPU", "cpu"), refresh("RAM", "memory")])
     if show == "cpu":
         percent, top = pcstats.cpu(fresh=fresh)
-        return Result(f"CPU {percent:.0f}%", icon="list", items=shares(top), live=live, refresh=live, seconds=LOOK_S, row=True,
+        apps = shares(top)
+        return Result("CPU", icon="list", items=apps, under=apps, live=live, refresh=live, seconds=LOOK_S, row=True,
+                      hero={"value": f"{percent:.0f}%", "unit": "used", "percent": round(percent)},
                       buttons=[refresh("GPU", "gpu"), refresh("RAM", "memory")])
     percent, graphics = pcstats.cpu_and_gpu(fresh=fresh)
     used, total, ram = pcstats.memory()
@@ -3179,13 +3188,34 @@ def nearest_year(date, said):
     return min(near, key=lambda d: abs(d - today), default=day).isoformat()
 
 
+def _now_and_next(blocks, items, minute):
+    """(Card.hero's arguments, the items to list under it) for what is left of today. blocks are Dash's, with start
+    and end in minutes since midnight, and the first items are theirs, in order."""
+    blocks = sorted(zip(blocks, items), key=lambda x: x[0]["start"])
+    for block, item in blocks:
+        if block["start"] <= minute < block["end"]:
+            after = next((b["title"] for b, _ in blocks if b["start"] > minute), "")
+            hero = {"value": _span(block["end"] - minute), "unit": f"left in {block['title']}", "side": after,
+                    "percent": round(100 * (minute - block["start"]) / (block["end"] - block["start"]))}
+            return hero, [x for x in items if x is not item]
+    if blocks:
+        block = blocks[0][0]
+        return {"value": _span(block["start"] - minute), "unit": f"until {block['title']}"}, items
+    return None, []
+
+
+def _span(minutes):
+    hours, rest = divmod(minutes, 60)
+    return f"{rest} min" if not hours else f"{hours}h {rest}m" if rest else f"{hours}h"
+
+
 def read_schedule(date, days, said="", fresh=False):
     """fresh: ask Dash even if it is already here, for a card that is up."""
     global _shown_list
     asked = {"date": date, "days": days, "said": said}
     out, trouble, saved = _read_list("read_schedule", asked, fresh)
     now = dt.datetime.now()
-    items = []
+    items, hero, under = [], None, []
     for day in out["days"]:
         today = day["date"] == f"{now:%Y-%m-%d}"
         if len(out["days"]) > 1:
@@ -3201,9 +3231,12 @@ def read_schedule(date, days, said="", fresh=False):
         if not blocks and not day["shelf"]:
             empty = "Nothing left today" if today else "Nothing planned"
             items.append(empty)
+        if today and len(out["days"]) == 1:
+            hero, under = _now_and_next(blocks, items, now.hour * 60 + now.minute)
     title = out["days"][0]["heading"] if len(out["days"]) == 1 else "Schedule"
     link = dash_link("Schedule")
     if not fresh:
         _shown_list = link
-    return Result(title, [trouble] if trouble else [], seconds=LOOK_S, items=items, icon="schedule", link=link,
+    return Result(title, [trouble] if trouble else [], seconds=LOOK_S, items=items, hero=hero, under=under,
+                  icon="schedule", link=link,
                   signature=(out, trouble), stale_refresh=(lambda: read_schedule(**asked, fresh=True)) if saved else None)

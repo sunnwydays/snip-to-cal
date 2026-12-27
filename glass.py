@@ -1879,10 +1879,10 @@ class Card:
         """A large time that stays still as it counts."""
         self._items.append(("clock", text))
 
-    def hero(self, value, unit="", label="", side="", percent=None, note=""):
+    def hero(self, value, unit="", side="", percent=None, note="", numbered=False):
         """The one thing the card is about, large: value and unit, a second fact on the right, a progress bar
-        for percent, and a muted line for the rest."""
-        self._items.append(("hero", value, unit, label, side, percent, note))
+        for percent (numbered writes the percent beside it), and a muted line for the rest."""
+        self._items.append(("hero", value, unit, side, percent, note, numbered))
 
     def separator(self):
         """A line with room around it, between two things on one card."""
@@ -2057,14 +2057,18 @@ class Card:
                 ops.append(("clock", y, item[1], fnt))
                 y += fnt.height + px(2)
             elif kind == "hero":
-                _, value, unit, label, side, percent, note = item
-                f_value, f_unit = gdi_font("semibold", px(HERO_SIZE)), f_bullet
-                content_w = max_body
-                tall = max(f_value.height, f_sub.height + f_bullet.height if side else 0)
-                bar_h = 0 if percent is None else px(10) + max(px(8), f_btn.height)
+                _, value, unit, side, percent, note, numbered = item
+                f_value, f_side = gdi_font("semibold", px(HERO_SIZE)), gdi_font("semibold", px(BODY_SIZE))
+                value_w = steady_width(value, f_value) if ":" in value else f_value.measure(value)
+                side = fit_text_gdi(side, f_side, max_body * 9 // 20)
+                side_w = f_side.measure(side) + px(20) if side else 0
+                unit = fit_text_gdi(unit, f_bullet, max_body - value_w - px(8) - side_w) if unit else ""
+                needed = value_w + px(8) + f_bullet.measure(unit) + side_w
+                content_w = max_body if self._has_list else max(content_w, min(max_body, max(needed, px(220))))
+                bar_h = 0 if percent is None else px(18) if not numbered else px(10) + max(px(8), f_btn.height)
                 note = fit_text_gdi(note, f_sub, max_body, middle=True)
-                ops.append(("hero", y, value, unit, label, side, percent, note, f_value, f_unit, tall, bar_h))
-                y += tall + bar_h + (px(8) + f_sub.height if note else 0) + px(8)
+                ops.append(("hero", y, value, value_w, unit, side, percent, note, numbered, f_value, f_side, bar_h))
+                y += f_value.height + bar_h + (px(8) + f_sub.height if note else 0) + px(8)
             elif kind == "rings":
                 pools = item[1]
                 content_w = max_body
@@ -2153,6 +2157,8 @@ class Card:
         card_w = max(min_w, min(max_w, content_w + pad_x * 2 + icon_col))
         if ops and ops[-1][0] == "bullet":
             y -= px(9)
+        elif ops and ops[-1][0] == "hero":
+            y -= px(8)
         elif ops and ops[-1][0] == "label":
             y -= px(4)
         elif ops and ops[-1][0] == "buttons":
@@ -2169,6 +2175,8 @@ class Card:
             block = fnt.height + (len(lines) - 1) * step
             ops[0] = ("label", (card_h - block) // 2, lines, fnt, fg, step, on_click)
             icon_mid = card_h // 2
+        elif ops and ops[0][0] == "hero":       # no header, so level with the large number
+            icon_mid = pad_y + ops[0][9].height // 2
 
         canvas, pad = glass_surface(card_w, card_h, px(PANEL_RADIUS), backdrop=backdrop, pad=self.pad)
 
@@ -2328,32 +2336,32 @@ class Card:
                 _, oy, text, fnt = op
                 text_ops += steady_ops(bx_start, pad + oy, text, fnt, PRIMARY)
             elif kind == "hero":
-                _, oy, value, unit, label, side, percent, note, f_value, f_unit, tall, bar_h = op
+                _, oy, value, value_w, unit, side, percent, note, numbered, f_value, f_side, bar_h = op
                 top = pad + oy
-                base = top + (tall - f_value.height) // 2 + f_value.ascent
-                text_ops.append((bx_start, base - f_value.ascent, value, f_value, PRIMARY))
+                base = top + f_value.ascent
+                if ":" in value:        # it counts down, so its digits keep their places
+                    text_ops += steady_ops(bx_start, top, value, f_value, PRIMARY)
+                else:
+                    text_ops.append((bx_start, top, value, f_value, PRIMARY))
                 if unit:
-                    text_ops.append((bx_start + f_value.measure(value) + px(8), base - f_unit.ascent, unit, f_unit,
-                                     SECONDARY))
+                    text_ops.append((bx_start + value_w + px(8), base - f_bullet.ascent, unit, f_bullet, SECONDARY))
                 if side:
-                    ry = top + (tall - f_sub.height - f_bullet.height) // 2
-                    f_side = gdi_font("semibold", px(BODY_SIZE))
-                    text_ops.append((body_right - f_sub.measure(label), ry, label, f_sub, SECONDARY))
-                    text_ops.append((body_right - f_side.measure(side), ry + f_sub.height, side, f_side,
+                    text_ops.append((body_right - f_side.measure(side), base - f_side.ascent, side, f_side,
                                      (148, 200, 255, 255)))
-                y2 = top + tall
+                y2 = top + f_value.height
                 if percent is not None:
-                    number = f"{percent}%"
-                    bw, bh = body_right - bx_start - f_btn.measure("100%") - px(12), px(8)
-                    by = y2 + px(10) + (bar_h - px(10) - bh) // 2
+                    number = f"{percent}%" if numbered else ""
+                    bw = body_right - bx_start - (f_btn.measure("100%") + px(12) if numbered else 0)
+                    bh, by = px(8), y2 + px(10) + (bar_h - px(10) - px(8)) // 2
                     draw_glass_pill(canvas, bx_start, by, bw, bh, bh // 2, fill=(255, 255, 255, 34),
                                     top_sheen=(255, 255, 255, 0))
                     if percent > 0:
                         draw_glass_pill(canvas, bx_start, by, max(bh, bw * min(100, percent) // 100), bh, bh // 2,
                                         fill=(10, 132, 255, 255), top_sheen=(255, 255, 255, 0))
                     draw = ImageDraw.Draw(canvas)
-                    text_ops.append((body_right - f_btn.measure(number), by + (bh - f_btn.height) // 2, number, f_btn,
-                                     PRIMARY))
+                    if number:
+                        text_ops.append((body_right - f_btn.measure(number), by + (bh - f_btn.height) // 2, number,
+                                         f_btn, PRIMARY))
                     y2 += bar_h
                 if note:
                     text_ops.append((bx_start, y2 + px(8), note, f_sub, SECONDARY))

@@ -56,6 +56,19 @@ def upcoming(now=None):
     return found
 
 
+def progress(r, now=None):
+    """(when a timer rings, the percent of it gone by, or None for one saved without its start)."""
+    now = now or dt.datetime.now()
+    due = dt.datetime.fromisoformat(r["due"])
+    percent = None
+    if "set" in r:
+        start = dt.datetime.fromisoformat(r["set"])
+        whole = (due - start).total_seconds()
+        if whole > 0:
+            percent = max(0, min(100, int(100 * (now - start).total_seconds() / whole)))
+    return time_text(due), percent
+
+
 def soon(r, now=None):
     """Whether it belongs in the corner: today, or within 12 hours. Later ones only show on the tray icon and bar."""
     now = now or dt.datetime.now()
@@ -72,6 +85,7 @@ def add(text, when, timer=False):
     reminder = {"id": uuid.uuid4().hex[:8], "text": text, "due": when.isoformat(timespec="seconds")}
     if timer:
         reminder["timer"] = True
+        reminder["set"] = dt.datetime.now().isoformat(timespec="seconds")      # for its progress bar
     with _lock:
         _write(_read() + [reminder])
     return reminder
@@ -90,7 +104,8 @@ def cancel(rid):
 def snooze(rid, minutes=SNOOZE_MIN):
     when = (dt.datetime.now() + dt.timedelta(minutes=minutes)).isoformat(timespec="seconds")
     with _lock:
-        _write([{**r, "due": when} if r["id"] == rid else r for r in _read()])
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        _write([{**r, "due": when, **({"set": now} if "set" in r else {})} if r["id"] == rid else r for r in _read()])
 
 
 def time_text(when):

@@ -232,7 +232,7 @@ Plain "pause", "next" and "previous" still press the media key, so they're insta
 
 ## PC stats
 
-RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured from when you opened the bar, so the card comes at once, as a share of the whole processor. The refresh icon and the buttons measure over the next 0.7 seconds instead, and so does asking less than 0.7 or more than 30 seconds after the bar opened. GPU is measured over the same time and works with any brand. A GPU has separate parts for 3D, video and copying that work side by side, so like Task Manager it shows the busiest one, and the apps can add up to more than the total. The GPU card also names the graphics card and says how much video memory is in use. If Windows doesn't report GPU use, the PC usage card leaves that line out. Storage is the drive Windows is on.
+The memory, CPU and GPU cards show the percent in use large, with a bar and up to six apps under it. RAM by app adds up all of an app's processes and counts only memory that is its own, so it can differ a little from Task Manager. The line under it is memory Windows has compressed: when RAM runs low, it squeezes what idle apps hold instead of moving it to the drive. It belongs to those apps, but Windows doesn't say which. CPU is measured from when you opened the bar, so the card comes at once, as a share of the whole processor. The refresh icon and the buttons measure over the next 0.7 seconds instead, and so does asking less than 0.7 or more than 30 seconds after the bar opened. GPU is measured over the same time and works with any brand. A GPU has separate parts for 3D, video and copying that work side by side, so like Task Manager it shows the busiest one, and the apps can add up to more than the total. The GPU card also names the graphics card and says how much video memory is in use. If Windows doesn't report GPU use, the PC usage card leaves that line out. Storage is the drive Windows is on.
 
 ## Clipboard history
 
@@ -272,7 +272,7 @@ Haiku chooses between answering and searching: a fact that doesn't change is ans
 
 ## Timers and reminders
 
-A new timer or reminder shows as a card in the bottom-right corner for 5 seconds, then shrinks to a small pill with just the time left or the reminder's time (and "+1" for each further one). Point at the pill to open the card again, with **Cancel** for each and one **Hide** (or **Hide all**). Digits keep their places as the time ticks. If Haiku set it, the card also has **Wrong**.
+A new timer or reminder shows as a card in the bottom-right corner for 5 seconds (a timer with its time left large, when it rings and a progress bar), then shrinks to a small pill with just the time left or the reminder's time (and "+1" for each further one). Point at the pill to open the card again, with **Cancel** for each and one **Hide** (or **Hide all**). Digits keep their places as the time ticks. If Haiku set it, the card also has **Wrong**.
 
 Hidden ones leave the screen but still go off. Hovering the tray icon lists everything still to come, and the bar shows the next four above your recent requests, with **Cancel**; click one to put them back on screen. A reminder more than 12 hours off, on another day, shows only there. Timers survive a restart, like reminders.
 
@@ -280,7 +280,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 Optional read-only status and print watching for a Bambu Lab printer on your local Wi-Fi. It turns on automatically when a printer is paired in Bambu Studio (or configured in `connectors.json` / env vars), and stays hidden otherwise. To turn it off manually, add `"printer": false` to `connectors.json`.
 
-- **Status:** "how's my print", "printer status", "is my print done" or "what's printing" shows the printer's state. During a print, time left is large, with the finish time (not while paused), a progress bar and one line with the file and layer (or the current stage). Otherwise it lists the last print and nozzle/bed temperatures. Errors and HMS warnings show underneath. Only fields reported by the printer are shown.
+- **Status:** "how's my print", "printer status", "is my print done" or "what's printing" shows the printer's state. During a print, time left is large, with the finish time beside it (not while paused), a progress bar and one line with the file and layer (or the current stage). Otherwise it lists the last print and nozzle/bed temperatures. Errors and HMS warnings show underneath. Only fields reported by the printer are shown.
 - **Watching:** "tell me when my print is done" (or **Notify when done** on an active print card) puts it in the waiting pill and pops up on finish, failure, pause or error. **Open** launches Bambu Studio.
 - **Read only:** the only message sent to the printer is Bambu's `pushall` status request. Your access code is never logged, cached, displayed or sent anywhere else.
 - **Optional connectors:** `connectors.json` (gitignored) can enable or disable optional connectors (`true`, `false`, or `{"enabled": true, ...}`). For a printer without Bambu Studio installed, set `serial`, `access_code`, and optional `ip`/`name`.
@@ -305,7 +305,7 @@ Optional connector for handing off small code fixes to Claude, Codex or Antigrav
 
 ## Undo and again
 
-**Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable.
+**Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable. Today's starts with the time left in the current block and what's next, or the time until the next one. It doesn't count down while the card is up.
 
 "Undo" covers only the latest request: window moves, desktop switches, git pulls, pinning, volume and media keys, the mic, switching audio devices, app volumes, brightness, skipping in what's playing, Night light, closed tabs, added events, reminders, timers, print notifications, and notes added to or ticked off in Dash. A ticked note comes back as a copy, as with Dash's own Undo. Closed windows can't be undone. "Again" repeats the latest request that did something.
 

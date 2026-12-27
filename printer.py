@@ -378,8 +378,8 @@ def format_status(state: dict, info: dict, *, refresh_fn=None, age_s: float = No
             paused = gstate == "PAUSE"      # no finish time while it waits
             layers = f"layer {int(layer)} / {int(total)}" \
                 if isinstance(total, (int, float)) and total > 0 and isinstance(layer, (int, float)) else ""
-            hero = {"value": _duration(rem), "unit": "left", "label": "" if paused else "Done at",
-                    "side": "" if paused else _eta(rem), "percent": int(round(pct)) if has_pct else None,
+            hero = {"value": _duration(rem), "unit": "left", "side": "" if paused else _eta(rem),
+                    "percent": int(round(pct)) if has_pct else None, "numbered": True,
                     "note": " · ".join(x for x in (job, stage or layers) if x)}
             title = {"RUNNING": "Printing", "PAUSE": "Paused"}.get(gstate, title)
             if has_pct:

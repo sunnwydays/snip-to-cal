@@ -2297,15 +2297,15 @@ class Bar:
                     card.footer(result.footer)
                 for line in result.lines:
                     card.label(line, fg=DIM, size=CAPTION_SIZE)
-            elif result.hero:
+            elif result.items or result.hero:
                 card.header(result.title, subtitle=result.subtitle)
-                card.hero(**result.hero)
-                for line in result.lines:
-                    card.label(line, fg=DIM, size=CAPTION_SIZE)
-            elif result.items:
-                card.header(result.title, subtitle=result.subtitle)
-                card.divider()
-                for it in result.items:
+                rows = result.items
+                if result.hero:
+                    card.hero(**result.hero)
+                    rows = result.under
+                if rows:
+                    card.divider()
+                for it in rows:
                     text, tag = it if isinstance(it, tuple) else (it, None)
                     if isinstance(text, actions.Head):
                         card.section(text)
@@ -2405,8 +2405,8 @@ class Bar:
         icon = "busy" if pending else (result.icon or ("good" if result.ok else "bad"))
         card.dismissible = not (pending or quick or pin or card.pinned)
         card.pinnable = not (pending or quick or card in self.outgoing) and bool(
-            result.items or result.rings or result.body or result.entries or result.files or result.lines or result.copy
-            or result.phrases)
+            result.items or result.hero or result.rings or result.body or result.entries or result.files or result.lines
+            or result.copy or result.phrases)
         if into:
             card.change(build, icon, seconds)
             self.restack()
@@ -2701,6 +2701,7 @@ class Bar:
                    if r["id"] not in self.hidden and reminders.soon(r)]
         shown, more = visible[:MAX_POPUP], max(0, len(visible) - MAX_POPUP)
         kinds = {r["id"]: "timer" if r.get("timer") else "reminder" for r, _ in running}
+        records = {r["id"]: r for r, _ in running}
         # Haiku picked it, so the card offers "Wrong"
         doubtful = {rid for rid, request in self.made.items() if request.get("haiku")}
         card = self.countdown if self.countdown and self.countdown.shown else None
@@ -2728,7 +2729,11 @@ class Bar:
             for i, (rid, text, left) in enumerate(shown):
                 if i:
                     card.separator()
-                card.clock(left)
+                if kinds[rid] == "timer":
+                    rings, percent = reminders.progress(records[rid])
+                    card.hero(left, "left", side=rings, percent=percent)
+                else:
+                    card.clock(left)        # a reminder's is the time it is due
                 card.label(text, fg=DIM, size=CAPTION_SIZE)
                 buttons = [("Cancel", lambda i=rid, k=kinds[rid]: self.cancel_timer(i, k))]
                 if len(shown) == 1:

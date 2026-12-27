@@ -818,15 +818,16 @@ def merge(results):
     for r in results:
         rows = [(title, detail) for title, detail, _, _ in r.entries] + r.items
         rows = rows or r.body.splitlines() or r.lines
+        name = f"{r.title} · {r.hero['value']} {r.hero.get('unit', '')}".rstrip() if r.hero else r.title
         if rows:
             if not same and r.title != last:
-                items.append(actions.Head(r.title))
+                items.append(actions.Head(name))
             items += rows
             if r.items or r.entries or r.body:
                 lines += [x for x in r.lines if x not in lines]     # asides, under the list
             last = r.title
         else:       # the title says it all
-            loose.append((actions.Done if r.ok else str)(r.title))
+            loose.append((actions.Done if r.ok else str)(name))
     items = loose + items    # above the headings, so none takes them for its own
     # what one of them says about the screen stays out of the log here too
     logged = results[0].logged if same else ""
