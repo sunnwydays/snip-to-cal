@@ -329,6 +329,7 @@ class Bar:
         self.listening = False  # our presses of the shortcut have left Wispr Flow recording
         self.commands = voice_commands.Listener(lambda words: self.root.after(0, self._command_heard, words))
         self.fix_hits = []      # the "Fix" pills beside recent requests, like hits
+        self.edit_hits = []     # the "Edit" pills left of "Fix" beside recent requests
         self.quick = suggest.TypedFiles()
         self.card = None
         self.voice_card = None
@@ -634,7 +635,7 @@ class Bar:
     def render_sheet_image(self, backdrop=None, bg_offset=(0, 0)):
         """Render the detached 22px-rounded Liquid Glass results sheet RGBA image and update hitboxes."""
         if not self.rows or self.waiting:
-            self.hits, self.fix_hits = [], []
+            self.hits, self.fix_hits, self.edit_hits = [], [], []
             return None
 
         px = self.px
@@ -714,7 +715,7 @@ class Bar:
         # ---- Pass 2: render onto Liquid Glass surface
         canvas, pad = glass_surface(w, sheet_h, px(PANEL_RADIUS), backdrop=backdrop, bg_offset=bg_offset)
         text_ops = []
-        self.hits, self.fix_hits = [], []
+        self.hits, self.fix_hits, self.edit_hits = [], [], []
 
         for op in ops:
             kind = op[0]
@@ -852,6 +853,17 @@ class Bar:
                                          word, self.f_badge, (255, 255, 255, 235)))
                         self.fix_hits.append((fx, fy, fx + fw, fy + fh, i))
                         pill_space = fw + px(8)
+                        if row.past and row.ask:
+                            ew_btn = self.f_badge.measure("Edit") + px(20)
+                            ex_btn = fx - px(6) - ew_btn
+                            down_edit = self._sheet_pressed == ("edit", i) and i == self.hover_idx
+                            draw_glass_pill(canvas, ex_btn, fy, ew_btn, fh, fh // 2,
+                                            fill=(255, 255, 255, 86 if down_edit else 40),
+                                            border=(255, 255, 255, 76))
+                            text_ops.append((ex_btn + px(10), fy + (fh - self.f_badge.height) // 2,
+                                             "Edit", self.f_badge, (255, 255, 255, 235)))
+                            self.edit_hits.append((ex_btn, fy, ex_btn + ew_btn, fy + fh, i))
+                            pill_space += ew_btn + px(6)
                         side_w += pill_space
                     room = max(px(40), right_edge - tx - enter_space - side_w - nick_space)
                     title = fit_text_gdi(row.title, name_font, room)
@@ -922,7 +934,7 @@ class Bar:
 
     def render_sheet(self, show=True):
         if not self.rows or self.waiting:
-            self.hits, self.fix_hits = [], []
+            self.hits, self.fix_hits, self.edit_hits = [], [], []
             self.sheet_lw.hide()
             return
         sy = self.y + self.pill_h + self.px(GAP)
@@ -1222,6 +1234,7 @@ class Bar:
 
     def _prefill(self, text):
         """Fill the box with text, highlighted so speaking or typing replaces it and arrows let you edit."""
+        self.commands.stop()
         self._filling = True
         try:
             self.entry.delete(0, "end")
@@ -1556,6 +1569,9 @@ class Bar:
     def _fix_at(self, x, y):
         return next((i for x0, y0, x1, y1, i in self.fix_hits if x0 <= x <= x1 and y0 <= y <= y1), -1)
 
+    def _edit_at(self, x, y):
+        return next((i for x0, y0, x1, y1, i in self.edit_hits if x0 <= x <= x1 and y0 <= y <= y1), -1)
+
     def _on_pin(self, x, y):
         box = self.pin_hit
         return bool(box and box[0] <= x <= box[2] and box[1] <= y <= box[3])
@@ -1590,6 +1606,9 @@ class Bar:
         fix = self._fix_at(event.x, event.y)
         if fix >= 0:
             return "fix", fix
+        edit = self._edit_at(event.x, event.y)
+        if edit >= 0:
+            return "edit", edit
         idx = self._hit_at(event.x, event.y)
         return ("row", idx) if idx >= 0 else None
 
@@ -1613,6 +1632,8 @@ class Bar:
             self.cancel_timer(self.rows[idx].timer)
         elif kind == "fix":
             self.correct(self.rows[idx].past)
+        elif kind == "edit":
+            self.edit_prompt(self.rows[idx].ask)
         else:
             self.pick = idx
             self.submit()
@@ -1709,7 +1730,7 @@ class Bar:
             if self._quick_control:
                 # Keep the last search frame intact until we know the target card's size.
                 self._live.stop()
-                self.rows, self.pick, self.hits, self.fix_hits = [], -1, [], []
+                self.rows, self.pick, self.hits, self.fix_hits, self.edit_hits = [], -1, [], [], []
                 self._clear_hit = self._shot_hit = None
             else:
                 self.show_rows([], -1)

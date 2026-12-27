@@ -84,7 +84,7 @@ def start_rows(expanded=False):
         failed_text = latest["fix"]["said"] if "fix" in latest else latest.get("text", "")
         if failed_text and failed_text.lower() not in seen:
             seen.add(failed_text.lower())
-            recent.append(Row(RECENT, failed_text, detail="Failed", ask=failed_text, edit=True))
+            recent.append(Row(RECENT, failed_text, detail="Failed", ask=failed_text, past=latest, edit=True))
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")
         if past.get("ok") and text and text.lower() not in seen:
