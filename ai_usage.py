@@ -371,13 +371,13 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
     files.sort(key=lambda item: item[0], reverse=True)
 
     latest: tuple[int, dict] | None = None
-    for mtime, p in files[:20]:
-        if latest is not None and mtime < latest[0]:
-            break
+    refused = 0     # when Codex last turned a request down for being out of usage
+    for _, p in files[:20]:      # read them all: Windows can leave the time old on a log Codex still has open
         try:
             with p.open("r", encoding="utf-8", errors="replace") as f:
                 for raw in f:
-                    if '"token_count"' not in raw or '"rate_limits"' not in raw:
+                    limit_hit = '"usage_limit_exceeded"' in raw
+                    if not limit_hit and ('"token_count"' not in raw or '"rate_limits"' not in raw):
                         continue
                     try:
                         d = json.loads(raw)
@@ -386,6 +386,10 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
                     if not isinstance(d, dict):
                         continue
                     payload = d.get("payload")
+                    if limit_hit and isinstance(payload, dict):
+                        error = payload.get("error") if payload.get("type") == "task_complete" else payload
+                        if isinstance(error, dict) and error.get("codex_error_info") == "usage_limit_exceeded":
+                            refused = max(refused, _parse_iso_ts(d.get("timestamp")) or 0)
                     if not isinstance(payload, dict) or payload.get("type") != "token_count":
                         continue
                     rl = payload.get("rate_limits")
@@ -424,6 +428,13 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
         elif secondary.get("used_percent") is not None:
             pool["rem_7d"] = _clamp(100.0 - float(secondary["used_percent"]))
             pool["resets_7d_at"] = s_resets
+
+    # A refused request logs no 100% snapshot, so the last one stops short. The fuller window is the one that ran out.
+    if refused >= latest[0]:
+        open_windows = [k for k in ("5h", "7d")
+                        if pool[f"rem_{k}"] is not None and (pool[f"resets_{k}_at"] or 0) > refused]
+        if open_windows:
+            pool[f"rem_{min(open_windows, key=lambda k: pool[f'rem_{k}'])}"] = 0.0
 
     if pool["rem_5h"] is None and pool["rem_7d"] is None:
         pool["error"] = UNAVAILABLE
