@@ -1737,7 +1737,8 @@ class Card:
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self.dismissible = False
         self._close_hit = None    # (x0, y0, x1, y1)
-        self._clock_times = False   # usage rings say what time they reset, not how long is left
+        self._time_left = False   # usage rings say how long until they reset, not what time
+        self._times_hit = None    # (x0, y0, x1, y1) of those times
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._pressed = None
         self._icon = None
@@ -2171,7 +2172,7 @@ class Card:
         draw = ImageDraw.Draw(canvas)
         text_ops = []
         self._btn_hits = []
-        self._close_hit = self._pin_hit = self._track = self._seek_hit = None
+        self._close_hit = self._pin_hit = self._track = self._seek_hit = self._times_hit = None
         self._tool_hits = []
         tips = {}       # hover key -> (name, box) of the small buttons
         btn_global_idx = 0
@@ -2319,6 +2320,8 @@ class Card:
                 col_w = row_w / n
                 ring_d = px(84)
                 f_lbl = gdi_font("semibold", px(CAPTION_SIZE + 1))
+                times_y = top + f_btn.height + px(8) + ring_d + px(10)
+                self._times_hit = (ox, times_y - px(4), body_right, times_y + 2 * f_sub.height + px(8))
                 for idx, p in enumerate(pools):
                     col_cx = int(round(ox + (idx + 0.5) * col_w))
                     max_col = int(col_w) - px(8)
@@ -2345,7 +2348,7 @@ class Card:
                     ):
                         dot_col = _ring_color(rem, is_outer)
                         pct_str = "—" if rem is None else f"{rem:.0f}%"
-                        r_str = (_fmt_ring_clock if self._clock_times else _fmt_ring_reset)(rst)
+                        r_str = (_fmt_ring_reset if self._time_left else _fmt_ring_clock)(rst)
                         tail = f" · {r_str}" if r_str else ""
                         tag_s = f"{tag} "
                         w_dot = px(10)
@@ -2592,10 +2595,11 @@ class Card:
             else:
                 self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
-    def _flip_times(self):
-        """Usage rings show clock times while the mouse is on the card. True if that just changed."""
-        before, self._clock_times = self._clock_times, self.held_open and any(item[0] == "rings" for item in self._items)
-        return self._clock_times != before
+    def _flip_times(self, x, y):
+        """Usage rings show how long is left while the mouse is on their times. True if that just changed."""
+        box, before = self._times_hit, self._time_left
+        self._time_left = bool(box and self.held_open and box[0] <= x <= box[2] and box[1] <= y <= box[3])
+        return self._time_left != before
 
     def _on_motion(self, event):
         w, h = self._card_size
@@ -2605,7 +2609,7 @@ class Card:
             self._seek_x = max(self._seek_hit[4], min(self._seek_hit[5], event.x))
             if key == self._hover_key:      # its time follows the mouse
                 self._redraw()
-        flipped = self._flip_times()
+        flipped = self._flip_times(event.x, event.y)
         if key != self._hover_key:
             self.root.configure(cursor="hand2" if key else "")
             self._hover_key = key
@@ -2615,7 +2619,7 @@ class Card:
 
     def _on_leave(self, _event):
         self.hover = False
-        flipped = self._flip_times()
+        flipped, self._time_left = self._time_left, False
         if self._hover_key is not None:
             self._hover_key = None
             self.root.configure(cursor="")
@@ -2678,7 +2682,7 @@ class Card:
         self._track = None
         self._has_list = False
         self._icon = icon
-        self._clock_times = False
+        self._time_left = False
         self._hover_key = self._pressed = None
         self._checked, self._anchor = set(), None
         build()
