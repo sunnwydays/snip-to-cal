@@ -32,7 +32,6 @@ import corrections
 import discord_chats
 import muse
 import pcstats
-import picker
 import pointing
 import reminders
 import router
@@ -40,7 +39,6 @@ import shortcuts
 import suggest
 import voice_commands
 import voice_dismiss
-import watch
 import watch_cards
 import windows
 from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY,
@@ -436,7 +434,6 @@ class Bar:
         self.circled = None     # (x0, y0, x1, y1) it covers while it is up, which cards keep clear of
 
         actions.before_snip = self.clear_screen
-        watch.pick = self.pick_box
 
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
@@ -1019,7 +1016,6 @@ class Bar:
             self.prev = windows.front = front
         if not self.pill_lw.shown or fixing or correcting:
             self.reset(fixing, correcting)
-        picker.cancel()
         if not self.pill_lw.shown:
             self.take_shot(front)
         self.hide_circle()
@@ -1659,7 +1655,6 @@ class Bar:
         done = threading.Event()
 
         def hide():
-            picker.cancel()
             if self.pill_lw.shown:
                 self.close(fade=False)
             if self.card:
@@ -1669,11 +1664,6 @@ class Bar:
         self.root.after(0, hide)
         done.wait(2)
         time.sleep(0.2)     # until Windows has redrawn without them
-
-    def pick_box(self):
-        """Let you drag a box around what to watch. Called from a request's thread."""
-        self.clear_screen()
-        return picker.pick(self.root, keep_esc, "Drag a box around what I should watch")
 
     def spot(self):
         """Where the bar is, for a card that takes its place."""

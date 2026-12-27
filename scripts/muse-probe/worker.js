@@ -1,4 +1,4 @@
-importScripts("chat.js", "watch.js");
+importScripts("chat.js");
 
 let port;
 let busy = false;
@@ -121,9 +121,8 @@ async function dispatch(request) {
 }
 
 async function handle(connection, request) {
-  if (request.speed || request.watch) {    // nothing to do with Muse, so its badge stays as it is
-    const late = { error: "The page didn't answer." };
-    const answer = await (request.speed ? speed(request.speed) : within(4000, watch(request.watch), late)).catch(() => late);
+  if (request.speed) {    // nothing to do with Muse, so its badge stays as it is
+    const answer = await speed(request.speed).catch(() => ({ error: "The page didn't answer." }));
     if (port === connection) connection.postMessage({ ...answer, id: request.id });
     return;
   }

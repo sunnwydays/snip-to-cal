@@ -14,6 +14,7 @@ import socket
 import ssl
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import win32gui
@@ -735,22 +736,20 @@ def _watch_module():
 
 
 class PrintWatch:
-    """Watches an active 3D print via the shared MQTT session. Implements watch.Watch's interface."""
+    """Watches an active 3D print via the shared MQTT session."""
 
     until = "done"
     opens = "Bambu Studio"
     also = "print 3d print printer 3d printer bambu a1"
-    pickable = False
 
     def __init__(self, state: dict, info: dict):
         import watch
         self._watch = watch
-        self.base = watch.Watch(_display_name(info))
         self.serial = info.get("serial", "")
         self.same = ("printer", self.serial)
-        self.id = self.base.id
-        self.name = self.base.name
-        self.began = self.base.began
+        self.id = uuid.uuid4().hex
+        self.name = _display_name(info)
+        self.began = time.time()
         self.progress = ""
         self.trouble = ""
         self.news = None
@@ -904,21 +903,13 @@ def _printer_names_regex() -> str:
     return "|".join(names)
 
 
-def mentions_print(what: str) -> bool:
-    if not what:
-        return False
-    low = what.lower()
-    names = _printer_names_regex()
-    return bool(re.search(rf"\b(?:3d print|my print|the print|print|{names})\b", low))
-
-
 def _clean_words(text: str) -> str:
     words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", " ", text.lower().replace("’", "'")).split())
     return re.sub(r"^(?:(?:hey|ok|okay|so|please|jarvis|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
 
 
 def phrase(text: str):
-    """('printer_status', {}) for direct 3D printer status questions, else None."""
+    """Direct 3D printer status questions and print notification requests."""
     if not available():
         return None
     words = _clean_words(text)
@@ -945,13 +936,14 @@ def phrase(text: str):
     )
     if any(re.fullmatch(p, words) for p in patterns):
         return "printer_status", {}
-    return None
+    return watch_phrase(words)
 
 
 def watch_phrase(words: str):
-    """('watch', {'what': 'my print', 'until': 'done'}) when asking to be told when a print finishes."""
+    """Recognize requests to follow the active print."""
     if not available():
         return None
+    words = re.sub(r"'s (?=(?:all |fully |finally )?(?:done|finished|complete|completed|ready|over)\b)", " is ", words)
     printers = _printer_names_regex()
     thing = rf"(?:(?:my|the|this) )?(?:3d print|print|{printers})"
     tell = r"(?:tell me|let me know|notify me|ping me|alert me|remind me|warn me|give me a (?:ping|shout|heads[- ]?up))"
@@ -966,5 +958,5 @@ def watch_phrase(words: str):
         rf"watch {thing}(?: for me)?",
     )
     if any(re.fullmatch(p, words) for p in patterns):
-        return "watch", {"what": "my print", "until": "done"}
+        return "watch_print", {}
     return None

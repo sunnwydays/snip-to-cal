@@ -88,7 +88,7 @@ The question limit is 8,000 characters. The reader accepts a nonempty reply up t
 
 ## What stays local
 
-The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on every site (questions only go to `https://muse.ai/*`; the rest is for [video speed](#video-speed) and [telling you when a page is done](#telling-you-when-a-page-is-done)), Native Messaging and the debugger. Brave can't limit the debugger permission to one site. The worker only attaches it to the Muse tab, and for a moment to a page you asked it to watch, if that page stops drawing while it's hidden. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
+The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on every site (questions only go to `https://muse.ai/*`; the rest is for [video speed](#video-speed)), Native Messaging and the debugger. Brave can't limit the debugger permission to one site, but the worker only attaches it to the Muse tab. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
 
 The bridge sends question text and the formatting instruction. It attaches no screenshot or clipboard contents. Jarvis excludes the handoff from normal request history, so **again** skips it. Card button clicks can still be logged. Muse keeps its own conversation, including the markers. Treat anything you type as information you are sharing with Muse.
 
@@ -98,17 +98,6 @@ The same extension reads and sets the speed of what is playing in Brave, for the
 
 This is why the extension has access to every site. The script only looks at the page's title, what it says it is playing, and its video and audio elements. An extension loaded before this was added needs a reload.
 
-## Telling you when a page is done
-
-For [“tell me when this is done”](bar.md#waiting-for-something), `watch.py` asks the extension about one tab every 2 seconds. [watch.js](../scripts/muse-probe/watch.js) answers whether the page has a Stop button, how much text it has, and what the part you dragged a box around says. It never clicks or changes anything on the page.
-
-- “Tell me when Claude is done” looks at every open tab of that chat site to find the busy one.
-- Some pages stop drawing while they're hidden, so their Stop button never goes away. The worker then lets the page draw for about a second, and Brave shows the debugging bar meanwhile.
-- Brave doesn't unload a tab to save memory while it's being watched.
-- One request goes over the connection at a time, so a watch waits while Muse is answering.
-
-This came with version 1.3 of the extension. After updating, reload it once at `brave://extensions`. See [how waiting works](waiting.md).
-
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -117,7 +106,6 @@ This came with version 1.3 of the extension. After updating, reload it once at `
 | No tab, multiple tabs or sleeping tab | Leave one signed-in Muse tab in the extension’s profile. Open it and let it finish loading. |
 | Chat or editor unavailable | Check the login, open a conversation and clear any draft or attachments. If the UI changed, inspect the editor and button checks in `chat.js`. |
 | Muse is asleep in the background | Nothing was sent. Press the card's **Open Muse** button and ask again. Close DevTools on that tab if it's open, since it can block the wake-up. |
-| “The Brave extension is an older one” | Click the reload arrow of **Jarvis Muse** at `brave://extensions`, then ask again. |
 | “Still sending” or no reply | Open Muse and inspect the chat. A missing marker or changed conversation can prevent extraction. |
 | A test prompt remains in the editor | Check whether it also appears in the chat before clearing it. A failed send can leave a draft. |
 

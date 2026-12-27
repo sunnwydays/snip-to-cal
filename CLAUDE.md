@@ -7,7 +7,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - [docs/architecture.html](docs/architecture.html): how a request is routed. [docs/demo.html](docs/demo.html): what you can say.
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains the current design. [docs/muse.md](docs/muse.md) covers the Brave extension, host and reply cards.
 - [BACKLOG.md](BACKLOG.md) collects parked ideas.
-- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card. [docs/responsiveness.md](docs/responsiveness.md): how cards open at once. Read it before changing how a card is fetched or shown. [docs/where-to-click.md](docs/where-to-click.md): circling what to click. [docs/waiting.md](docs/waiting.md): "tell me when this is done". Read it before changing how something is watched.
+- [docs/voice-and-learning.md](docs/voice-and-learning.md): corrections. [docs/ask-agents.md](docs/ask-agents.md): filling in questions for agents in VS Code. [docs/ui-challenges.md](docs/ui-challenges.md): how the glass is drawn. [docs/media.md](docs/media.md): the media card. [docs/responsiveness.md](docs/responsiveness.md): how cards open at once. Read it before changing how a card is fetched or shown. [docs/where-to-click.md](docs/where-to-click.md): circling what to click. [docs/waiting.md](docs/waiting.md): parked Watch for Done implementation and recovery notes.
 
 ## Who Sunny is
 - 3rd-year Computer Engineering student at UofT, most at home in Python. The only user of this app.
@@ -34,7 +34,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
 - "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Jarvis circles; it never clicks.
-- "Tell me when this is done" goes through `watch.py`, before Haiku for the usual wordings. `watch_signs.py` decides when it's over. Nothing it sees goes to Haiku or into the log, and every picture of a window is followed by an empty message to it, or some programs freeze.
+- `watch.py` and `watch_cards.py` support printer and small-fix notifications. General screen and page watching is parked.
 - Optional connectors go through `connectors.py` (`connectors.json` overrides auto-detect). When a connector like `printer.py` is off, hide its phrases, Haiku tool/examples, voice commands and `phrases.py` entries.
 - `printer.py` is strictly read-only telemetry (only publishes `pushall` to read a full snapshot); never log, cache, show, copy or raise the printer's `access_code`, and keep TLS verification enabled via `data/bambu.cert`.
 - `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. Keep verifies with `git apply --check` before touching the real repo, and agents never auto-commit or push.

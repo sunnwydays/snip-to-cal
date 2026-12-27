@@ -1,5 +1,5 @@
 """Decides what a request means. Questions for agents, saved corrections, set phrases for help, windows, tabs, volume,
-Night light, timers and undo, bookmarks, Google Maps, what to click, what to wait for, app names, nicknames, system controls, web addresses, searches of the web or one site,
+Night light, timers and undo, bookmarks, Google Maps, what to click, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
 import json
@@ -155,15 +155,6 @@ TOOLS = [
           date={**STR, "description": "YYYY-MM-DD, '' for today or with in_minutes"},
           time={**STR, "description": "HH:MM 24h, '' with in_minutes. A bare hour from 1 to 7 is pm"}),
     _tool("list_reminders", "Show the reminders still to pop up, to check or cancel them."),
-    _tool("watch", "Wait for something on this PC's screen to finish or change, and tell the user then: a chat's reply, an "
-                   "upload, a download, a render, a build, a queue. Not for a time (remind), and not for a person or "
-                   "anything away from this PC.", strict=False,
-          what={**STR, "description": "The app, site or thing as they said it, e.g. 'Claude', 'Blender' or 'the upload'. "
-                                      "'this' if they name nothing"},
-          until={"type": "string", "enum": ["done", "changes"],
-                 "description": "'changes' to be told when it changes or something appears there, else 'done'"}),
-    _tool("stop_watching", "Stop waiting for what watch was asked to wait for.", strict=False,
-          what={**OPT, "description": "Which one, if they say. null for all"}),
     _tool("search_web", "Search the web in the browser, for questions about the world: facts, news, weather, prices.",
           query={**STR, "description": "What they want searched, in their exact words"}),
     _tool("tell_joke", "Tell the user a joke.",
@@ -290,9 +281,11 @@ TOOLS = [
 
 PRINTER_TOOL = _tool("printer_status", "Show live 3D printer status: state, progress, time left, layer, nozzle and bed "
                                        "temperatures, and errors. Read only.", strict=False)
+PRINT_WATCH_TOOL = _tool("watch_print", "Notify when the active 3D print finishes, pauses or fails. "
+                                       "Only when the user explicitly names the print or printer.", strict=False)
 PRINTER_EXAMPLES = (
     '\n- "how\'s my print" or "is the 3D printer done" -> printer_status'
-    '\n- "tell me when my print is done" -> watch what "my print", until "done"'
+    '\n- "tell me when my print is done" -> watch_print'
 )
 FIXES_TOOLS = (
     _tool("hand_off_fix", "Hand off a small code fix to Claude, Codex or Antigravity in an isolated git worktree copy. "
@@ -414,10 +407,7 @@ Examples:
 - "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"
 - "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
 - "cancel my stretch reminder" -> list_reminders
-- "let me know when it's finished uploading" -> watch what "this", until "done"
-- "ping me when ChatGPT has written its answer" -> watch what "ChatGPT", until "done"
-- "tell me when I'm next in this queue" -> watch what "the queue", until "changes"
-- "tell me when the laundry is done" -> cant_do other (not on this PC)
+- "tell me when this is done" or "tell me when this changes" -> cant_do other
 - "move my dentist appointment to Friday" -> cant_do calendar
 - "tell me a joke" or "another one about cats" -> tell_joke
 - "how's my AI usage" or "check my AI quota" -> ai_usage
@@ -525,7 +515,7 @@ def _first_answer(ask):
 def _active_tools(fix=False):
     tools = list(TOOLS)
     if printer.available():
-        tools.append(PRINTER_TOOL)
+        tools.extend((PRINTER_TOOL, PRINT_WATCH_TOOL))
     if fixes.available():
         tools.extend(FIXES_TOOLS)
     return tools + [NEW_REQUEST] if fix else tools
@@ -596,8 +586,8 @@ def undo_last():
 
 def run_tool(name, args, words="", shot=None, front=None):
     """words is what was said, shot the screen as it was then, front the window you were in."""
-    if name in watch.TOOLS:     # before the clipboard is filled in: "this" is on the screen
-        return watch.run_tool(name, args, front)
+    if name == "watch":  # An old saved correction or "again" from before screen watching was retired.
+        return Result("Screen watching is unavailable", ok=False)
     args, problem = actions.fill_screen(name, args, words, shot)
     if problem:
         return problem
@@ -624,6 +614,12 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.ask_screen(words, shot)
     if name == "show_me":
         return pointing.show_me(args.get("goal") or words, shot, client())
+    if name == "watch_print":
+        return printer.watch_print()
+    if name == "show_watches":
+        return watch.show_watches()
+    if name == "stop_watching":
+        return watch.stop_watching(**args)
     if name == "printer_status":
         return printer.status()
     if name == "hand_off_fix":
@@ -911,7 +907,7 @@ def shows_itself(text, call=None):
         return False
     return bool(calls) and len(calls) == 1 and (
         calls[0][0] in ("search_web", "open_url", "open_bookmark", "open_maps", "set_volume", "set_night_light", "go_back", "move_windows",
-                        "switch_desktop", "start_timer", "watch", "show_watches")
+                        "switch_desktop", "start_timer", "watch_print", "show_watches")
         or calls[0][0] == "set_brightness" and any(calls[0][1].get(k) is not None for k in ("level", "change"))
         or calls[0][0] == "control_pc" and calls[0][1]["action"] in actions.SILENT_ACTIONS)
 

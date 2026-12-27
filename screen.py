@@ -47,7 +47,7 @@ def snip_image(cancelled=lambda: False):
 # ---------------------------------------------------------------- text (on this PC only)
 
 
-def read_text(img, scale=OCR_SCALE):
+def read_text(img):
     """The text in the image, line by line."""
     from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
     from winrt.windows.media.ocr import OcrEngine
@@ -60,7 +60,7 @@ def read_text(img, scale=OCR_SCALE):
     if ImageStat.Stat(gray).median[0] < 128:        # light text on dark reads better the other way round
         gray = ImageOps.invert(gray)
     gray = ImageOps.expand(gray, OCR_PAD, int(ImageStat.Stat(gray).median[0]))
-    scale = min(scale, OcrEngine.max_image_dimension / max(gray.size))
+    scale = min(OCR_SCALE, OcrEngine.max_image_dimension / max(gray.size))
     gray = gray.resize((int(gray.width * scale), int(gray.height * scale)), Image.LANCZOS)
 
     data = DataWriter()

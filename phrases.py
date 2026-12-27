@@ -40,12 +40,6 @@ BANK = {
         ("directions to Union Station by transit", "how long does it take to walk to the CN Tower"),
         ("open github.com",),
     ],
-    "Waiting": [
-        ("tell me when this is done", "let me know when this is finished", "keep an eye on this"),
-        ("tell me when Claude is done", "tell me when Claude is done replying"),
-        ("tell me when this changes", "let me know if anything changes here"),
-        ("stop watching", "what are you waiting for?"),
-    ],
     "Virtual desktops": [
         ("switch to desktop 2", "next desktop"),
         ("move this to desktop 2", "move this to the next desktop"),
