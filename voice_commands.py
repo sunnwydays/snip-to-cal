@@ -27,6 +27,10 @@ MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 MEDIA = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
          "volume up", "volume down", "louder", "quieter", "mute", "unmute",
          "faster", "slower", "normal speed", "go to the video")
+# One thing of several: "pause my YouTube Music". Needs the Summon extension
+NAMED = tuple(f"{do} {what}" for do in ("pause", "resume", "unpause")
+              for what in ("my YouTube Music", "YouTube Music", "YouTube", "my YouTube", "my music", "the music", "the video"))
+STARTS = ("pause", "play", "resume", "unpause")     # these wait like CARDS, as a name can follow: "pause ... my music"
 SCREEN = ("night light on", "night light off", "toggle night light", "toggle the night light",
           "turn on night light", "turn off night light",
           "turn on the night light", "turn off the night light", "turn the night light on", "turn the night light off",
@@ -51,7 +55,7 @@ _PRINTER_CARDS = ("printer", "printer status", "print status", "how's my print",
 _SPEED_MEDIA = ("faster", "slower", "normal speed")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow",
         "check discord")
-QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
+QUICK = MEDIA + NAMED + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
 
 
@@ -63,7 +67,7 @@ def active_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
     import muse
     import printer
 
-    media_phrases = MEDIA if muse.available() else tuple(p for p in MEDIA if p not in _SPEED_MEDIA)
+    media_phrases = MEDIA + NAMED if muse.available() else tuple(p for p in MEDIA if p not in _SPEED_MEDIA)
     cards = tuple(
         p for p in CARDS
         if not (p in _DASH_CARDS and not actions.dash_available())
@@ -72,8 +76,10 @@ def active_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
     if printer.available():
         cards += _PRINTER_CARDS
     apps = APPS if discord_chats.available() else tuple(p for p in APPS if p != "check discord")
-    quick = media_phrases + SCREEN + WINDOWS + DESKTOPS
-    return quick, quick + cards + apps
+    every = media_phrases + SCREEN + WINDOWS + DESKTOPS
+    return tuple(p for p in every if p not in STARTS), every + cards + apps
+
+
 # How a phrase sounds in words the model knows, where that differs
 SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "unpin this": ("un pin this", "on pin this"),
@@ -86,7 +92,7 @@ SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "Antigravity usage": ("anti gravity usage", "anti gravity")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
 QUIET_MS = 200          # this much quiet ends a command
-LONGER_MS = 500         # and this much one of CARDS or APPS, which often start a longer request: "to do, email Alex"
+LONGER_MS = 500         # and this much one of STARTS, CARDS or APPS, which often start a longer request: "to do, email Alex"
 ALONE_MS = 1100         # a command said sooner than this after something else is part of that. The model makes words
                         # out about 400 ms late, so it is a gap of about 700
 NOISE_MS = 300          # a sound that is no word and is shorter than this is a click or a key, and doesn't count
@@ -272,6 +278,10 @@ class Listener:
 
 def _sounds(phrase):
     said = phrase.lower()
+    if phrase in NAMED:
+        do, what = said.split(" ", 1)
+        return {f"{start} {what.replace('youtube', tube)}" for start in SOUNDS.get(do, (do,))
+                for tube in ("youtube", "you tube")}
     return SOUNDS.get(phrase) or {said, re.sub(r"\b(?:pc|cpu|gpu)\b", lambda m: " ".join(m[0]), said)}
 
 
