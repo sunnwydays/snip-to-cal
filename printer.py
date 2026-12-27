@@ -740,6 +740,7 @@ class PrintWatch:
     until = "done"
     opens = "Bambu Studio"
     also = "print 3d print printer 3d printer bambu a1"
+    pickable = False
 
     def __init__(self, state: dict, info: dict):
         import watch
@@ -762,6 +763,7 @@ class PrintWatch:
         self._paused_told = self._last_state == "PAUSE"
         self._saw_active = self._last_state in ACTIVE_STATES
         self._offline_since = 0.0
+        self._last_retry = 0.0
         self._update_summary(state)
 
     @property
@@ -855,15 +857,16 @@ class PrintWatch:
         while not self._stopped.wait(2.0):
             if self.news and self.news.final:
                 continue
-            state, _info, _age, err = _session.snapshot()
-            connected = _session.has_live_status()
-            if not connected:
+            state, _info, connected, _updated_at, _err = _session.snapshot()
+            if not (connected and _session.has_live_status()):
+                now = time.monotonic()
                 if not self._offline_since:
-                    self._offline_since = time.monotonic()
-                if time.monotonic() - self._offline_since >= 6:
+                    self._offline_since = now
+                if now - self._offline_since >= 6:
                     self.trouble = f"Can’t reach {self.name}"
-                # Try reconnecting gently without blocking tightly.
-                _session.ensure_connected()
+                if now - self._last_retry >= 15:
+                    self._last_retry = now
+                    _session.ensure_connected()
                 continue
             self._offline_since = 0.0
             self.trouble = ""
