@@ -3194,8 +3194,7 @@ def _now_and_next(blocks, items, minute):
     blocks = sorted(zip(blocks, items), key=lambda x: x[0]["start"])
     for block, item in blocks:
         if block["start"] <= minute < block["end"]:
-            after = next((b["title"] for b, _ in blocks if b["start"] > minute), "")
-            hero = {"value": _span(block["end"] - minute), "unit": f"left in {block['title']}", "side": after,
+            hero = {"value": _span(block["end"] - minute), "unit": f"left in {block['title']}",
                     "percent": round(100 * (minute - block["start"]) / (block["end"] - block["start"]))}
             return hero, [x for x in items if x is not item]
     if blocks:
