@@ -16,6 +16,7 @@ import emoji_dll  # noqa: F401  (before PIL)
 from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 FONTS = Path(__file__).resolve().parent / "fonts"
+LOGOS = Path(__file__).resolve().parent / "data" / "logos"
 GLASS = "#000000"
 FG, DIM, WARN = "#ffffff", "#cdd0d9", "#ffb340"
 MARGIN = 16
@@ -906,6 +907,19 @@ def _draw_concentric_ring(canvas, cx, cy, outer_d, stroke, gap, rem_7d, rem_5h, 
 
     small = layer.resize((sz, sz), Image.BOX)
     canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
+
+
+@lru_cache(maxsize=32)
+def _provider_logo(key, box_px, dimmed=False):
+    """Cached glassy provider logo sprite sized to box_px (represents a 40px logical square)."""
+    path = LOGOS / f"{key}.png"
+    if not path.is_file():
+        return None
+    with Image.open(path) as img:
+        out = img.convert("RGBA").resize((box_px, box_px), Image.LANCZOS)
+    if dimmed:
+        out.putalpha(out.getchannel("A").point(lambda a: a * 102 // 255))
+    return out
 
 
 def _fmt_ring_clock(resets_at):
@@ -2039,7 +2053,7 @@ class Card:
             elif kind == "rings":
                 pools = item[1]
                 content_w = max_body
-                h_block = f_btn.height + px(8) + px(84) + px(10) + 2 * f_sub.height + px(10)
+                h_block = px(4) + px(84) + px(10) + 2 * f_sub.height + px(10)
                 ops.append(("rings", y, pools, h_block))
                 y += h_block + px(6)
             elif kind == "media":
@@ -2319,25 +2333,27 @@ class Card:
                 n = max(1, len(pools))
                 col_w = row_w / n
                 ring_d = px(84)
-                f_lbl = gdi_font("semibold", px(CAPTION_SIZE + 1))
-                times_y = top + f_btn.height + px(8) + ring_d + px(10)
+                ring_top = top + px(4)
+                times_y = ring_top + ring_d + px(10)
                 self._times_hit = (ox, times_y - px(4), body_right, times_y + 2 * f_sub.height + px(8))
                 for idx, p in enumerate(pools):
                     col_cx = int(round(ox + (idx + 0.5) * col_w))
                     max_col = int(col_w) - px(8)
-                    lbl = fit_text_gdi(p["label"], f_lbl, max_col)
-                    text_ops.append((col_cx - f_lbl.measure(lbl) // 2, top, lbl, f_lbl, PRIMARY))
-                    ring_cy = top + f_btn.height + px(8) + ring_d // 2
+                    ring_cy = ring_top + ring_d // 2
                     _draw_concentric_ring(
                         canvas, col_cx, ring_cy, ring_d, px(6), px(4),
                         p.get("rem_7d"), p.get("rem_5h"),
                         pace_7d=None if p.get("error") else _week_left_pct(p.get("resets_7d_at")),
                     )
-                    middle, f_mid = ("—", f_header) if p.get("error") else ("est." if p.get("est") else "", f_sub)
-                    if middle:
-                        text_ops.append((col_cx - f_mid.measure(middle) // 2, ring_cy - f_mid.height // 2,
-                                         middle, f_mid, SECONDARY))
-                    ly = top + f_btn.height + px(8) + ring_d + px(10)
+                    logo_box = px(40)
+                    logo = _provider_logo(p["key"], logo_box, dimmed=bool(p.get("error")))
+                    if logo is not None:
+                        canvas.alpha_composite(logo, (col_cx - logo_box // 2, ring_cy - logo_box // 2))
+                    else:
+                        fallback = fit_text_gdi(p["label"], f_sub, ring_d - px(28))
+                        text_ops.append((col_cx - f_sub.measure(fallback) // 2, ring_cy - f_sub.height // 2,
+                                         fallback, f_sub, SECONDARY if p.get("error") else PRIMARY))
+                    ly = times_y
                     if p.get("error"):      # why there are no numbers, in place of them
                         why = fit_text_gdi(p["error"], f_sub, max_col)
                         text_ops.append((col_cx - f_sub.measure(why) // 2, ly, why, f_sub, SECONDARY))
@@ -2347,7 +2363,7 @@ class Card:
                         ("7d", p.get("rem_7d"), p.get("resets_7d_at"), True),
                     ):
                         dot_col = _ring_color(rem, is_outer)
-                        pct_str = "—" if rem is None else f"{rem:.0f}%"
+                        pct_str = "—" if rem is None else f"{'~' if p.get('est') else ''}{rem:.0f}%"
                         r_str = (_fmt_ring_reset if self._time_left else _fmt_ring_clock)(rst)
                         tail = f" · {r_str}" if r_str else ""
                         tag_s = f"{tag} "
