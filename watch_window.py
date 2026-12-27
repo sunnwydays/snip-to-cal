@@ -425,10 +425,16 @@ def _without_cursor(row):
     """Remove only a separate hollow rectangle at the right edge of the writing."""
     back = row.getpixel((0, 0))
     ink = row.point(lambda v: 255 if abs(v - back) > 40 else 0)
-    left, top, right, bottom = ink.getbbox()
-    x = right - 1
-    while x > left and right - x <= bottom - top and ink.crop((x - 1, top, x, bottom)).getbbox():
-        x -= 1
+    _, top, right, bottom = ink.getbbox()
+    # VS Code's scrollbar can put a narrow tick far beyond the cursor on the same row.
+    columns = bytes(ink.getprojection()[0])
+    x = columns.rfind(b"\0", 0, right) + 1
+    if right - x <= 4:
+        previous = columns.rfind(b"\1", 0, x) + 1
+        if not previous or x - previous < bottom - top:
+            return None
+        right = previous
+        x = columns.rfind(b"\0", 0, right) + 1
     box = ink.crop((x, top, right, bottom))
     box = box.crop(box.getbbox())
     w, h = box.size
