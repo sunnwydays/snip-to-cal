@@ -109,13 +109,124 @@ BANK = {
 }
 
 
+CORE_STAPLES = [
+    ("open notepad", "open calculator"),
+    ("volume 30", "set the volume to 50"),
+    ("set a 10 minute timer", "timer for 25 minutes"),
+]
+
+
+def _pick_wording(wordings, last):
+    fresh = [w for w in wordings if w not in last]
+    return random.choice(fresh or wordings)
+
+
 def pick(last=()):
     """(phrases for one card, what to skip on the next one). Those in last are skipped,
     so each staple gets a different wording."""
-    staples = [random.choice([w for w in wordings if w not in last]) for wordings in STAPLES]
+    import actions
+    import agents
+    import ai_usage
+    import calendar_events
+    import connectors
+    import discord_chats
     import fixes
+    import muse
     import printer
-    bank = dict(BANK)
+    import repos
+
+    has_ai = connectors.anthropic_available()
+    has_cal = calendar_events.available()
+    has_dash = actions.dash_available()
+    has_muse = muse.available()
+    has_discord = discord_chats.available()
+    has_usage = ai_usage.available()
+    has_vscode = agents.available()
+    has_git = repos.available()
+
+    staple_sets = [
+        STAPLES[0] if (has_ai and has_cal) else CORE_STAPLES[0],
+        STAPLES[1] if has_ai else CORE_STAPLES[1],
+        STAPLES[2] if has_ai else CORE_STAPLES[2],
+    ]
+    staples = [_pick_wording(wordings, last) for wordings in staple_sets]
+
+    bank = {}
+    for area, features in BANK.items():
+        if area == "Discord":
+            if has_discord:
+                bank[area] = list(features)
+            continue
+        if area == "Apps and windows":
+            keep = [f for f in features if not (
+                not has_ai and f[0] in (
+                    "close notepad",
+                    "put Notepad on my left and Calculator on my right",
+                    "what windows do I have open",
+                )
+            )]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Tabs and projects":
+            keep = []
+            for f in features:
+                if ("snip to cal project" in f[0] or "terminal in" in f[0]) and not has_vscode:
+                    continue
+                if "git status" in f[0] and not has_git:
+                    continue
+                if not has_ai and f[0] == "close all my YouTube tabs":
+                    keep.append(("close all my YouTube tabs",))
+                else:
+                    keep.append(f)
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Files and web":
+            keep = [f for f in features if not (
+                ("find my ECE345" in f[0] or "is it going to snow" in f[0]) and not has_ai
+            )]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Sound and PC":
+            keep = [f for f in features if not ("1.5x speed" in f[0] and not has_muse)]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Answers":
+            keep = [f for f in features if not (("capital of" in f[0] or "tell me a joke" in f[0]) and not has_ai)]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Screen and clipboard":
+            keep = [f for f in features if not (
+                ("summarize this" in f[0] or "draft a reply" in f[0] or "where's the settings" in f[0]) and not has_ai
+                or ("add this to my calendar" in f[0] or "add what I copied to my calendar" in f[0]) and not (has_ai and has_cal)
+                or "add this to Buy" in f[0] and not (has_ai and has_dash)
+            )]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Lists and reminders":
+            keep = [f for f in features if not (
+                ("add toothpaste" in f[0] or "I bought" in f[0] or "to-do list" in f[0] or "schedule tomorrow" in f[0]) and not has_dash
+                or ("remind me Friday" in f[0] or "what reminders do I have" in f[0]) and not has_ai
+            )]
+            if keep:
+                bank[area] = keep
+            continue
+        if area == "Other assistants":
+            keep = [f for f in features if not (
+                "ask Claude" in f[0] and not has_vscode
+                or "ask Muse" in f[0] and not has_muse
+                or "AI usage" in f[0] and not has_usage
+            )]
+            if keep:
+                bank[area] = keep
+            continue
+        bank[area] = list(features)
+
     if printer.available():
         bank["3D printer"] = [
             ("how's my print", "printer status", "is my print done"),

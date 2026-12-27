@@ -19,6 +19,7 @@ import win32gui
 
 import actions
 import agents
+import connectors
 import corrections
 import windows
 from actions import ASK_S, LOOK_S, MAX_FILES, MAX_LINES, Result
@@ -69,8 +70,20 @@ def _sounds_like(name, least=0.6):
     return [names[n] for n in difflib.get_close_matches(windows._plain(name), names, 3, least)]
 
 
+def configured() -> bool:
+    """Whether Git is installed."""
+    return bool(shutil.which("git") or Path(r"C:\Program Files\Git\cmd\git.exe").is_file())
+
+
+def available() -> bool:
+    """Whether the optional Git connector is turned on."""
+    return connectors.enabled("git", auto=configured)
+
+
 def phrase(words):
     """(tool, input) for "git pull", "push snip to cal" and the like, else None, which leaves it to Haiku."""
+    if not available():
+        return None
     words = re.sub(r"^get (?=(?:pull|push|status|fetch|log)\b)", "git ", words)     # how dictation hears it
     m = re.fullmatch(r"git (pull|push|status|fetch|log)(?: (?:in|on|for|from))?(?: (.+))?", words) or \
         re.fullmatch(r"(pull|push)(?: in)? (.+)", words)

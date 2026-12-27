@@ -13,6 +13,7 @@ import win32api
 import win32gui
 from PIL import Image, ImageDraw, ImageFilter
 
+import connectors
 import windows
 from actions import Result
 from glass import behind_ours
@@ -127,6 +128,9 @@ def find(img, question, client):
 
 def show_me(goal, shot, client):
     """Say what to click, and circle it."""
+    if not connectors.anthropic_available():
+        return Result("“Where to click” needs ANTHROPIC_API_KEY",
+                      ["Add ANTHROPIC_API_KEY to .env."], ok=False, seconds=10)
     if shot is None:
         return Result("Couldn't capture the screen", ok=False)
     seen = shot.info.get("window")

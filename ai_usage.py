@@ -27,6 +27,7 @@ import uuid
 import win32api
 import win32gui
 
+import connectors
 import windows
 
 ROOT = Path(__file__).resolve().parent
@@ -257,6 +258,19 @@ def _codex_signed_out(folder: Path) -> bool:
     except (OSError, ValueError):
         return True
     return not re.search(r'^\s*cli_auth_credentials_store\s*=\s*["\'](?:keyring|auto)', config, re.M)
+
+
+def configured() -> bool:
+    """Fast local check (no subprocesses): whether Claude Code, Codex, or Antigravity is installed."""
+    home = Path.home()
+    return (_installed(home / ".claude", "claude")
+            or _installed(home / ".codex", "codex")
+            or _find_agy_bin() is not None)
+
+
+def available() -> bool:
+    """Whether the optional AI usage & agent alerts connector is turned on."""
+    return connectors.enabled("ai_usage", auto=configured)
 
 
 def _find_agy_bin(agy_bin: str | Path | None = None) -> str | None:

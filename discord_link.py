@@ -173,6 +173,11 @@ LINK = Link()
 ask = LINK.ask
 
 
+def installed() -> bool:
+    """Whether the JarvisLink BetterDiscord plugin is installed."""
+    return (PLUGINS / SOURCE.name).is_file()
+
+
 def start():
     """Called once by the tray. Jarvis works without Discord, so a problem here must not stop it."""
     try:

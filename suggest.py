@@ -2,11 +2,13 @@
 import os
 import re
 import subprocess
+import threading
 from collections import Counter
 from dataclasses import dataclass, replace
 
 import actions
 import agents
+import ai_usage
 import bookmarks
 import corrections
 import discord_chats
@@ -65,6 +67,15 @@ START = [
 ]
 
 
+def start_chips():
+    """Quick-action chips filtered to the connectors that are currently enabled."""
+    dash = actions.dash_available()
+    ai = ai_usage.available()
+    return [r for r in START
+            if not (r.title in ("Today", "Todo") and not dash)
+            and not (r.title == "AI" and not ai)]
+
+
 def hint_rows():
     """The line of shortcuts at the bottom. Buy works when typed but isn't listed."""
     return [Row(s.icon, s.listed, shortcut=s)
@@ -77,7 +88,8 @@ def start_rows(expanded=False):
                   for r, when in reminders.upcoming()[:MAX_COMING]]
     except RuntimeError:    # the file can't be read: asking about reminders says so
         timers = []
-    rows, seen = list(START) + timers, {r.title.lower() for r in START}
+    chips = start_chips()
+    rows, seen = list(chips) + timers, {r.title.lower() for r in chips}
     limit = MAX_RECENT if expanded else RECENT_PREVIEW
     recent = []
     latest = next((p for p in reversed(router.history) if p.get("text")), None)
@@ -267,8 +279,10 @@ class TypedFiles:
     """Quick file-name search while typing. A new search stops the one before it."""
     def __init__(self):
         self.running = None
+        self._stop = threading.Event()
 
     def stop(self):
+        self._stop.set()
         if self.running and self.running.poll() is None:
             self.running.kill()
 
@@ -281,15 +295,26 @@ class TypedFiles:
         words = self.words(text)
         if not words:
             return []
-        self.running = proc = subprocess.Popen(
-            [actions.es_path(), "-n", "400", "-sort", "dm-descending", "-cp", "65001", *words],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        out = proc.communicate()[0]
-        if proc.returncode:
+        self._stop.set()
+        stop = threading.Event()
+        self._stop = stop
+        if actions.everything_available():
+            try:
+                self.running = proc = subprocess.Popen(
+                    [actions.es_path(), "-n", "400", "-sort", "dm-descending", "-cp", "65001", *words],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                out = proc.communicate()[0]
+                if proc.returncode == 0:
+                    best = {}
+                    paths = [p for p in out.decode("utf-8", "replace").splitlines()
+                             if not actions.is_junk(p) and all(actions.has_word(w, os.path.basename(p)) for w in words)]
+                    for p in sorted(paths, key=lambda p: actions.in_repo(os.path.dirname(p))):  # stable: newest first
+                        best.setdefault(os.path.basename(p).lower(), p)
+                    return [file_row(p) for p in list(best.values())[:limit]]
+                if proc.returncode != 8:    # 8 = Everything not running -> fall back below
+                    return []
+            except (FileNotFoundError, RuntimeError, OSError):
+                pass
+        if stop.is_set():
             return []
-        best = {}
-        paths = [p for p in out.decode("utf-8", "replace").splitlines()
-                 if not actions.is_junk(p) and all(actions.has_word(w, os.path.basename(p)) for w in words)]
-        for p in sorted(paths, key=lambda p: actions.in_repo(os.path.dirname(p))):  # stable: newest first
-            best.setdefault(os.path.basename(p).lower(), p)
-        return [file_row(p) for p in list(best.values())[:limit]]
+        return [file_row(p) for p in actions.fallback_typed_files(words, limit, stop=stop)]

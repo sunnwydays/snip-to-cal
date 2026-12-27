@@ -128,13 +128,16 @@ def words():
     return [w.strip() for w in lines if w.strip() and not w.startswith("#")]
 
 
-def prompt(examples=True):
-    """What Haiku is told about the user's own words."""
+def prompt(examples=True, allowed=None):
+    """What Haiku is told about the user's own words. allowed filters examples to active tools."""
     out = ""
     if words():
         out += ("\n\nThe user's course codes and names. Dictation often mishears them, so use these spellings: "
                 + ", ".join(words()))
-    saved = pairs()[-EXAMPLES:] if examples else []
+    saved = pairs() if examples else []
+    if allowed is not None:
+        saved = [p for p in saved if all(tool in allowed for tool, _ in p["wanted"])]
+    saved = saved[-EXAMPLES:]
     if saved:
         out += ("\n\nThe user corrected these before. Do the same for similar words; dates and text in them "
                 "belong to that time:\n" + "\n".join(f'- "{p["said"]}" -> {_calls(p["wanted"])}' for p in saved))

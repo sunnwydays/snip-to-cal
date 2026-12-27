@@ -6,6 +6,7 @@ uiautomation and pyvda are slow to import, so that waits until the first request
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -17,6 +18,7 @@ import win32clipboard
 import win32con
 import win32gui
 
+import connectors
 import windows
 from actions import Result
 
@@ -52,8 +54,33 @@ class Draft(Problem):
 # ---------------------------------------------------------------- what was asked
 
 
+def _code_exe():
+    if CODE.is_file():
+        return CODE
+    prog = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft VS Code" / "Code.exe"
+    if prog.is_file():
+        return prog
+    found = shutil.which("code")
+    return Path(found) if found else None
+
+
+def configured() -> bool:
+    """Whether VS Code is installed or has a user globalStorage directory."""
+    if _code_exe() is not None:
+        return True
+    appdata = os.environ.get("APPDATA", "")
+    return bool(appdata) and (Path(appdata) / "Code" / "User" / "globalStorage").is_dir()
+
+
+def available() -> bool:
+    """Whether the optional VS Code connector (ask agents, open projects, terminal) is turned on."""
+    return connectors.enabled("vscode", auto=configured)
+
+
 def parse(text):
     """{agent, question, project, new} if this is a question for an agent, else None."""
+    if not available():
+        return None
     m = ASK.match(text)
     if not m:
         return None

@@ -2038,7 +2038,7 @@ class Card:
                                    max_body - close_reserve - spare - px(16))
                 content_w = max_body
                 ops.append(("media", y, title, who, item[1]))
-                y += f_header.height + px(4) + f_bullet.height + px(14 + 16 + 14 + 70 + (12 + 32 if self.player.browser else 0))
+                y += f_header.height + px(4) + f_bullet.height + px(14 + 16 + 14 + 70 + (12 + 32 if getattr(self.player, "can_speed", self.player.browser) else 0))
             elif kind == "separator":
                 y += px(8)
                 ops.append(("divider", y))
@@ -2526,7 +2526,7 @@ class Card:
             strip(x2, row, right - x2, high, [
                 (icon, str(n), (lambda n=n * sign: control("skip", n)) if now.can_seek else None, False)
                 for n in (5, 10, 30)])
-        if self.player.browser:
+        if getattr(self.player, "can_speed", self.player.browser):
             speed, row = self.player.speed, top + 2 * high + px(6 + 12)
             to = lambda rate: (lambda: control("speed", rate)) if speed and rate != speed else None
             lower, higher = (self.player.step(by) if speed else 0 for by in (-1, 1))

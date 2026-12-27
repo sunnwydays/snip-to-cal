@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
 import actions
+import connectors
 import maps
 
 FILE = Path(__file__).resolve().parent / "shortcuts.json"
@@ -138,14 +139,37 @@ def _fixes():
     return fixes
 
 
-_fix_on = {"at": -60.0, "on": False}
+_fix_on = {"key": None, "on": False}
 
 
 def _can_fix():
-    """Whether small fixes are on. Kept for a minute: it looks for the CLIs on disk, and this is asked on every key."""
-    if time.monotonic() - _fix_on["at"] > 60:
-        _fix_on.update(at=time.monotonic(), on=_fixes().available())
+    """Whether small fixes are on. Kept for a minute (or until connectors.json changes)."""
+    key = (connectors.stamp(), int(time.monotonic() // 60))
+    if _fix_on["key"] != key:
+        _fix_on.update(key=key, on=_fixes().available())
     return _fix_on["on"]
+
+
+def _muse():
+    import muse
+    return muse
+
+
+def _discord():
+    import discord_chats
+    return discord_chats
+
+
+def _kind_enabled(kind: str) -> bool:
+    if kind == "add_to":
+        return actions.dash_available()
+    if kind == "muse":
+        return _muse().available()
+    if kind == "discord":
+        return _discord().available()
+    if kind == "fix":
+        return _can_fix()
+    return True
 
 
 def copied(text):
@@ -201,7 +225,7 @@ def load():
         _loaded.update(stamp=stamp, problem=problem)
         if found is not None:
             _loaded["list"] = found
-    return [s for s in _loaded["list"] if s.kind != "fix" or _can_fix()]
+    return [s for s in _loaded["list"] if _kind_enabled(s.kind)]
 
 
 def take_problem():

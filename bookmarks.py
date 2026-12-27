@@ -80,7 +80,12 @@ def _read():
     try:
         return json.loads(FILE.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return dict(DEFAULTS)
+        defaults = dict(DEFAULTS)
+        if actions.dash_available():
+            defaults["Dash"] = actions.dash_url()
+        else:
+            defaults.pop("Dash", None)
+        return defaults
 
 
 def as_text(data):
@@ -90,9 +95,10 @@ def as_text(data):
 def load():
     """[(names, address)], read again when the file changes. A file that can't be read keeps the ones before it."""
     try:
-        stamp = FILE.stat().st_mtime_ns
+        mtime = FILE.stat().st_mtime_ns
     except OSError:
-        stamp = None
+        mtime = None
+    stamp = (mtime, None, None) if mtime is not None else (None, actions.dash_available(), actions.dash_url())
     if stamp != _loaded["stamp"]:
         found, problem = None, None
         try:

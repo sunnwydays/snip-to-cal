@@ -16,6 +16,8 @@ from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
+import connectors
+
 HOME = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "Muse"
 KEY = HOME / "pipe.key"
 HOST = "com.jarvis.muse"
@@ -25,15 +27,27 @@ BUSY = threading.Lock()
 UNCERTAIN = "Connection lost. Check Muse before asking again."
 
 
+def configured() -> bool:
+    """Whether the Muse Native Messaging host and pipe key have been installed."""
+    return (HOME / "host.json").is_file() and KEY.is_file()
+
+
+def available() -> bool:
+    """Whether the optional Muse / Arlo connector is turned on."""
+    return connectors.enabled("muse", auto=configured)
+
+
 def asks_to_open(text):
     """"Open Muse" or "show me in Muse" is about the window, not a question to send."""
+    if not available():
+        return False
     return bool(re.fullmatch(rf"\s*(?:open|show)(?: me)?(?: up)?(?: it| this)?(?: in| on)? {ADDRESS}[.!?]*\s*",
                              text, re.I))
 
 
 def parse(text):
     """Accept a leading command or a trailing spoken address. Only the prefix can be abbreviated."""
-    if asks_to_open(text):
+    if not available() or asks_to_open(text):
         return None
     match = re.fullmatch(rf"\s*(?:{ADDRESS}|m)(?:[,:]|[.!?]+(?=\s|$)|\s|$)\s*(.*)", text, re.I | re.S)
     if match:

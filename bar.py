@@ -28,6 +28,7 @@ import actions
 import agents
 import ai_usage
 import bookmarks
+import connectors
 import corrections
 import discord_chats
 import fixes
@@ -357,7 +358,7 @@ class Bar:
         self.ai_alert_open_until = 0
         self.ai_alert_seen = {}
         self.ai_alert_inited = False
-        self.ai_dismissed = ai_usage.load_dismissed()
+        self.ai_dismissed = ai_usage.load_dismissed() if ai_usage.available() else {}
         self._ai_presence_at = 0
         self.watches = watch_cards.WatchCards(self, tone)
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
@@ -2974,12 +2975,22 @@ class Bar:
     def run(self):
         self.root.after(1000, self.check_reminders)
         self.root.after(1000, self.check_timers)
-        self.root.after(1000, self.check_ai_alerts)
-        self.root.after(AI_REFRESH_MS, self.schedule_ai_refresh)
+        has_ai_usage = ai_usage.available()
+        if has_ai_usage:
+            self.root.after(1000, self.check_ai_alerts)
+            self.root.after(AI_REFRESH_MS, self.schedule_ai_refresh)
         self.root.after(0, lambda: threading.Thread(target=self.listen, daemon=True).start())
         if LOCAL_COMMANDS:
             self.commands.load()
-        threading.Thread(target=lambda: (actions.apps(), router.client(), actions.categories()), daemon=True).start()
-        threading.Thread(target=lambda: self.refresh_ai_cache_bg(min_age_s=0), daemon=True).start()
+
+        def warm():
+            actions.apps()
+            if connectors.anthropic_available():
+                router.client()
+            if actions.dash_available():
+                actions.categories()
+        threading.Thread(target=warm, daemon=True).start()
+        if has_ai_usage:
+            threading.Thread(target=lambda: self.refresh_ai_cache_bg(min_age_s=0), daemon=True).start()
         self.get_ready()
         self.root.mainloop()

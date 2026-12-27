@@ -32,6 +32,7 @@ import win32gui
 
 import ai_usage as ai_quota
 import brightness
+import connectors
 import media
 import nightlight
 import pcstats
@@ -44,6 +45,21 @@ NICKNAMES = Path(__file__).resolve().parent / "nicknames.json"
 SEARCH_URL = "https://www.google.com/search?q="
 DASH_URL = "https://dash-notes.vercel.app"
 DASH_TIMEOUT_S = 10
+
+
+def dash_url() -> str:
+    """Base URL for Dash: connectors.json dash.url, DASH_URL env var, or default."""
+    return str(connectors.config("dash").get("url") or os.environ.get("DASH_URL") or DASH_URL).rstrip("/")
+
+
+def dash_configured() -> bool:
+    """Whether DASH_API_KEY is present in the environment."""
+    return bool(os.environ.get("DASH_API_KEY", "").strip())
+
+
+def dash_available() -> bool:
+    """Whether the optional Dash connector is turned on."""
+    return connectors.enabled("dash", auto=dash_configured)
 MAX_FILES = 5               # rows in the pick list
 MAX_LINES = 10              # notes or schedule blocks on one card
 ANSWER_S = 5, 30            # shortest and longest a written answer stays, by its length
@@ -1324,8 +1340,10 @@ class Player:
         self.owed = 0           # seconds scrolled but not sent yet
         self.scrolled = 0       # seconds scrolled in this go, to show
         self.browser = any(b in media.plain(now.app_id) for b in media.BROWSERS)
+        import muse
+        self.can_speed = self.browser and muse.available()
         # Windows can't set a browser's speed, so our extension does. None while it can't be changed
-        self.speed = _speed.get(now.title)
+        self.speed = _speed.get(now.title) if self.can_speed else None
         self.trouble = ""       # what went wrong with the last press, shown for a moment
         self._tries = 0
         self._reported = None   # the speed Windows last gave
@@ -1337,7 +1355,7 @@ class Player:
             return None, None
         if now.title != self.now.title:
             speed, self._tries = None, 0
-        if self.browser and speed is None:
+        if self.can_speed and speed is None:
             self._tries += 1
             if self._tries < 4 or self._tries % 10 == 0:     # a page can still be loading
                 speed = self._ask(now.title)
@@ -1400,6 +1418,8 @@ class Player:
         """Set a speed asked for in words, or go a step "faster" or "slower"."""
         if not self.browser:
             return Result(f"{self.app} has no speed to change", ["That works for what plays in the browser"], ok=False)
+        if not self.can_speed:
+            return Result("Browser speed needs the Jarvis extension", ["Other media controls work without it."], ok=False)
         self.speed = self._ask(self.now.title)
         if not self.speed:
             return Result("Couldn't change the speed", ["The Jarvis extension in Brave didn't find what is playing"],
@@ -1695,7 +1715,14 @@ def folders_named(name):
     plain = windows._plain(name)
     if not plain:
         return []
-    paths = _everything(f'folder: regex:"^[\\W_]*{SEPARATORS.join(plain)}[\\W_]*$"', 200)
+    paths = None
+    if everything_available():
+        try:
+            paths = _everything(f'folder: regex:"^[\\W_]*{SEPARATORS.join(plain)}[\\W_]*$"', 200)
+        except (EverythingOff, FileNotFoundError, RuntimeError):
+            paths = None
+    if paths is None:
+        paths = _fallback_folders_named(plain)
     found = [Path(p) for p in paths if not is_junk(p) and os.path.isdir(p)]
     return [p for p in found if (p / ".git").exists()] or found
 
@@ -1723,12 +1750,8 @@ def open_project(name):
     if wanted in open_windows and not matches:
         windows.bring_up(open_windows[wanted])
         return Result(f"Switched to {name}", seconds=2, took_focus=True)
-    off = None
     if not matches:
-        try:
-            found = folders_named(name)
-        except EverythingOff:
-            found, off = [], everything_off()
+        found = folders_named(name)
         if len(found) > 1:
             return Result("Which folder?", seconds=ASK_S, buttons=[
                 (f"{p.parent.name}\\{p.name}", lambda p=p: go(p)) for p in found[:MAX_FILES]])
@@ -1739,7 +1762,7 @@ def open_project(name):
         if close:
             return Result(f"No project called “{name}”. One of these?", ok=False, seconds=20,
                           buttons=[(p.name, lambda p=p: go(p)) for p in close])
-        return off or Result(f"No project called “{name}”", ["No folder on this PC has that name"], ok=False)
+        return Result(f"No project called “{name}”", ["No folder on this PC has that name"], ok=False)
     if len({windows._plain(p.name) for p in matches}) > 1:
         return Result("Which project?", buttons=[(p.name, lambda p=p: go(p)) for p in matches[:MAX_FILES]], seconds=20)
     return go(matches[0])
@@ -1954,6 +1977,9 @@ def copy_text():
 
 def ask_screen(said, shot):
     """Answer a question about what was on screen. A longer answer stays longer."""
+    if not connectors.anthropic_available():
+        return Result("Screen answers need ANTHROPIC_API_KEY",
+                      ["Add ANTHROPIC_API_KEY to .env to ask about what’s on screen."], ok=False, seconds=10)
     if shot is None:
         return Result("Couldn't capture the screen", ok=False)
     text = screen.answer(shot, said)
@@ -1975,6 +2001,9 @@ def fill_screen(tool, args, said, shot):
         return None, Result("Can't read that from the screen yet", ["Copy it and say “this”"], ok=False)
     if not on_screen:
         return None, Result("Say “on screen” to take it from the screen", ok=False)
+    if not connectors.anthropic_available():
+        return None, Result("Reading items from the screen needs ANTHROPIC_API_KEY",
+                            ["Add ANTHROPIC_API_KEY to .env."], ok=False, seconds=10)
     if shot is None:
         return None, Result("Couldn't capture the screen", ok=False)
     found = "\n".join(screen.items(shot, said))
@@ -2041,14 +2070,226 @@ def open_url(url):
 
 SKIP_DIRS = {"appdata", "node_modules", "site-packages", "__pycache__", "windows", "programdata",
              "program files", "program files (x86)", "$recycle.bin", "$windows.~bt"}
+FALLBACK_SKIP_DIRS = SKIP_DIRS | {"venv", ".venv", "$windows.~ws", "system volume information"}
+FALLBACK_LIMIT = 120000
+FALLBACK_TTL_S = 120
+FALLBACK_FRESH_S = 30
+_es_cache = {"at": -60.0, "which": None, "path": None}
+_fallback_lock = threading.Lock()
+_fallback_cache = {"at": 0.0, "roots": (), "entries": []}
+
+
+def _es_binary():
+    """Path to Everything's es.exe, or None if not installed."""
+    which = shutil.which("es")
+    now = time.monotonic()
+    if _es_cache["which"] == which and now - _es_cache["at"] < 60:
+        return _es_cache["path"]
+    found = which or next(iter(glob.glob(os.path.expandvars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\voidtools.Everything.Cli*\es.exe"))), None)
+    _es_cache.update(at=now, which=which, path=found)
+    return found
 
 
 def es_path():
-    found = shutil.which("es") or next(iter(glob.glob(os.path.expandvars(
-        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\voidtools.Everything.Cli*\es.exe"))), None)
+    found = _es_binary()
     if not found:
         raise RuntimeError("Everything's es.exe is missing: winget install voidtools.Everything.Cli")
     return found
+
+
+def everything_configured() -> bool:
+    """Whether Everything's CLI (es.exe) is installed."""
+    return _es_binary() is not None
+
+
+def everything_available() -> bool:
+    """Whether the Everything search connector is turned on."""
+    return connectors.enabled("everything", auto=everything_configured)
+
+
+def everything_running() -> bool:
+    """Whether Everything is currently running and answering es.exe (for status CLI only)."""
+    exe = _es_binary()
+    if not exe:
+        return False
+    try:
+        out = subprocess.run([exe, "-n", "1"], capture_output=True, timeout=2,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        return out.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _fallback_roots():
+    """Directories scanned when Everything isn't installed or running."""
+    custom = connectors.config("everything").get("roots")
+    candidates = []
+    if isinstance(custom, list) and custom:
+        for raw in custom:
+            try:
+                p = Path(str(raw)).expanduser()
+                if p.is_dir():
+                    candidates.append(p)
+            except (OSError, ValueError):
+                continue
+    else:
+        for name in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"):
+            p = HOME / name
+            if p.is_dir():
+                candidates.append(p)
+        for env_key in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+            raw = os.environ.get(env_key, "").strip()
+            if raw:
+                p = Path(raw)
+                if p.is_dir():
+                    candidates.append(p)
+        od = HOME / "OneDrive"
+        if od.is_dir():
+            candidates.append(od)
+        try:
+            import agents
+            for p in agents.project_folders():
+                if p.is_dir():
+                    candidates.append(p)
+        except Exception:
+            pass
+
+    resolved = []
+    seen = set()
+    for p in candidates:
+        try:
+            rp = os.path.normcase(os.path.realpath(p))
+        except OSError:
+            continue
+        if rp not in seen:
+            seen.add(rp)
+            resolved.append((rp, p))
+    resolved.sort(key=lambda pair: len(pair[0]))
+    kept = []
+    kept_keys = []
+    for rp, p in resolved:
+        if any(rp == k or rp.startswith(k.rstrip("\\/") + os.sep) for k in kept_keys):
+            continue
+        kept_keys.append(rp)
+        kept.append(p)
+    return kept
+
+
+def _scan_fallback(roots, stop=None, timeout_s=5.0):
+    """Iterative os.scandir walk across roots (+ top-level HOME entries). Returns None if stopped early."""
+    deadline = time.monotonic() + timeout_s
+    entries = []
+    root_set = {os.path.normcase(str(r)) for r in roots}
+    # Include top-level non-recursive entries directly under HOME so files saved there are found too.
+    try:
+        with os.scandir(HOME) as it:
+            for entry in it:
+                if stop and stop.is_set():
+                    return None
+                name = entry.name
+                if name.startswith(".") or name.lower() in FALLBACK_SKIP_DIRS:
+                    continue
+                if os.path.normcase(entry.path) in root_set:
+                    continue
+                try:
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
+                except OSError:
+                    continue
+                entries.append((entry.path, name, is_dir, mtime))
+    except OSError:
+        pass
+
+    stack = [str(r) for r in roots]
+    while stack and len(entries) < FALLBACK_LIMIT and time.monotonic() < deadline:
+        if stop and stop.is_set():
+            return None
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                for entry in it:
+                    if stop and stop.is_set():
+                        return None
+                    name = entry.name
+                    if name.startswith(".") or name.lower() in FALLBACK_SKIP_DIRS:
+                        continue
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                        mtime = entry.stat(follow_symlinks=False).st_mtime
+                    except OSError:
+                        continue
+                    entries.append((entry.path, name, is_dir, mtime))
+                    if len(entries) >= FALLBACK_LIMIT:
+                        break
+                    if is_dir:
+                        stack.append(entry.path)
+        except OSError:
+            continue
+
+    entries.sort(key=lambda e: e[3], reverse=True)
+    return entries
+
+
+def _fallback_entries(max_age_s=FALLBACK_TTL_S, stop=None, timeout_s=5.0):
+    """Cached fallback file index as (entries, from_cache). Returns (None, False) if stopped early."""
+    roots = _fallback_roots()
+    root_key = tuple(os.path.normcase(str(r)) for r in roots)
+    now = time.monotonic()
+    with _fallback_lock:
+        if (_fallback_cache["roots"] == root_key and _fallback_cache["entries"]
+                and now - _fallback_cache["at"] < max_age_s):
+            return _fallback_cache["entries"], now - _fallback_cache["at"] > 5.0
+    entries = _scan_fallback(roots, stop=stop, timeout_s=timeout_s)
+    if entries is None:
+        return None, False
+    with _fallback_lock:
+        _fallback_cache.update(at=time.monotonic(), roots=root_key, entries=entries)
+    return entries, False
+
+
+def _fallback_find_paths(any_of, folders_only=False, limit=10000):
+    entries, stale_hit = _fallback_entries(max_age_s=FALLBACK_FRESH_S, timeout_s=6.0)
+    if entries is None:
+        return []
+    hits = [path for path, name, is_dir, _ in entries
+            if (not folders_only or is_dir) and not is_junk(path)
+            and any(has_word(w, name) for w in any_of)]
+    if not hits and stale_hit:
+        entries, _ = _fallback_entries(max_age_s=0, timeout_s=6.0)
+        if entries:
+            hits = [path for path, name, is_dir, _ in entries
+                    if (not folders_only or is_dir) and not is_junk(path)
+                    and any(has_word(w, name) for w in any_of)]
+    return hits[:limit]
+
+
+def _fallback_folders_named(plain):
+    import windows
+    entries, stale_hit = _fallback_entries(max_age_s=FALLBACK_FRESH_S, timeout_s=5.0)
+    if entries is None:
+        return []
+    hits = [path for path, name, is_dir, _ in entries if is_dir and windows._plain(name) == plain]
+    if not hits and stale_hit:
+        entries, _ = _fallback_entries(max_age_s=0, timeout_s=5.0)
+        if entries:
+            hits = [path for path, name, is_dir, _ in entries if is_dir and windows._plain(name) == plain]
+    return hits
+
+
+def fallback_typed_files(words, limit, stop=None):
+    """Pure-Python equivalent of TypedFiles.search() over user folders."""
+    entries, _ = _fallback_entries(max_age_s=FALLBACK_TTL_S, stop=stop, timeout_s=2.0)
+    if entries is None:
+        return []
+    paths = [path for path, name, _, _ in entries
+             if not is_junk(path) and all(has_word(w, name) for w in words)]
+    best = {}
+    for p in sorted(paths, key=lambda p: in_repo(os.path.dirname(p))):
+        best.setdefault(os.path.basename(p).lower(), p)
+        if len(best) >= limit:
+            break
+    return list(best.values())[:limit]
 
 
 class EverythingOff(Exception):
@@ -2129,10 +2370,19 @@ def find_files(any_of, also, extensions, folders_only, said=""):
     exts = {e.lower().lstrip(".") for e in extensions}
     # Names with all the words of a term, in any order and however they are joined. has_word then checks the order.
     query = "|".join(f"<{' '.join(_parts(w))}>" for w in any_of)
-    try:
-        paths = _everything(f"folder: <{query}>" if folders_only else query, 10000)
-    except EverythingOff:
-        return everything_off()
+    used_fallback = False
+    everything_stopped = False
+    paths = None
+    if everything_available():
+        try:
+            paths = _everything(f"folder: <{query}>" if folders_only else query, 10000)
+        except EverythingOff:
+            everything_stopped = True
+        except (FileNotFoundError, RuntimeError):
+            pass
+    if paths is None:
+        used_fallback = True
+        paths = _fallback_find_paths(any_of, folders_only=folders_only)
 
     hits, budget = {}, WALK_LIMIT
     for path in paths:
@@ -2180,7 +2430,11 @@ def find_files(any_of, also, extensions, folders_only, said=""):
     for score, path in sorted(scored, key=lambda s: (-s[0], len(s[1]))):
         best.setdefault(os.path.basename(path).lower(), path)  # copies of a file count once
     if not best:
-        return Result("No files found", [f"Looked for: {', '.join(any_of)}"], ok=False)
+        lines = [f"Looked for: {', '.join(any_of)}"]
+        if used_fallback:
+            lines.append("Start Everything for whole-PC search" if everything_stopped
+                         else "Searched user folders — install Everything for whole-PC search")
+        return Result("No files found", lines, ok=False)
     return Result("Files", files=list(best.values())[:MAX_FILES], seconds=20)
 
 
@@ -2233,12 +2487,18 @@ def add_event(source, title, date, start, end, location, unsure, choices=(), rem
             return Result("Couldn't tell what to add, or when", ["Say it with a day"], ok=False)
         return create_events([ev], minutes)
     if source == "screen":
+        if not connectors.anthropic_available():
+            return Result("Reading events from the screen needs ANTHROPIC_API_KEY",
+                          ["Add ANTHROPIC_API_KEY to .env."], ok=False, seconds=10)
         if shot is None:
             return Result("Couldn't capture the screen", ok=False)
         out = calendar_events.extract_events(screen.png_for_haiku(shot), request=said)
     else:
         if not POINTS.search(said):
             return Result("Say “this” or “clipboard” to use what you copied", ok=False)
+        if not connectors.anthropic_available():
+            return Result("Reading events from what you copied needs ANTHROPIC_API_KEY",
+                          ["Add ANTHROPIC_API_KEY to .env."], ok=False, seconds=10)
         text, problem = clipboard_text()
         if problem:
             return Result(problem, ok=False)
@@ -2387,7 +2647,8 @@ def remind(text, in_minutes, date, time, said=""):
             today = due.date() == now.date()
     except (ValueError, TypeError, OverflowError):
         return Result("Couldn't tell when to remind you", ["Say a time, or “in 20 minutes”"], ok=False)
-    if not today:
+    import calendar_events
+    if not today and calendar_events.available():
         end = due + dt.timedelta(minutes=15)
         return create_events([{"title": text[0].upper() + text[1:], "date": due.date().isoformat(),
                                "start": f"{due:%H:%M}", "end": f"{end:%H:%M}", "location": None,
@@ -2398,9 +2659,9 @@ def remind(text, in_minutes, date, time, said=""):
     def undo():
         reminders.cancel(reminder["id"])
         return Result("Reminder cancelled", [text], undid=changed)
-    # like a timer, its card is the one in the corner
-    return Result(f"Reminder at {reminders.time_text(due)}", [text], changed=changed, undo=undo, shows_itself=True,
-                  reminder=reminder["id"])
+    # like a timer, its card is the one in the corner when due within 12h
+    return Result(f"Reminder at {reminders.time_text(due)}", [text], changed=changed, undo=undo,
+                  shows_itself=reminders.soon(reminder), reminder=reminder["id"])
 
 
 def start_timer(minutes, label=""):
@@ -2436,7 +2697,9 @@ def list_reminders(cancelled=None):
     title = f"{len(rows)} reminder{'s' if len(rows) != 1 else ''}" if rows else "No reminders waiting"
     if cancelled:
         title = f"Cancelled “{cancelled[:40]}” · {title.lower()}"
-    return Result(title, [] if rows else ["Ones for another day are in your calendar"], seconds=LOOK_S,
+    import calendar_events
+    empty = ["Ones for another day are in your calendar"] if calendar_events.available() else []
+    return Result(title, [] if rows else empty, seconds=LOOK_S,
                   entries=[(r["text"], reminders.time_text(r["due"]), None, [("Cancel", lambda r=r: cancel(r))])
                            for r in rows])
 
@@ -2536,7 +2799,7 @@ def _forget_lists():
 
 def warm_lists():
     """Fetch the everyday lists that are missing or old, so asking for one is instant. Takes a second or two."""
-    if not os.environ.get("DASH_API_KEY") or not _warming.acquire(blocking=False):
+    if not dash_available() or not _warming.acquire(blocking=False):
         return
     try:
         def fetch(name, args):
@@ -2569,7 +2832,7 @@ def _ask_dash(method, path, **kw):
     key = os.environ.get("DASH_API_KEY")
     if not key:
         raise RuntimeError("Dash isn't connected: add DASH_API_KEY to .env")
-    r = requests.request(method, DASH_URL + path, timeout=DASH_TIMEOUT_S, allow_redirects=False,
+    r = requests.request(method, dash_url() + path, timeout=DASH_TIMEOUT_S, allow_redirects=False,
                          headers={"Authorization": f"Bearer {key}"}, **kw)
     if not r.ok:
         try:
@@ -2590,7 +2853,7 @@ def _load_categories():
 def categories(wait=True):
     """Dash categories with what each allows; [] if Dash can't be reached. An old list is refreshed in the
     background. wait=False never asks Dash first, for the thread that draws."""
-    if time.time() - _categories["at"] > 3600 and os.environ.get("DASH_API_KEY"):
+    if time.time() - _categories["at"] > 3600 and dash_available():
         if wait and not _categories["list"]:
             _load_categories()
             _categories["at"] = time.time()
@@ -2641,27 +2904,28 @@ def add_note(text, category, force=False):
     return res
 
 
-_shown_list = DASH_URL      # the page of the last list on a card, for "open it in Dash"
+_shown_list = None      # the page of the last list on a card, for "open it in Dash"
 
 
 def dash_link(category=None):
     from urllib.parse import quote
+    base = dash_url()
     if (category or "").lower() == "schedule":
-        return DASH_URL + "/plan.html"
-    return DASH_URL + (f"/#list/{quote(category)}" if category else "")
+        return base + "/plan.html"
+    return base + (f"/#list/{quote(category)}" if category else "")
 
 
 def open_page(link):
     """Open a Dash page and go to it: the browser may put the tab in a window on another desktop."""
     import windows
-    title = r"\b(Dash|Week planner)\b.*- Brave$"
+    title = r"\b(Dash|Week planner)\b.*- (?:Brave|Google Chrome|Chrome|Microsoft Edge|Edge|Mozilla Firefox|Firefox|Vivaldi|Opera)$"
     before = windows.titled(title)
     webbrowser.open(link)
     windows.bring_up_titled(title, before)
 
 
 def open_dash(category=None):
-    link = dash_link(category) if category else _shown_list
+    link = dash_link(category) if category else (_shown_list or dash_url())
     open_page(link)
     return Result(f"Opened {category or 'Dash'}", shows_itself=True)
 
@@ -2669,6 +2933,8 @@ def open_dash(category=None):
 def dash_phrase(text):
     """("open_dash", args) for "show me my buy list in the browser" or "open it in dash", else None. "In the
     browser" counts only with one of Dash's lists, or none, so "open youtube in the browser" is left alone."""
+    if not dash_available():
+        return None
     said = re.fullmatch(r"(?:open|show|pull up)(?: me)?(?: up)?(?: (.*?))??"
                         r"(?:(?: (?:in|on))? dash| (?:in|on) (?:(?:the|my) )?(?:web )?browser)",
                         text.lower().strip(" .!?"))

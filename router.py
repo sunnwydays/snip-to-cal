@@ -15,6 +15,8 @@ import actions
 import agents
 import ai_usage
 import bookmarks
+import calendar_events
+import connectors
 import corrections
 import discord_chats
 import fixes
@@ -94,21 +96,6 @@ TOOLS = [
           also={**WORDS, "description": "Other words likely in the name, with synonyms, best first. e.g. ['lab', 'report']"},
           extensions={**WORDS, "description": "Only if the kind of file is clear, e.g. ['pdf', 'docx'] for a report. Else []"},
           folders_only={"type": "boolean"}),
-    _tool("add_note", "Add notes or to-dos to Dash. Also for 'remind me to ...' with no time.",
-          text={**STR, "description": "Just the item, in the user's words, without the list name. One per line"},
-          category={**OPT, "description": "A Dash category. null if unclear"}),
-    _tool("read_notes", "Show notes from Dash.",
-          category={**OPT, "description": "'Todo' for what they have to do. null only for a search across everything"},
-          search={**OPT, "description": "Words every note must contain"},
-          open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
-    _tool("complete_note", "Tick a Dash note off as done. Also to remove, delete or cross an item off a Dash list.",
-          search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
-    _tool("open_dash", "Open Dash in the browser, at one of its lists or the schedule. Only when they say Dash, or ask to "
-                      "see one of its lists in the browser.",
-          category={**OPT, "description": "A Dash category or 'Schedule'. null for the list just shown"}),
-    _tool("read_schedule", "Show the user's planned day.",
-          date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
-          days={"type": "integer", "description": "1 to 7"}),
     _tool("open_url", "Open a website in the browser. Only when no installed app or bookmark is what they named.",
           url={**STR, "description": "An http or https address, e.g. 'https://www.youtube.com'"}),
     _tool("open_bookmark", "Open one of their bookmarks, a website they open by name.", strict=False,
@@ -137,29 +124,6 @@ TOOLS = [
                      "Never for a real place, a file or an open window, and not to explain what something shown is, "
                      "means, does or is for: that is ask_screen.", strict=False,
           goal={**STR, "description": "Their question, in their exact words"}),
-    _tool("add_event", "Put an event on the user's calendar.",
-          source={"type": "string", "enum": ["words", "screen", "clipboard"],
-                  "description": "'words' only if the request itself says what and which day. 'screen' if it says "
-                                 "no day, even when it names the event: the rest is read from the screen. "
-                                 "'clipboard' for what they copied. For screen and clipboard fill in only what "
-                                 "they said themselves ('but it starts at 3' -> start '15:00'), else ''"},
-          title={**STR, "description": "Short, e.g. 'Dentist'. Else ''"},
-          date={**STR, "description": "YYYY-MM-DD, else ''"},
-          start={**STR, "description": "HH:MM 24h, '' if all day. A bare hour from 1 to 7 is pm"},
-          end={**STR, "description": "HH:MM 24h, '' if not said"},
-          location={**STR, "description": "Only if said, else ''"},
-          unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
-                                        "Else ''"},
-          choices={"type": "array",
-                   "description": "With unsure, if it could be one of 2 or 3 things: each of them in full, so the "
-                                  "user can pick. Else []",
-                   "items": {"type": "object", "additionalProperties": False,
-                             "required": ["date", "start", "location"],
-                             "properties": {"date": {**STR, "description": "YYYY-MM-DD"},
-                                            "start": {**STR, "description": "HH:MM 24h, '' if all day"},
-                                            "location": STR}}},
-          remind_minutes={**STR, "description": "Only if they say how long before the event to be reminded, in "
-                                                "minutes, e.g. '120' for 2 hours before. Else ''"}),
     _tool("remind", "Remind the user at a time. Only if they give a time or a delay.",
           text={**STR, "description": "Just what to remind them of, e.g. 'stretch'"},
           in_minutes={**STR, "description": "For 'in ...': the delay in minutes, e.g. '20' or '120'. Else ''"},
@@ -203,22 +167,6 @@ TOOLS = [
                                 "every tab of this window"},
           match={**OPT, "description": "For matching: the site or a word from the title, e.g. 'youtube'"},
           every={"type": "boolean", "description": "true if they say all, every or 'tabs'"}),
-    _tool("open_project", "Open or switch to one of their code projects (a folder) in VS Code. Also for a VS Code "
-                          "window of or in a project. Never find_files or open_app for that.", strict=False,
-          name={**STR, "description": "The project, spelled as in the project list if it is there"}),
-    _tool("run_git", "Git in one of their projects, done right away: pull, push, fetch (what is new on GitHub), status "
-                     "(what isn't committed or pushed yet) or log (recent commits). Only these plain commands: any "
-                     "other, or one with options, is open_terminal.", strict=False,
-          action={"type": "string", "enum": [*repos.ACTIONS]},
-          project={**OPT, "description": "The project, spelled as in the project list if it is there. null if they "
-                                         "name none"}),
-    _tool("open_terminal", "Open a terminal in one of their projects and type a command, which they check and send "
-                           "themselves. Only when they ask for a terminal, or for a command such as an install, a "
-                           "script or a commit.", strict=False,
-          project={**OPT, "description": "As in run_git"},
-          command={**STR, "description": "One line for Windows PowerShell 5.1 (; not &&), or '' for just the terminal. "
-                                         "Keep a commit message in their words. Branch names take hyphens, not "
-                                         "spaces: dark-mode"}),
     _tool("set_volume", "Set the volume to a level.", strict=False,
           level={"type": "integer", "description": "0 to 100"}),
     _tool("audio_info", "Show the audio output or microphone in use, its volume or mute state, or those connected.",
@@ -252,9 +200,6 @@ TOOLS = [
           strict=False,
           show={"type": "string", "enum": actions.PC_INFO,
                 "description": "'usage' for how busy it is, 'memory', 'cpu' or 'gpu' for which apps take the most of it"}),
-    _tool("ai_usage", "Show remaining 5-hour and 7-day quota for Claude, Codex and Antigravity.", strict=False,
-          provider={"type": ["string", "null"], "enum": [*actions.AI_TOOLS, None],
-                    "description": "Only if they name one, else null. Gemini is antigravity"}),
     _tool("show_clipboard", "Show the last things the user copied, to copy one again.", strict=False),
     _tool("control_media", "Show what is playing, or control it: one app's playback, skipping within it, its "
                            "speed, or going to its window. Speed is never volume. Plain "
@@ -274,12 +219,6 @@ TOOLS = [
     _tool("start_timer", "Start a countdown timer.", strict=False,
           minutes={"type": "number", "description": "e.g. 10, or 0.5 for 30 seconds"},
           label={**STR, "description": "What it is for, if said. Else ''"}),
-    _tool("send_discord", "Send one Discord message now to a person or chat they name. Never for 'remind me to message' "
-                          "someone, for email, or to draft a reply to what is on screen.", strict=False,
-          to={**STR, "description": "The person or chat, as they said it"},
-          message={**STR, "description": "Only what to send, in their own words, unchanged: \"I'm running late\""}),
-    _tool("check_discord", "Show new Discord messages, from one person or chat or from everyone.", strict=False,
-          who={**OPT, "description": "The person or chat, as they said it. null for everyone"}),
     _tool("show_help", "Show what this app can do, with examples to try. For 'what are you able to do' or 'how do I "
                        "use this'.", strict=False),
     _tool("undo", "Take back the last thing done, e.g. 'reverse that' or 'reopen it'.", strict=False),
@@ -290,10 +229,128 @@ TOOLS = [
           needs={"type": "string", "enum": ["calendar", "email", "other"]}),
 ]
 
+DASH_TOOLS = (
+    _tool("add_note", "Add notes or to-dos to Dash. Also for 'remind me to ...' with no time.",
+          text={**STR, "description": "Just the item, in the user's words, without the list name. One per line"},
+          category={**OPT, "description": "A Dash category. null if unclear"}),
+    _tool("read_notes", "Show notes from Dash.",
+          category={**OPT, "description": "'Todo' for what they have to do. null only for a search across everything"},
+          search={**OPT, "description": "Words every note must contain"},
+          open_only={"type": "boolean", "description": "true for to-dos that have no time yet"}),
+    _tool("complete_note", "Tick a Dash note off as done. Also to remove, delete or cross an item off a Dash list.",
+          search={**STR, "description": "1-2 words certain to be in the note"}, category=OPT),
+    _tool("open_dash", "Open Dash in the browser, at one of its lists or the schedule. Only when they say Dash, or ask to "
+                      "see one of its lists in the browser.",
+          category={**OPT, "description": "A Dash category or 'Schedule'. null for the list just shown"}),
+    _tool("read_schedule", "Show the user's planned day.",
+          date={**STR, "description": "'today', 'tomorrow' or YYYY-MM-DD"},
+          days={"type": "integer", "description": "1 to 7"}),
+)
+DASH_EXAMPLES = (
+    '\n- "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"'
+    '\n- "I need to email Sam tomorrow" or "I need to return the form" -> add_note (still to do, not a request to send email)'
+    '\n- "add this to Buy" -> add_note text "{clipboard}", category "Buy"'
+    '\n- "add the item on screen to Buy" -> add_note text "{screen}", category "Buy"'
+    '\n- "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"'
+    '\n- "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"'
+    '\n- "let me see my buy list on Dash" -> open_dash category "Buy"'
+    '\n- "remind me to email Alex" or "remind me tomorrow to email Alex" (no time) -> add_note'
+)
+
+CALENDAR_TOOLS = (
+    _tool("add_event", "Put an event on the user's calendar.",
+          source={"type": "string", "enum": ["words", "screen", "clipboard"],
+                  "description": "'words' only if the request itself says what and which day. 'screen' if it says "
+                                 "no day, even when it names the event: the rest is read from the screen. "
+                                 "'clipboard' for what they copied. For screen and clipboard fill in only what "
+                                 "they said themselves ('but it starts at 3' -> start '15:00'), else ''"},
+          title={**STR, "description": "Short, e.g. 'Dentist'. Else ''"},
+          date={**STR, "description": "YYYY-MM-DD, else ''"},
+          start={**STR, "description": "HH:MM 24h, '' if all day. A bare hour from 1 to 7 is pm"},
+          end={**STR, "description": "HH:MM 24h, '' if not said"},
+          location={**STR, "description": "Only if said, else ''"},
+          unsure={**STR, "description": "Max 12 words, only if something was misheard or could mean two days. "
+                                        "Else ''"},
+          choices={"type": "array",
+                   "description": "With unsure, if it could be one of 2 or 3 things: each of them in full, so the "
+                                  "user can pick. Else []",
+                   "items": {"type": "object", "additionalProperties": False,
+                             "required": ["date", "start", "location"],
+                             "properties": {"date": {**STR, "description": "YYYY-MM-DD"},
+                                            "start": {**STR, "description": "HH:MM 24h, '' if all day"},
+                                            "location": STR}}},
+          remind_minutes={**STR, "description": "Only if they say how long before the event to be reminded, in "
+                                                "minutes, e.g. '120' for 2 hours before. Else ''"}),
+)
+CALENDAR_EXAMPLES = (
+    '\n- "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday\'s date, start "15:00"'
+    '\n- "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"'
+    '\n- "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"'
+    '\n- "save this as study group and remind me 2 hours before" -> only add_event source "screen", remind_minutes "120"'
+    '\n- "add what I copied to my calendar" -> add_event source "clipboard"'
+)
+
+DISCORD_TOOLS = (
+    _tool("send_discord", "Send one Discord message now to a person or chat they name. Never for 'remind me to message' "
+                          "someone, for email, or to draft a reply to what is on screen.", strict=False,
+          to={**STR, "description": "The person or chat, as they said it"},
+          message={**STR, "description": "Only what to send, in their own words, unchanged: \"I'm running late\""}),
+    _tool("check_discord", "Show new Discord messages, from one person or chat or from everyone.", strict=False,
+          who={**OPT, "description": "The person or chat, as they said it. null for everyone"}),
+)
+DISCORD_EXAMPLES = (
+    '\n- "let Alex know I\'m running late" -> send_discord to "Alex", message "I\'m running late"'
+    '\n- "see if Alex wrote back" -> check_discord who "Alex"'
+)
+
+AI_USAGE_TOOLS = (
+    _tool("ai_usage", "Show remaining 5-hour and 7-day quota for Claude, Codex and Antigravity.", strict=False,
+          provider={"type": ["string", "null"], "enum": [*actions.AI_TOOLS, None],
+                    "description": "Only if they name one, else null. Gemini is antigravity"}),
+)
+AI_USAGE_EXAMPLES = (
+    '\n- "how\'s my AI usage" or "check my AI quota" -> ai_usage'
+    '\n- "what\'s my usage for Claude" or "how much Antigravity do I have left" -> ai_usage, provider claude or antigravity'
+    '\n- "check my Codex quota" -> ai_usage, provider codex'
+)
+
+VSCODE_TOOLS = (
+    _tool("open_project", "Open or switch to one of their code projects (a folder) in VS Code. Also for a VS Code "
+                          "window of or in a project. Never find_files or open_app for that.", strict=False,
+          name={**STR, "description": "The project, spelled as in the project list if it is there"}),
+    _tool("open_terminal", "Open a terminal in one of their projects and type a command, which they check and send "
+                           "themselves. Only when they ask for a terminal, or for a command such as an install, a "
+                           "script or a commit.", strict=False,
+          project={**OPT, "description": "The project, spelled as in the project list if it is there. null if they name none"},
+          command={**STR, "description": "One line for Windows PowerShell 5.1 (; not &&), or '' for just the terminal. "
+                                         "Keep a commit message in their words. Branch names take hyphens, not "
+                                         "spaces: dark-mode"}),
+)
+VSCODE_EXAMPLES = (
+    '\n- "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"'
+    '\n- "commit snip to cal with message fix the timer" -> open_terminal project "snip-to-cal", command "git add -A; git commit -m \'fix the timer\'"'
+    '\n- "open a terminal in snip to cal and type npm install" -> open_terminal project "snip-to-cal", command "npm install"'
+)
+
+GIT_TOOLS = (
+    _tool("run_git", "Git in one of their projects, done right away: pull, push, fetch (what is new on GitHub), status "
+                     "(what isn't committed or pushed yet) or log (recent commits). Only these plain commands: any "
+                     "other, or one with options, is open_terminal.", strict=False,
+          action={"type": "string", "enum": [*repos.ACTIONS]},
+          project={**OPT, "description": "The project, spelled as in the project list if it is there. null if they "
+                                         "name none"}),
+)
+GIT_EXAMPLES = (
+    '\n- "get the latest for snip to cal" -> run_git action "pull", project "snip-to-cal"'
+    '\n- "git push snipped to call" -> run_git action "push", project "snip-to-cal" (a misheard name, not part of the command)'
+    '\n- "what haven\'t I committed" -> run_git action "status", project null'
+)
+
 PRINTER_TOOL = _tool("printer_status", "Show live 3D printer status: state, progress, time left, layer, nozzle and bed "
                                        "temperatures, and errors. Read only.", strict=False)
 PRINT_WATCH_TOOL = _tool("watch_print", "Notify when the active 3D print finishes, pauses or fails. "
                                        "Only when the user explicitly names the print or printer.", strict=False)
+PRINTER_TOOLS = (PRINTER_TOOL, PRINT_WATCH_TOOL)
 PRINTER_EXAMPLES = (
     '\n- "how\'s my print" or "is the 3D printer done" -> printer_status'
     '\n- "tell me when my print is done" -> watch_print'
@@ -323,7 +380,8 @@ FIXES_EXAMPLES = (
     '\n- "show my pending fixes" -> list_fixes'
 )
 
-ALL_EXTRA_TOOLS = (PRINTER_TOOL, *FIXES_TOOLS)
+ALL_EXTRA_TOOLS = (*DASH_TOOLS, *CALENDAR_TOOLS, *DISCORD_TOOLS, *AI_USAGE_TOOLS,
+                   *VSCODE_TOOLS, *GIT_TOOLS, *PRINTER_TOOLS, *FIXES_TOOLS)
 corrections.ENUMS.update((t["name"], k) for t in (*TOOLS, *ALL_EXTRA_TOOLS) for k, v in t["input_schema"]["properties"].items()
                          if "enum" in v)
 SCHEMAS = {t["name"]: t["input_schema"] for t in (*TOOLS, *ALL_EXTRA_TOOLS)}
@@ -341,12 +399,9 @@ Never use a near miss: if no tool really does it, use cant_do.
 
 "this" or "that" with nothing else to refer to, "what I copied" and "clipboard" mean the copied text. You can't see it:
 write {clipboard} wherever it belongs and it is filled in afterwards. "on screen" means the screen instead: use
-ask_screen or add_event, or for add_note write {screen} and it is read from the screen afterwards. For add_event and
-ask_screen, a bare "this" means the screen.
+ask_screen (or add_event / add_note with {screen} when available). For ask_screen and add_event, a bare "this" means the screen.
 
 Examples:
-- "add toothpaste to buy" -> add_note text "toothpaste", category "Buy"
-- "I need to email Sam tomorrow" or "I need to return the form" -> add_note (still to do, not a request to send email)
 - "find my ECE345 lab report" -> find_files any_of ["ece345", "ece 345"], also ["lab", "report"], extensions ["pdf", "docx"]
 - "open my resume window in Word" -> open_app name "Word", window "resume"
 - "close notepad window" or "quit notepad" -> close_app name "Notepad", all_windows false
@@ -367,19 +422,11 @@ Examples:
 - "take me to the third desktop" -> switch_desktop to "3"
 - "close the YouTube tab" -> close_tabs which "matching", match "youtube", every false
 - "close all my YouTube tabs" -> close_tabs which "matching", match "youtube", every true
-- "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"
-- "get the latest for snip to cal" -> run_git action "pull", project "snip-to-cal"
-- "git push snipped to call" -> run_git action "push", project "snip-to-cal" (a misheard name, not part of the command)
-- "what haven't I committed" -> run_git action "status", project null
-- "commit snip to cal with message fix the timer" -> open_terminal project "snip-to-cal", command "git add -A; git commit -m 'fix the timer'"
-- "open a terminal in snip to cal and type npm install" -> open_terminal project "snip-to-cal", command "npm install"
 - "what's 18% of 64" -> answer expression "0.18*64"
 - "capital of Australia" -> answer answer "Canberra"
 - "how much is a GO train to Kitchener" or "who won last night" -> search_web
-- "add this to Buy" -> add_note text "{clipboard}", category "Buy"
 - "google this error" -> search_web query "{clipboard}"
 - "search this on YouTube" -> open_url "https://www.youtube.com/results?search_query={clipboard}"
-- "add the item on screen to Buy" -> add_note text "{screen}", category "Buy"
 - "explain this", "what does this error mean", "what does this button do", "what's that icon for", "summarize this", "translate this", "is my answer right" -> ask_screen
 - "where's the export button", "how do I change the units here" or "how do I get to my API keys" -> show_me goal, their whole question
 - "draft a reply" or "reply to this saying I can't make it" -> ask_screen
@@ -391,9 +438,6 @@ Examples:
 - "how do I get to the ROM" -> open_maps place "the ROM", directions true, origin null, mode null
 - "how do I get to dark mode in Word" -> search_web
 - "make this link a bookmark called circuits notes" -> save_bookmark name "circuits notes", url "{clipboard}"
-- "I called the dentist" or "I returned the form" (already done) -> complete_note search "dentist" or "form"
-- "remove milk from the bring list" or "cross milk off" -> complete_note search "milk"
-- "let me see my buy list on Dash" -> open_dash category "Buy"
 - "is it going to rain tomorrow" -> search_web "is it going to rain tomorrow"
 - "only up game YouTube" -> open_url "https://www.youtube.com/results?search_query=only+up+game"
 - "shut up the music" -> control_pc "play_pause"
@@ -416,23 +460,12 @@ Examples:
 - "have this video run at one and a half" -> control_media action "speed", app null, seconds 1.5
 - "he talks too slowly" -> control_media action "faster", app null, seconds null
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
-- "let Alex know I'm running late" -> send_discord to "Alex", message "I'm running late"
-- "see if Alex wrote back" -> check_discord who "Alex"
-- "dentist Tuesday at 3" -> add_event source "words", title "Dentist", that Tuesday's date, start "15:00"
-- "add this to my calendar" or "add just the midterm to my calendar" -> add_event source "screen"
-- "save the ECE345 midterm" or "save this event" (no day said) -> add_event source "screen"
-- "save this as study group and remind me 2 hours before" -> only add_event source "screen", remind_minutes "120"
-- "add what I copied to my calendar" -> add_event source "clipboard"
-- "remind me to email Alex" or "remind me tomorrow to email Alex" (no time) -> add_note
 - "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"
 - "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
 - "cancel my stretch reminder" -> list_reminders
 - "tell me when this is done" or "tell me when this changes" -> cant_do other
 - "move my dentist appointment to Friday" -> cant_do calendar
 - "tell me a joke" or "another one about cats" -> tell_joke
-- "how's my AI usage" or "check my AI quota" -> ai_usage
-- "what's my usage for Claude" or "how much Antigravity do I have left" -> ai_usage, provider claude or antigravity
-- "check my Codex quota" -> ai_usage, provider codex
 - "show me what you're able to do" -> show_help"""
 
 
@@ -501,6 +534,8 @@ def client():
 def connect():
     """Connect to Anthropic, so the next request doesn't wait for it. Sends no key and nothing you said, and uses no
     tokens."""
+    if not connectors.anthropic_available():
+        return
     try:
         host = client().base_url
         _http.head(host, timeout=3)
@@ -532,33 +567,111 @@ def _first_answer(ask):
     return answer, number
 
 
+_OPTIONAL_TOOL_SPECS = {
+    **{t["name"]: (actions.dash_available, "Dash isn’t connected", "Add DASH_API_KEY to .env.")
+       for t in DASH_TOOLS},
+    **{t["name"]: (calendar_events.available, "Google Calendar isn’t connected",
+                   "Put credentials.json here and run calendar_events.py --auth.")
+       for t in CALENDAR_TOOLS},
+    **{t["name"]: (discord_chats.available, "Discord isn’t connected",
+                   "Install BetterDiscord, run discord_link.py --install, and enable JarvisLink.")
+       for t in DISCORD_TOOLS},
+    **{t["name"]: (ai_usage.available, "No AI tools found",
+                   "Installs automatically when Claude Code, Codex, or Antigravity is present.")
+       for t in AI_USAGE_TOOLS},
+    **{t["name"]: (agents.available, "VS Code isn’t installed",
+                   "Install VS Code to open projects and terminals.")
+       for t in VSCODE_TOOLS},
+    **{t["name"]: (repos.available, "Git isn’t installed",
+                   "Install Git to run git commands from the bar.")
+       for t in GIT_TOOLS},
+    **{t["name"]: (printer.available, "3D printer isn’t connected",
+                   "Pair it in Bambu Studio or enable it in connectors.json.")
+       for t in PRINTER_TOOLS},
+    **{t["name"]: (fixes.available, "Small fixes aren’t available",
+                   "Install Git and Claude, Codex, or Antigravity CLI to enable small fixes.")
+       for t in FIXES_TOOLS},
+    "ask_agent": (agents.available, "VS Code isn’t installed", "Install VS Code to ask agents."),
+    "open_muse": (muse.available, "Muse isn’t connected",
+                  "Load scripts/muse-probe in Brave and run muse.py --install <extension-id>."),
+}
+
+
+def _tool_available(name: str) -> bool:
+    spec = _OPTIONAL_TOOL_SPECS.get(name)
+    return spec[0]() if spec else True
+
+
+def _disabled_result(name: str) -> Result:
+    _, title, line = _OPTIONAL_TOOL_SPECS[name]
+    return Result(title, [line], ok=False, seconds=10)
+
+
+def _anthropic_missing() -> Result:
+    return Result("Needs ANTHROPIC_API_KEY",
+                  ["Direct commands work without it. Add ANTHROPIC_API_KEY to .env for natural-language requests."],
+                  ok=False, seconds=10)
+
+
 def _active_tools(fix=False):
     tools = list(TOOLS)
+    if actions.dash_available():
+        tools.extend(DASH_TOOLS)
+    if calendar_events.available():
+        tools.extend(CALENDAR_TOOLS)
+    if discord_chats.available():
+        tools.extend(DISCORD_TOOLS)
+    if ai_usage.available():
+        tools.extend(AI_USAGE_TOOLS)
+    if agents.available():
+        tools.extend(VSCODE_TOOLS)
+    if repos.available():
+        tools.extend(GIT_TOOLS)
     if printer.available():
-        tools.extend((PRINTER_TOOL, PRINT_WATCH_TOOL))
+        tools.extend(PRINTER_TOOLS)
     if fixes.available():
         tools.extend(FIXES_TOOLS)
     return tools + [NEW_REQUEST] if fix else tools
 
 
 def _active_system():
-    extra = (PRINTER_EXAMPLES if printer.available() else "") + (FIXES_EXAMPLES if fixes.available() else "")
-    return SYSTEM + extra
+    parts = [SYSTEM]
+    if actions.dash_available():
+        parts.append(DASH_EXAMPLES)
+    if calendar_events.available():
+        parts.append(CALENDAR_EXAMPLES)
+    if discord_chats.available():
+        parts.append(DISCORD_EXAMPLES)
+    if ai_usage.available():
+        parts.append(AI_USAGE_EXAMPLES)
+    if agents.available():
+        parts.append(VSCODE_EXAMPLES)
+    if repos.available():
+        parts.append(GIT_EXAMPLES)
+    if printer.available():
+        parts.append(PRINTER_EXAMPLES)
+    if fixes.available():
+        parts.append(FIXES_EXAMPLES)
+    return "".join(parts)
 
 
 def ask_haiku(text, fix=None, examples=True, row=None):
     """[(tool name, input)] for the request. With fix, text corrects the request described there. row is its log row."""
-    now = dt.datetime.now(ZoneInfo(TZ))
-    # never waits for Dash, which can take 10 s to give up
-    cats = [c["name"] for c in actions.categories(wait=False) if c.get("writable") or c.get("readable")]
-    changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
-              f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
-              f"Their bookmarks: {'; '.join(bookmarks.names())}\n"
-              f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:60]))}\n"
-              f"Now: {now:%A %Y-%m-%d %H:%M}\nPast days: "
-              + ", ".join(f"{now - dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(1, 8)) + "\nComing days: "
-              + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
-              + corrections.prompt(examples))
+    now = dt.datetime.now(ZoneInfo(calendar_events.current_tz()))
+    tools = _active_tools(fix)
+    lines = []
+    if actions.dash_available():
+        # never waits for Dash, which can take 10 s to give up
+        cats = [c["name"] for c in actions.categories(wait=False) if c.get("writable") or c.get("readable")]
+        lines.append(f"Dash categories: {', '.join(cats or actions.CATEGORIES)}")
+    lines.append(f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}")
+    lines.append(f"Their bookmarks: {'; '.join(bookmarks.names())}")
+    if agents.available() or repos.available():
+        lines.append(f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:60]))}")
+    lines.append(f"Now: {now:%A %Y-%m-%d %H:%M}")
+    lines.append("Past days: " + ", ".join(f"{now - dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(1, 8)))
+    lines.append("Coming days: " + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15)))
+    changing = "\n\n" + "\n".join(lines) + corrections.prompt(examples, allowed={t["name"] for t in tools})
     told = [a["joke"] for row in history for n, a in row.get("calls", []) if n == "tell_joke"]
     if told:    # or it tells the same one every time
         changing += "\nJokes already told, so tell a different one: " + " / ".join(told[-10:])
@@ -566,7 +679,7 @@ def ask_haiku(text, fix=None, examples=True, row=None):
     system = [{"type": "text", "text": _active_system(), "cache_control": {"type": "ephemeral", "ttl": "1h"}},
               {"type": "text", "text": changing}]
     msg, number = _first_answer(lambda: client().messages.create(
-        model=MODEL, max_tokens=2000, system=system, tools=_active_tools(fix),
+        model=MODEL, max_tokens=2000, system=system, tools=tools,
         tool_choice={"type": "any"}, thinking={"type": "disabled"}, output_config={"effort": "low"},
         messages=[{"role": "user", "content": corrections.question(fix, text) if fix else text}]))
     if row is not None and number > 1:
@@ -608,6 +721,8 @@ def run_tool(name, args, words="", shot=None, front=None):
     """words is what was said, shot the screen as it was then, front the window you were in."""
     if name == "watch":  # An old saved correction or "again" from before screen watching was retired.
         return Result("Screen watching is unavailable", ok=False)
+    if not _tool_available(name):
+        return _disabled_result(name)
     args, problem = actions.fill_screen(name, args, words, shot)
     if problem:
         return problem
@@ -616,9 +731,14 @@ def run_tool(name, args, words="", shot=None, front=None):
         return problem
     if name == "cant_do":
         if args["needs"] == "calendar":
-            return Result("I can only add calendar events", ["I can’t read or change existing events."], ok=False)
+            if calendar_events.available():
+                return Result("I can only add calendar events", ["I can’t read or change existing events."], ok=False)
+            return Result("Google Calendar isn’t connected",
+                          ["Put credentials.json here and run calendar_events.py --auth."], ok=False)
         if args["needs"] == "email":
-            return Result("Start with “Ask Muse” for email", ok=False)
+            if muse.available():
+                return Result("Start with “Ask Muse” for email", ok=False)
+            return Result("I can’t read or send email yet", ok=False)
         return Result("I can’t do that yet", ok=False)
     if name in discord_chats.TOOLS:
         return discord_chats.run_tool(name, args)
@@ -790,12 +910,13 @@ def phrase_call(text):
     desktop = _desktop_phrase(words)
     if desktop:
         return desktop
-    if match(r"(?:(?:show me )?(?:my|the) )?to[ -]?do(?:s| list)?"):
-        return "read_notes", {"category": "Todo", "search": None, "open_only": False}
-    if match(r"(?:(?:show me )?(?:my|the) )?buy list"):
-        return "read_notes", {"category": "Buy", "search": None, "open_only": False}
-    if match(r"(?:(?:show me )?(?:my|the) )?schedule(?: (?:for )?today)?|today['’]?s schedule"):
-        return "read_schedule", {"date": "today", "days": 1}
+    if actions.dash_available():
+        if match(r"(?:(?:show me )?(?:my|the) )?to[ -]?do(?:s| list)?"):
+            return "read_notes", {"category": "Todo", "search": None, "open_only": False}
+        if match(r"(?:(?:show me )?(?:my|the) )?buy list"):
+            return "read_notes", {"category": "Buy", "search": None, "open_only": False}
+        if match(r"(?:(?:show me )?(?:my|the) )?schedule(?: (?:for )?today)?|today['’]?s schedule"):
+            return "read_schedule", {"date": "today", "days": 1}
     if match(r"undo(?: that| it)?|reopen (?:that|it)"):
         return "undo", {}
     if match(r"(?:do (?:that|it) )?again|repeat that"):
@@ -828,17 +949,18 @@ def phrase_call(text):
     m = match(rf"(?:put|move) {THIS} (?:on|to)(?: the| my)? {screen}")
     if m:
         return "move_windows", {"moves": [{"place": None, "screen": m[1]}]}
-    code = r"(?:vs ?code|visual studio code)"
-    m = match(rf"open(?: up)?(?: my| the)? (.+?)(?: project| folder)? in {code}") or \
-        match(rf"open(?: up)?(?: a| my| the)?(?: new)? {code}(?: window| project)? (?:in|for|on) (?:my |the )?(.+?)") or \
-        match(rf"open(?: up)?(?: my| the)? (.+?) {code}(?: window| project)?") or \
-        match(r"open(?: up)?(?: my| the)? (.+?) project")
-    if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
-        return "open_project", {"name": m[1]}
-    m = match(rf"{code}(?: window| project)?(?: in| for| on)? (?:my |the )?(.+?)(?: project| folder)?") or \
-        match(rf"(?:my |the )?(.+?)(?: project| folder)?(?: in| on)? {code}")
-    if m and windows._plain(m[1]) in agents._known_folders():     # just the two names, so only a sure match
-        return "open_project", {"name": m[1]}
+    if agents.available():
+        code = r"(?:vs ?code|visual studio code)"
+        m = match(rf"open(?: up)?(?: my| the)? (.+?)(?: project| folder)? in {code}") or \
+            match(rf"open(?: up)?(?: a| my| the)?(?: new)? {code}(?: window| project)? (?:in|for|on) (?:my |the )?(.+?)") or \
+            match(rf"open(?: up)?(?: my| the)? (.+?) {code}(?: window| project)?") or \
+            match(r"open(?: up)?(?: my| the)? (.+?) project")
+        if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
+            return "open_project", {"name": m[1]}
+        m = match(rf"{code}(?: window| project)?(?: in| for| on)? (?:my |the )?(.+?)(?: project| folder)?") or \
+            match(rf"(?:my |the )?(.+?)(?: project| folder)?(?: in| on)? {code}")
+        if m and windows._plain(m[1]) in agents._known_folders():     # just the two names, so only a sure match
+            return "open_project", {"name": m[1]}
     git = repos.phrase(words)
     if git:
         return git
@@ -850,8 +972,10 @@ def phrase_call(text):
     m = match(r"(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?")
     if m:
         return "set_volume", {"level": int(m[1])}
-    for phrase in (actions.app_volume_phrase, actions.brightness_phrase, actions.pc_info_phrase, actions.ai_usage_phrase,
-                   actions.media_phrase, actions.clipboard_history_phrase):
+    phrases = (actions.app_volume_phrase, actions.brightness_phrase, actions.pc_info_phrase,
+               *((actions.ai_usage_phrase,) if ai_usage.available() else ()),
+               actions.media_phrase, actions.clipboard_history_phrase)
+    for phrase in phrases:
         call = phrase(words)
         if call:
             return call
@@ -875,7 +999,7 @@ def _direct(text):
     if asked:
         return [("ask_agent", asked)], None
     saved = corrections.replay(text)
-    if saved:
+    if saved and all(_tool_available(n) for n, _ in saved):
         return saved, None
     copied = actions.clipboard_phrase(text)
     if copied:
@@ -912,7 +1036,7 @@ def _direct(text):
     if query:
         return [("search_web", {"query": query})], None
     before = memory.recall(text)     # last, so a set phrase added since wins over an old pick
-    if before:
+    if before and all(_tool_available(n) for n, _ in before):
         return before, None
     return None, None
 
@@ -1036,6 +1160,8 @@ def _reroute(text, fix, row=None):
     asked = agents.parse(corrections.without_meant(text))
     if asked:   # goes word for word; only "no, I meant ask ..." makes it a correction
         return [("ask_agent", asked)], meant
+    if not connectors.anthropic_available():
+        return None, None
     calls = ask_haiku(text, fix, row=row)
     if any(name == "new_request" for name, _ in calls):
         return None, False
@@ -1086,6 +1212,8 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         words, fix, by_haiku = text, None, False
         if wrong and not call:
             fix = row["fix"] = corrections.chain(wrong)     # kept even if this try fails
+            if not connectors.anthropic_available() and not agents.parse(corrections.without_meant(text)):
+                return _anthropic_missing()
             calls, correcting = _reroute(text, fix, row)
             by_haiku = bool(calls) and calls[0][0] != "ask_agent"
             if not correcting:
@@ -1096,6 +1224,8 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
             calls, guess = _direct(words)
             by_haiku = not calls
             if by_haiku:
+                if not connectors.anthropic_available():
+                    return _anthropic_missing()
                 calls = ask_haiku(words, row=row)
                 if len(calls) == 1 and calls[0][0] == "open_url":
                     calls = [("open_url", {"url": shortcuts.in_their_words(words, calls[0][1]["url"])})]

@@ -11,6 +11,7 @@ import re
 import threading
 from pathlib import Path
 
+import connectors
 import discord_link
 import reminders
 from actions import ASK_S, Result, reading_time
@@ -58,8 +59,20 @@ CHECK = [re.compile(p) for p in (
 ENDS = re.compile(r"[.,:;!?]$")
 
 
+def configured() -> bool:
+    """Whether the JarvisLink BetterDiscord plugin is installed."""
+    return discord_link.installed()
+
+
+def available() -> bool:
+    """Whether the optional Discord connector is turned on."""
+    return connectors.enabled("discord", auto=configured)
+
+
 def parse(text):
     """{"do": "send", ...} if this asks for something on Discord, else None."""
+    if not available():
+        return None
     for pattern in SEND:
         m = pattern.fullmatch(text)
         if m:

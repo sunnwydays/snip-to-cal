@@ -23,6 +23,7 @@ from PIL import Image
 import actions
 import ai_usage
 import bookmarks
+import connectors
 import corrections
 import discord_chats
 import discord_link
@@ -77,7 +78,8 @@ def main():
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
         return
     load_dotenv(ROOT / ".env")
-    discord_link.start()
+    if discord_chats.available():
+        discord_link.start()
     bar = Bar()
 
     again = []
@@ -93,10 +95,12 @@ def main():
     icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Jarvis", pystray.Menu(
         pystray.MenuItem("Open the bar", lambda: bar.root.after(0, bar.toggle), default=True),
         pystray.MenuItem("Edit", pystray.Menu(
+            pystray.MenuItem("Connectors", lambda: edit(connectors.FILE, connectors.template_text())),
             pystray.MenuItem("Bookmarks", lambda: edit(bookmarks.FILE, bookmarks.as_text(bookmarks.DEFAULTS))),
             pystray.MenuItem("Shortcuts", lambda: edit(shortcuts.FILE, shortcuts_text())),
             pystray.MenuItem("App nicknames", lambda: edit(actions.NICKNAMES, "{}")),
-            pystray.MenuItem("Discord names", lambda: edit(discord_chats.FILE, "{}")),
+            pystray.MenuItem("Discord names", lambda: edit(discord_chats.FILE, "{}"),
+                             visible=lambda item: discord_chats.available()),
             pystray.MenuItem("Corrections", lambda: edit(corrections.FILE, "[]")),
         )),
         pystray.MenuItem("What can I say?", lambda: os.startfile(ROOT / "docs" / "demo.html")),
@@ -108,7 +112,8 @@ def main():
     icon.run_detached()
     bar.on_timers = lambda text: setattr(icon, "title", text)    # hovering the icon shows the timers
     bar.run()
-    ai_usage.clear_presence()
+    if ai_usage.available():
+        ai_usage.clear_presence()
     printer.close()
     fixes.stop_running()
     if again:       # a new process, so changes to the code are picked up

@@ -19,8 +19,6 @@ from pathlib import Path
 import requests
 import win32event
 
-import printer
-
 MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 
@@ -46,12 +44,35 @@ CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "tod
          "what's using my CPU", "GPU", "GPU usage", "my GPU", "what's using my GPU",
          "battery", "battery life", "storage", "disk space", "disk usage",
          "AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
-if printer.available():
-    CARDS += ("printer", "printer status", "print status", "how's my print", "check my print")
+_DASH_CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "today's schedule", "buy list")
+_AI_CARDS = ("AI usage", "Claude usage", "Codex usage", "Antigravity usage", "Gemini usage")
+_PRINTER_CARDS = ("printer", "printer status", "print status", "how's my print", "check my print")
+_SPEED_MEDIA = ("faster", "slower", "normal speed")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow",
         "check discord")
 QUICK = MEDIA + SCREEN + WINDOWS + DESKTOPS
 PHRASES = QUICK + CARDS + APPS
+
+
+def active_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return (quick, all_phrases) filtered to the connectors that are currently enabled."""
+    import actions
+    import ai_usage
+    import discord_chats
+    import muse
+    import printer
+
+    media_phrases = MEDIA if muse.available() else tuple(p for p in MEDIA if p not in _SPEED_MEDIA)
+    cards = tuple(
+        p for p in CARDS
+        if not (p in _DASH_CARDS and not actions.dash_available())
+        and not (p in _AI_CARDS and not ai_usage.available())
+    )
+    if printer.available():
+        cards += _PRINTER_CARDS
+    apps = APPS if discord_chats.available() else tuple(p for p in APPS if p != "check discord")
+    quick = media_phrases + SCREEN + WINDOWS + DESKTOPS
+    return quick, quick + cards + apps
 # How a phrase sounds in words the model knows, where that differs
 SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "unpin this": ("un pin this", "on pin this"),
@@ -78,7 +99,8 @@ class Ear:
     def __init__(self):
         import vosk
         vosk.SetLogLevel(-1)
-        self._phrases = {sound: phrase for phrase in PHRASES for sound in _sounds(phrase)}
+        self._quick, phrases = active_phrases()
+        self._phrases = {sound: phrase for phrase in phrases for sound in _sounds(phrase)}
         self._vosk = vosk.KaldiRecognizer(vosk.Model(str(MODEL)), RATE, json.dumps([*self._phrases, "[unk]"]))
         self.reset()
         self.hear(bytes(RATE))      # the first time is slow
@@ -117,7 +139,7 @@ class Ear:
         said = json.loads(self._vosk.Result() if ended else self._vosk.FinalResult())["text"]
         began = self._now if self._began is None else self._began
         phrase = self._phrases.get(said) if began - self._over >= ALONE_MS else None
-        if phrase and phrase not in QUICK and not ended:
+        if phrase and phrase not in self._quick and not ended:
             self._held = phrase
             return None
         if said and (said != "[unk]" or self._now - began > NOISE_MS):

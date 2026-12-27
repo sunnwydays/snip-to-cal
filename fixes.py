@@ -92,8 +92,8 @@ def find_binary(agent: str):
 
 
 def configured() -> bool:
-    """Fast local check: whether at least one coding CLI is installed."""
-    return any(find_binary(a) for a in AGENTS)
+    """Fast local check: whether Git and at least one coding CLI are installed."""
+    return repos.available() and any(find_binary(a) for a in AGENTS)
 
 
 def available() -> bool:
