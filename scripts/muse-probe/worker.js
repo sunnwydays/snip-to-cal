@@ -141,19 +141,19 @@ async function handle(connection, request) {
     busy = false;
   }
   if (port !== connection) return;
-  status(answer.error ? "!" : "", answer.error || "Jarvis connected to Muse");
+  status(answer.error ? "!" : "", answer.error || "Summon connected to Muse");
   connection.postMessage({ ...answer, id: request.id });
 }
 
 function connect() {
   if (port) return;
-  port = chrome.runtime.connectNative("com.jarvis.muse");
+  port = chrome.runtime.connectNative("com.summon.muse");
   port.onMessage.addListener(handle.bind(null, port));
   port.onDisconnect.addListener(() => {
     port = null;
-    status("OFF", chrome.runtime.lastError?.message || "Click to reconnect Jarvis");
+    status("OFF", chrome.runtime.lastError?.message || "Click to reconnect Summon");
   });
-  status("", "Jarvis connected to Muse");
+  status("", "Summon connected to Muse");
 }
 
 chrome.action.onClicked.addListener(connect);

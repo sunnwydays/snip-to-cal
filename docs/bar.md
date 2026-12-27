@@ -27,9 +27,9 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's on my other desktop?", "what's on desktop 2" | Lists those windows, each a button that goes to it | No for these forms |
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
-| "open the snip to cal project", "snip to cal, VS Code", "vscode snip-to-cal" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name | No, unless the name is new or misheard |
-| "git pull", "push snip to cal", "git status in snip to cal", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is far off |
-| "open a terminal in snip to cal and type npm install", "commit snip to cal with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
+| "open the summon project", "summon, VS Code", "vscode summon" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name | No, unless the name is new or misheard |
+| "git pull", "push summon", "git status in summon", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is far off |
+| "open a terminal in summon and type npm install", "commit summon with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |
 | "close all my YouTube tabs" | Closes every browser tab with YouTube in its title | No |
 | "close the YouTube tab" | Closes it, asking which if there are several | Yes |
@@ -152,9 +152,9 @@ Use **×** at the top right to dismiss a result without choosing anything. A fil
 | Esc, or clicking another window | Closes the bar. After you've sent something, clicking away moves it to a card in the corner and it carries on |
 | Ctrl+Backspace, Ctrl+Delete | Deletes a word |
 
-**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. For cards that are usually ready at once (what's playing, sums, help, clipboard, RAM, windows, reminders and volumes), the bar waits up to 0.15 seconds, then joins with its suggestions into one shape that resizes straight into the card over 0.1 seconds, with no loading card in between. To-dos, the buy list and the schedule open the same way once Jarvis has them (see below). If you open the bar again before an answer comes, the answer goes to the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Cards never take keyboard focus.
+**Where the answer shows** depends on whether the request needs Haiku. If it does, its loading card and answer appear in the bottom-right corner, except file results, which are listed in the bar. Otherwise an answer within 3 seconds replaces the bar, and a slower one appears in the corner. For cards that are usually ready at once (what's playing, sums, help, clipboard, RAM, windows, reminders and volumes), the bar waits up to 0.15 seconds, then joins with its suggestions into one shape that resizes straight into the card over 0.1 seconds, with no loading card in between. To-dos, the buy list and the schedule open the same way once Summon has them (see below). If you open the bar again before an answer comes, the answer goes to the corner. A simple confirmation that replaces the bar stays for **1 full second after the animation finishes**. Cards never take keyboard focus.
 
-**To-dos, the buy list and today's schedule** are fetched from Dash when Jarvis starts, and again when you open the bar if they are over 5 minutes old, so their cards open at once. Each card then checks Dash and changes in place if something is different, unless you've already ticked something on it. If Dash can't be reached, it says what time the list is from. Other lists you've asked for that day open the same way. Changing a note from Jarvis clears them all. They are kept in memory only, never on disk.
+**To-dos, the buy list and today's schedule** are fetched from Dash when Summon starts, and again when you open the bar if they are over 5 minutes old, so their cards open at once. Each card then checks Dash and changes in place if something is different, unless you've already ticked something on it. If Dash can't be reached, it says what time the list is from. Other lists you've asked for that day open the same way. Changing a note from Summon clears them all. They are kept in memory only, never on disk.
 
 Opening the bar also connects to Anthropic, so a request that needs Haiku doesn't wait for that. It sends no key and nothing you said, and costs nothing.
 
@@ -223,7 +223,7 @@ Click the title to go to the window it plays in, and in a browser to its tab, ev
 
 The card follows along when you pause or change video in the app itself. Every press keeps it up for at least 3 more seconds; pin it to keep it while you watch. If something doesn't work, the line under the title says so for a moment. This card doesn't listen for “okay” or “undo”, since the microphone hears the video too. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
 
-**Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Jarvis extension](muse.md#video-speed) does it in the page, on any site. The row is dimmed when it can't find the video. It can't change while Muse is answering a question.
+**Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Summon extension](muse.md#video-speed) does it in the page, on any site. The row is dimmed when it can't find the video. It can't change while Muse is answering a question.
 
 Plain "pause", "next" and "previous" still press the media key, so they're instant.
 
@@ -259,7 +259,7 @@ Only plain pull, push, fetch, status and log run by themselves. Any other comman
 - **Push** never forces and can't be undone. It pushes the current branch, only to the branch of the same name.
 - **The card** after a pull, push or fetch shows only the 3 newest commits, a line each. "git log" lists them in full.
 - **Status** goes by the last fetch, so "git fetch" first shows what is new on GitHub.
-- **Signing in:** Jarvis never asks for a password. If GitHub wants one, the card opens a terminal with the command typed.
+- **Signing in:** Summon never asks for a password. If GitHub wants one, the card opens a terminal with the command typed.
 
 ## Answers
 
@@ -286,7 +286,7 @@ Optional read-only status and print watching for a Bambu Lab printer on your loc
 
 Optional connector for handing off small code fixes to Claude, Codex or Antigravity CLIs in isolated git worktrees. It turns on automatically when at least one CLI is installed, and stays hidden if none is found or `"fixes": false` is set in `connectors.json`.
 
-- **Isolated copy:** each fix runs in a detached git worktree under `%LOCALAPPDATA%\Jarvis\Fixes`, so your real working tree is untouched while the agent works.
+- **Isolated copy:** each fix runs in a detached git worktree under `%LOCALAPPDATA%\Summon\Fixes`, so your real working tree is untouched while the agent works.
 - **Circle what you mean:** when your words point at the screen ("this", "here", "looks", "let me circle it"), it freezes as it was when you pressed the hotkey, so a menu that has closed since is still there. Circle one or more things; it sends 1.5 seconds after you stop. A click sends the picture without a circle. Esc or a right click cancels the fix. Without such words it starts straight away, with no picture.
 - **What the agent sees:** the window that was in front, once clean and once with your circles, and where they are. If you circle something outside that window, the whole screen. The pictures go to that agent's company, and are deleted from this PC as soon as it is done.
 - **Model:** Claude does it unless you name another agent, on Sonnet 5.6 at medium effort. "Have Opus fix ..." or "... with Opus" uses Opus 5.6, also at medium. Codex and Antigravity use their own settings. The names are at the top of `fixes.py`.
@@ -298,7 +298,7 @@ Optional connector for handing off small code fixes to Claude, Codex or Antigrav
   - It is **Open copy** when the agent stopped early or ran for an hour, which is the limit. The card has a **Stop** button until then.
 - **Safe with your work:** it checks with `git apply --check` before modifying your repo and refuses on conflicts without touching your files. A commit holds only the fix's files, not what else you changed or staged. Your hooks run; if one refuses, the fix is kept uncommitted. Nothing force pushes. The agent itself never commits or pushes.
 - **Undo** takes back a kept or committed fix, until it is on GitHub or has commits after it.
-- **After a restart:** unfinished running workers are stopped when Jarvis quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.
+- **After a restart:** unfinished running workers are stopped when Summon quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.
 
 ## Undo and again
 
@@ -316,15 +316,15 @@ The screen is the whole monitor you were on, as it looked when you pressed the h
 
 Use either name at the start or end of your question. "Ask Arlo when the next train leaves", "Arlo, when is the next train?" and "When is the next train, Muse?" all go to the same Muse chat. The single letter `m` works only at the start.
 
-Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. If the tab is hidden, Jarvis wakes it without moving the window, and Brave briefly shows a debugging bar. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
+Keep one signed-in Muse tab open in Brave. Its window can have focus or sit on another Windows desktop. If the tab is hidden, Summon wakes it without moving the window, and Brave briefly shows a debugging bar. For best results, keep Muse selected in its own window. The request goes to the chat currently open there. Check the chat and clear any draft or attachments first.
 
-Jarvis sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Jarvis history, so "again" will skip them. Muse keeps its own conversation.
+Summon sends the question with a formatting instruction so it can identify the reply. It leaves out screenshots and clipboard contents. The question and reply stay out of Summon history, so "again" will skip them. Muse keeps its own conversation.
 
-One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, open Muse to check for it. If Muse says "Still sending", bring its window forward to check delivery. Jarvis never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
+One request can run at a time. **Muse replied** means a response appeared. Check the result in Muse for tasks like sending an email. If a reply takes more than a minute, open Muse to check for it. If Muse says "Still sending", bring its window forward to check delivery. Summon never resends automatically. See [setup, troubleshooting and how replies are matched](muse.md).
 
 ## Discord
 
-Works while Discord is running, minimized or not, with the JarvisLink plugin on. It covers your DMs, friends and group chats, plus any server channel you give a short name.
+Works while Discord is running, minimized or not, with the SummonLink plugin on. It covers your DMs, friends and group chats, plus any server channel you give a short name.
 
 **Sending.** "Tell Alex I'm running late" shows a card with the real chat, such as **To Alex (@alex99)**, and the exact words. It sends after 5 seconds. **Cancel**, the **×** or saying "undo" in the bar stops it. The card has its own place in the corner, so asking for something else doesn't replace it.
 
@@ -350,9 +350,9 @@ Works while Discord is running, minimized or not, with the JarvisLink plugin on.
 
 Messages and names stay out of `bar.jsonl`, saved corrections and what Haiku picked before. The wordings above never leave the PC. Looser ones ("let Alex know I'm late") go to Haiku, which sees your words but never a received message. If Haiku can't be reached or picks another tool, your words are logged like any other request.
 
-Jarvis sends only what you ask for, once.
+Summon sends only what you ask for, once.
 
-**How it connects.** BetterDiscord plugins can't be called from outside, so the plugin keeps a request open to a small server in Jarvis on `127.0.0.1`, and the reply to it is the next job. The port and a secret key are in `%LOCALAPPDATA%\Jarvis\Discord\link.json`, new each time Jarvis starts. Web pages are refused. A Discord update can break the plugin; the card then says what is missing.
+**How it connects.** BetterDiscord plugins can't be called from outside, so the plugin keeps a request open to a small server in Summon on `127.0.0.1`, and the reply to it is the next job. The port and a secret key are in `%LOCALAPPDATA%\Summon\Discord\link.json`, new each time Summon starts. Web pages are refused. A Discord update can break the plugin; the card then says what is missing.
 
 ## Asking an agent
 
@@ -366,12 +366,12 @@ An answer card shown where the bar was glides to the corner after 5 seconds, unl
 
 ## Where to click
 
-Ask "where's the export button" or "where should I click to go to my config". Jarvis looks once at the window in front, circles the button, and a card in the corner says "Click the gear, then Preferences". You do the clicking. If it takes more clicks, ask again on the next page. It takes about 2 seconds, or 3 to 4 when Haiku works out the request first, and costs under a cent.
+Ask "where's the export button" or "where should I click to go to my config". Summon looks once at the window in front, circles the button, and a card in the corner says "Click the gear, then Preferences". You do the clicking. If it takes more clicks, ask again on the next page. It takes about 2 seconds, or 3 to 4 when Haiku works out the request first, and costs under a cent.
 
 - **The circle** lets clicks through and never takes focus. It goes away on a click, Esc, when its card closes, when the window moves or another comes to the front, or after 15 seconds. It doesn't follow scrolling. Cards move out of its way.
 - **The card** stays after your click, so you can read the next step. What comes after the first click is a guess.
-- **No circle:** if nothing in the window does it, the card says so, often with where to look. If the window moved while Jarvis was looking, there is only the card.
-- **What is sent:** a picture of the window in front, as it was when you opened the bar, without Jarvis's own cards. It isn't saved, and the log leaves out what the card said.
+- **No circle:** if nothing in the window does it, the card says so, often with where to look. If the window moved while Summon was looking, there is only the card.
+- **What is sent:** a picture of the window in front, as it was when you opened the bar, without Summon's own cards. It isn't saved, and the log leaves out what the card said.
 - **If you name an app** ("how do I get to dark mode in Word"), it searches the web instead.
 
 How it works, and what was tested: [where-to-click.md](where-to-click.md).
@@ -477,7 +477,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click the **flag
 4. In Vercel, open quick-notes → Settings → Environment Variables, save the same Dash key as `DASH_API_KEY_BAR`, and redeploy. It's separate from Muse's `DASH_API_KEYS`, so changing one doesn't affect the other.
 5. Run `.venv\Scripts\pythonw.exe tray.py`. To start it at login, put a shortcut to that in `shell:startup`.
 6. Optional — [enable Muse in Brave](muse.md#enable-muse-in-brave).
-7. Optional — for [Discord](#discord), install [BetterDiscord](https://betterdiscord.app), run `.venv\Scripts\python.exe discord_link.py --install`, and turn on **JarvisLink** in Discord's settings under BetterDiscord, Plugins. Jarvis updates the plugin by itself after that.
+7. Optional — for [Discord](#discord), install [BetterDiscord](https://betterdiscord.app), run `.venv\Scripts\python.exe discord_link.py --install`, and turn on **SummonLink** in Discord's settings under BetterDiscord, Plugins. Summon updates the plugin by itself after that.
 8. Optional — for [short commands](#using-it) without Wispr Flow, run `.venv\Scripts\python.exe voice_commands.py --install`. It downloads a 40 MB speech model into `models/`.
 
 For the first minute or so after starting, requests can be slow while the app list and the Claude library load.

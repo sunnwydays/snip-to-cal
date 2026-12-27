@@ -1,4 +1,4 @@
-"""The cards of watch.py in the corner: what Jarvis is waiting for, and a popup once there is something to tell.
+"""The cards of watch.py in the corner: what Summon is waiting for, and a popup once there is something to tell.
 
 bar.py calls tick() many times a second. Cards are only touched on tkinter's thread; what a button starts can take a
 while, so it runs on its own.

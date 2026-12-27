@@ -1,6 +1,6 @@
 # Setup guide
 
-Jarvis works on Windows 10/11 with no API keys, accounts, or extra apps. Everything beyond the Windows core is an optional connector that auto-detects when it is set up and stays hidden when it is not.
+Summon works on Windows 10/11 with no API keys, accounts, or extra apps. Everything beyond the Windows core is an optional connector that auto-detects when it is set up and stays hidden when it is not.
 
 ## Quick start (Windows core)
 
@@ -71,7 +71,7 @@ Use `true` or `false` to force any connector on or off. Leaving a connector out 
 | `git` | Safe `pull`, `push`, `fetch`, `status`, and `log` in projects | Git is installed |
 | `ai_usage` | 5-hour/7-day quota rings and corner agent done/needs-input alerts | Claude Code, Codex, or Antigravity is installed |
 | `fixes` | Small code fixes in isolated git worktrees with review popup | Git and at least one coding CLI are installed |
-| `discord` | Send and check Discord messages via BetterDiscord (`d` shortcut) | `JarvisLink.plugin.js` is installed in BetterDiscord |
+| `discord` | Send and check Discord messages via BetterDiscord (`d` shortcut) | `SummonLink.plugin.js` is installed in BetterDiscord |
 | `muse` | Send questions to Muse/Arlo in Brave (`m` shortcut) and browser video speed | Muse Native Messaging host and `pipe.key` exist |
 | `dash` | Read/add/tick off Dash notes and view schedule (`t`/`b` shortcuts, **Today**/**Todo** chips) | `DASH_API_KEY` is in `.env` |
 | `printer` | Read-only Bambu Lab 3D printer status and finish notifications | Paired in Bambu Studio or configured in `connectors.json` / env |
@@ -89,7 +89,7 @@ Create a `.env` file in the repo root and add:
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Restart Jarvis. Without this key, direct phrases and shortcuts still work; anything that needs Haiku returns a setup card instead of throwing an error.
+Restart Summon. Without this key, direct phrases and shortcuts still work; anything that needs Haiku returns a setup card instead of throwing an error.
 
 ### 2. `everything` — Fast whole-PC file search
 
@@ -99,7 +99,7 @@ Recommended for instant whole-PC search. Install [Everything](https://www.voidto
 winget install voidtools.Everything.Cli
 ```
 
-Start Everything and leave it running in the tray. If Everything isn't installed or isn't running, Jarvis falls back automatically to a cached pure-Python scan of `Desktop`, `Documents`, `Downloads`, `Pictures`, `Videos`, `Music`, OneDrive, project folders, and top-level home entries. Override the scanned folders with `everything.roots` in `connectors.json`.
+Start Everything and leave it running in the tray. If Everything isn't installed or isn't running, Summon falls back automatically to a cached pure-Python scan of `Desktop`, `Documents`, `Downloads`, `Pictures`, `Videos`, `Music`, OneDrive, project folders, and top-level home entries. Override the scanned folders with `everything.roots` in `connectors.json`.
 
 ### 3. `calendar` — Google Calendar
 
@@ -112,11 +112,11 @@ Start Everything and leave it running in the tray. If Everything isn't installed
 
    This saves `token.json` locally.
 
-Jarvis detects your Windows timezone automatically. Override it with `JARVIS_TZ` (or `TZ`) in `.env`, or `calendar.tz` in `connectors.json`. Without Google Calendar, reminders for future days are saved locally in `reminders.json`.
+Summon detects your Windows timezone automatically. Override it with `SUMMON_TZ` (or `TZ`) in `.env`, or `calendar.tz` in `connectors.json`. Without Google Calendar, reminders for future days are saved locally in `reminders.json`.
 
 ### 4. Voice extras (Vosk and Wispr Flow)
 
-- **Vosk short commands:** download the 40 MB model into `models/` and restart Jarvis:
+- **Vosk short commands:** download the 40 MB model into `models/` and restart Summon:
 
   ```powershell
   .venv\Scripts\python.exe voice_commands.py --install
@@ -134,7 +134,7 @@ Auto-enables when Claude Code (`~/.claude`), Codex (`~/.codex`), or Antigravity 
 
 ### 7. `fixes`
 
-Auto-enables when Git and at least one of the `claude`, `codex`, or `agy` CLIs are installed. Runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. Set `"fixes": {"agent": "codex"}` (or `"claude"` / `"antigravity"`) in `connectors.json` to pick the default agent.
+Auto-enables when Git and at least one of the `claude`, `codex`, or `agy` CLIs are installed. Runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Summon\Fixes`. Set `"fixes": {"agent": "codex"}` (or `"claude"` / `"antigravity"`) in `connectors.json` to pick the default agent.
 
 ### 8. `discord`
 
@@ -145,8 +145,8 @@ Auto-enables when Git and at least one of the `claude`, `codex`, or `agy` CLIs a
    .venv\Scripts\python.exe discord_link.py --install
    ```
 
-3. Enable **JarvisLink** in Discord under **Settings › BetterDiscord › Plugins**.
-4. Restart Jarvis. Use **Edit › Discord names** in the tray menu to add short names or server channel links.
+3. Enable **SummonLink** in Discord under **Settings › BetterDiscord › Plugins**.
+4. Restart Summon. Use **Edit › Discord names** in the tray menu to add short names or server channel links.
 
 ### 9. `muse`
 
@@ -159,7 +159,7 @@ See [docs/muse.md](muse.md#enable-muse-in-brave) for the full walkthrough:
    .venv\Scripts\python.exe muse.py --install EXTENSION_ID
    ```
 
-3. Reload the extension, open a signed-in tab at `muse.ai`, and restart Jarvis.
+3. Reload the extension, open a signed-in tab at `muse.ai`, and restart Summon.
 
 This bridge also powers browser video speed controls on the media card. Without it, media playback controls and tab jumping still work, and the speed row stays hidden.
 
@@ -182,7 +182,7 @@ Auto-enables when a printer is paired in Bambu Studio (reads Bambu Studio's loca
 
 These personal files are gitignored and stay local to each machine:
 
-- `.env` — API keys and optional `DASH_URL` / `JARVIS_TZ`
+- `.env` — API keys and optional `DASH_URL` / `SUMMON_TZ`
 - `connectors.json` — explicit on/off overrides and connector settings
 - `credentials.json`, `token.json` — Google Calendar OAuth
 - `bookmarks.json`, `shortcuts.json` — custom bookmarks and shortcuts (edit from the tray menu)

@@ -1,11 +1,11 @@
 /**
- * @name JarvisLink
+ * @name SummonLink
  * @author sunny
  * @version 1.0.0
- * @description Lets Jarvis on this PC look up chats, send a message you asked for, and show recent ones.
+ * @description Lets Summon on this PC look up chats, send a message you asked for, and show recent ones.
  */
 
-// Keeps one request open to Jarvis (discord_link.py). Its answer is the next job, and the job's result goes in the
+// Keeps one request open to Summon (discord_link.py). Its answer is the next job, and the job's result goes in the
 // next request. A job is never done twice, and a result that can't be delivered is dropped.
 
 const RETRY_MS = 2000;
@@ -16,7 +16,7 @@ const EPOCH = 1420070400000; // Discord ids hold the time they were made, counte
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = class JarvisLink {
+module.exports = class SummonLink {
   start() {
     this.running = { on: true, abort: null };
     this.loop(this.running);
@@ -36,14 +36,14 @@ module.exports = class JarvisLink {
         if (run.on && job.id) result = await this.work(job);
       } catch {
         result = null;
-        if (run.on) await sleep(RETRY_MS); // Jarvis is closed
+        if (run.on) await sleep(RETRY_MS); // Summon is closed
       }
     }
   }
 
   async next(run, result) {
-    // Read each time: the port and key change whenever Jarvis starts.
-    const file = require('path').join(process.env.LOCALAPPDATA, 'Jarvis', 'Discord', 'link.json');
+    // Read each time: the port and key change whenever Summon starts.
+    const file = require('path').join(process.env.LOCALAPPDATA, 'Summon', 'Discord', 'link.json');
     const { port, key } = JSON.parse(require('fs').readFileSync(file, 'utf8'));
     const body = JSON.stringify(result);
     run.abort = new AbortController();
@@ -52,21 +52,21 @@ module.exports = class JarvisLink {
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': String(new TextEncoder().encode(body).length), // without it the body is sent in chunks
-        'X-Jarvis-Key': key,
+        'X-Summon-Key': key,
       },
       body,
       timeout: TIMEOUT_MS,
       redirect: 'error',
       signal: run.abort.signal,
     });
-    if (res.status !== 200) throw new Error(`Jarvis said ${res.status}`);
+    if (res.status !== 200) throw new Error(`Summon said ${res.status}`);
     return res.json();
   }
 
   async work(job) {
     const jobs = { chats: this.chats, open: this.open, send: this.send, delete: this.remove, read: this.read, unread: this.unread };
     try {
-      if (!Object.hasOwn(jobs, job.do)) throw new Error(`JarvisLink can't do "${job.do}"`);
+      if (!Object.hasOwn(jobs, job.do)) throw new Error(`SummonLink can't do "${job.do}"`);
       return { id: job.id, value: await jobs[job.do].call(this, job) };
     } catch (err) {
       return { id: job.id, error: err?.body?.message || err?.message || String(err) };
@@ -113,7 +113,7 @@ module.exports = class JarvisLink {
     };
   }
 
-  // Friends, open DMs and group chats, newest first, plus the server channels Jarvis has a short name for.
+  // Friends, open DMs and group chats, newest first, plus the server channels Summon has a short name for.
   chats({ channels = [] }) {
     const ChannelStore = this.store('ChannelStore');
     const out = [];

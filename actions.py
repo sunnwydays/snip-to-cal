@@ -1419,10 +1419,10 @@ class Player:
         if not self.browser:
             return Result(f"{self.app} has no speed to change", ["That works for what plays in the browser"], ok=False)
         if not self.can_speed:
-            return Result("Browser speed needs the Jarvis extension", ["Other media controls work without it."], ok=False)
+            return Result("Browser speed needs the Summon extension", ["Other media controls work without it."], ok=False)
         self.speed = self._ask(self.now.title)
         if not self.speed:
-            return Result("Couldn't change the speed", ["The Jarvis extension in Brave didn't find what is playing"],
+            return Result("Couldn't change the speed", ["The Summon extension in Brave didn't find what is playing"],
                           ok=False)
         if rate in ("faster", "slower"):
             rate = self.step(1 if rate == "faster" else -1)

@@ -334,7 +334,7 @@ def _open_studio():
 
 
 def format_status(state: dict, info: dict, *, refresh_fn=None, age_s: float = None, note: str = "", watching=None) -> Result:
-    """Build a Jarvis Result card from a merged telemetry dict. Reports only fields actually received."""
+    """Build a Summon Result card from a merged telemetry dict. Reports only fields actually received."""
     name = _display_name(info)
     gstate = str(state.get("gcode_state") or "").upper()
     pct = state.get("mc_percent")
@@ -905,7 +905,7 @@ def _printer_names_regex() -> str:
 
 def _clean_words(text: str) -> str:
     words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", " ", text.lower().replace("’", "'")).split())
-    return re.sub(r"^(?:(?:hey|ok|okay|so|please|jarvis|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
+    return re.sub(r"^(?:(?:hey|ok|okay|so|please|summon|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
 
 
 def phrase(text: str):

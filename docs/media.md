@@ -54,7 +54,7 @@ Three separate parts of the PC do the work:
 
 1. **Windows' media controls** do the playing, pausing and skipping. Apps and browsers tell Windows what they're playing so that media keys work, and [media.py](../media.py) uses the same connection. It gives the title, position and length, and what the app allows.
 2. **Windows' accessibility system** finds the tab. It is what screen readers use, and it lists the name of every browser tab. [tabs.py](../tabs.py) finds the one with the same title and selects it. That can take a second when the tab is behind others.
-3. **The Jarvis extension in Brave** sets the speed, because Brave doesn't let Windows do it. It finds the page with that title and changes the speed of the video itself, as speed controller extensions do. See [Video speed](muse.md#video-speed).
+3. **The Summon extension in Brave** sets the speed, because Brave doesn't let Windows do it. It finds the page with that title and changes the speed of the video itself, as speed controller extensions do. See [Video speed](muse.md#video-speed).
 
 ### Keeping up with the app
 

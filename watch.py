@@ -77,7 +77,7 @@ def phrase(text):
     if not running:
         return None
     words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", " ", text.lower()).split())
-    words = re.sub(r"^(?:(?:hey|ok|okay|so|please|jarvis|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
+    words = re.sub(r"^(?:(?:hey|ok|okay|so|please|summon|can you|could you) )+|(?: please| thanks| thank you)+$", "", words)
     if m := _STOP.fullmatch(words):
         what = m["what"] or m["which"]
         return "stop_watching", {"what": None if what in ("this", "that", "it", "everything", "for me") else what}

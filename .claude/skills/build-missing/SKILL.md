@@ -1,6 +1,6 @@
 ---
 name: build-missing
-description: Find what Jarvis couldn't do (from bar.jsonl), let Sunny pick, and build the picks with parallel subagents. Use for "/build-missing", "what's in the queue", or "add what you couldn't do".
+description: Find what Summon couldn't do (from bar.jsonl), let Sunny pick, and build the picks with parallel subagents. Use for "/build-missing", "what's in the queue", or "add what you couldn't do".
 ---
 
 # Build what was missing

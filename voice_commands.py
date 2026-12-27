@@ -300,4 +300,4 @@ if __name__ == "__main__":
     if sys.argv[1:] != ["--install"]:
         raise SystemExit("python voice_commands.py --install")
     install()
-    print("Installed. Restart Jarvis.")
+    print("Installed. Restart Summon.")

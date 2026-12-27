@@ -1,4 +1,4 @@
-# Snip to Cal: project instructions
+# Summon: project instructions
 
 ## What this is
 A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar, Sunny says or types a request, it gets done, and a card says what happened. It began as a tool that turned screenshots into calendar events, which the bar now does. Clicking the tray icon opens the bar.
@@ -34,12 +34,12 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
-- "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Jarvis circles; it never clicks.
+- "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Summon circles; it never clicks.
 - `watch.py` and `watch_cards.py` support printer and small-fix notifications. General screen and page watching is parked.
 - Optional connectors go through `connectors.py` (`connectors.json` overrides auto-detect; run `.venv\Scripts\python connectors.py` to check status and setup steps). Covers `anthropic`, `everything`, `dash`, `calendar`, `discord`, `muse`, `ai_usage`, `vscode`, `git`, `fixes` and `printer`. When a connector is off, hide its chips, shortcuts, phrases, Haiku tool/examples, voice commands, `phrases.py` entries and background loops. File search falls back automatically to pure-Python `os.scandir` over user folders when Everything isn't installed or running.
 - `printer.py` is strictly read-only telemetry (only publishes `pushall` to read a full snapshot); never log, cache, show, copy or raise the printer's `access_code`, and keep TLS verification enabled via `data/bambu.cert`.
 - `pen.py` lets Sunny circle what a small fix is about, on the picture taken when the bar opened. Only when the words point at the screen, and nothing is sent before the pen lifts or a click. Keep the pictures out of the worktree (they would end up in the fix) and the log, and delete them when the agent is done.
-- `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. It verifies with `git apply --check` before touching the real repo. Agents never commit or push: only a click on a popup button does, and a commit holds only the fix's files (never Sunny's edits, staged or not). Pin full model names, as the installed CLI's "sonnet" and "opus" mean older ones.
+- `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Summon\Fixes`. It verifies with `git apply --check` before touching the real repo. Agents never commit or push: only a click on a popup button does, and a commit holds only the fix's files (never Sunny's edits, staged or not). Pin full model names, as the installed CLI's "sonnet" and "opus" mean older ones.
 - Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
 - The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
 

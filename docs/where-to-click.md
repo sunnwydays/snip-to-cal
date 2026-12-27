@@ -1,17 +1,17 @@
 # Where to click
 
-Ask "where's the export button" and Jarvis circles it. [bar.md](bar.md#where-to-click) covers using it. This page explains how it works, what must keep working when you change it, and what was tested. Built December 26, 2026.
+Ask "where's the export button" and Summon circles it. [bar.md](bar.md#where-to-click) covers using it. This page explains how it works, what must keep working when you change it, and what was tested. Built December 26, 2026.
 
 ## Why a circle and not a click
 
-The first idea was for Jarvis to do the clicking. Sunny chose the circle instead: it takes one look, works in any app, and needs almost none of the safety checks. In tests, a page with a fake notice got Haiku to click the wrong button 14 of 14 times. The clicking is planned and parked in `plans/12-get-me-there.md`.
+The first idea was for Summon to do the clicking. Sunny chose the circle instead: it takes one look, works in any app, and needs almost none of the safety checks. In tests, a page with a fake notice got Haiku to click the wrong button 14 of 14 times. The clicking is planned and parked in `plans/12-get-me-there.md`.
 
 ## What happens
 
 ```text
 Alt+Space ──► picture of the monitor, plus where the window in front is
 you ask ────► a set phrase goes straight on; anything else, Haiku picks show_me
-        ────► the picture is cut down to that window, without Jarvis's own cards
+        ────► the picture is cut down to that window, without Summon's own cards
         ────► Sonnet answers: found or not, what to say, where it is and how big
         ────► the card goes in the corner, clear of the button, then the circle appears
 ```
@@ -52,7 +52,7 @@ The scripts are in `C:\Users\iF3LL\Documents\code grind\_plans\snip-to-cal\on-sc
 
 ## Known limits
 
-- **It can miss something you can see.** The first time it was used for real, it said the Codex panel wasn't visible when it was open in a screenshot taken later. On a made-up copy of that layout it found the icon 15 of 15 times, and removing Jarvis's cards didn't damage the picture. So it was probably a one-off by the model. The picture isn't kept, so there is no way to be sure. If it keeps happening, look for a fault in the app.
+- **It can miss something you can see.** The first time it was used for real, it said the Codex panel wasn't visible when it was open in a screenshot taken later. On a made-up copy of that layout it found the icon 15 of 15 times, and removing Summon's cards didn't damage the picture. So it was probably a one-off by the model. The picture isn't kept, so there is no way to be sure. If it keeps happening, look for a fault in the app.
 - **The circle doesn't follow scrolling.** It can point at the wrong spot until you click or 15 seconds pass.
 - **It only sees the window in front,** so not the taskbar, or a menu that sticks out past the window.
 - **What comes after the first click is a guess.**

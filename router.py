@@ -327,9 +327,9 @@ VSCODE_TOOLS = (
                                          "spaces: dark-mode"}),
 )
 VSCODE_EXAMPLES = (
-    '\n- "open the snip to cal project", "open my snip to cal in VS Code" or "open a VS Code window in snip to cal" -> open_project name "snip-to-cal"'
-    '\n- "commit snip to cal with message fix the timer" -> open_terminal project "snip-to-cal", command "git add -A; git commit -m \'fix the timer\'"'
-    '\n- "open a terminal in snip to cal and type npm install" -> open_terminal project "snip-to-cal", command "npm install"'
+    '\n- "open the summon project", "open my summon in VS Code" or "open a VS Code window in summon" -> open_project name "summon"'
+    '\n- "commit summon with message fix the timer" -> open_terminal project "summon", command "git add -A; git commit -m \'fix the timer\'"'
+    '\n- "open a terminal in summon and type npm install" -> open_terminal project "summon", command "npm install"'
 )
 
 GIT_TOOLS = (
@@ -341,8 +341,8 @@ GIT_TOOLS = (
                                          "name none"}),
 )
 GIT_EXAMPLES = (
-    '\n- "get the latest for snip to cal" -> run_git action "pull", project "snip-to-cal"'
-    '\n- "git push snipped to call" -> run_git action "push", project "snip-to-cal" (a misheard name, not part of the command)'
+    '\n- "get the latest for summon" -> run_git action "pull", project "summon"'
+    '\n- "git push some in" -> run_git action "push", project "summon" (a misheard name, not part of the command)'
     '\n- "what haven\'t I committed" -> run_git action "status", project null'
 )
 
@@ -369,7 +369,7 @@ FIXES_TOOLS = (
     _tool("list_fixes", "Show the small code fixes that are running or waiting to be reviewed.", strict=False),
 )
 FIXES_EXAMPLES = (
-    '\n- "have Codex fix the typo in README in snip-to-cal" -> hand_off_fix task "fix the typo in README", project "snip-to-cal", agent "codex"'
+    '\n- "have Codex fix the typo in README in summon" -> hand_off_fix task "fix the typo in README", project "summon", agent "codex"'
     '\n- "get Opus to sort out the flaky timer in job tracker" -> hand_off_fix task "sort out the flaky timer", project "job-tracker", agent "opus"'
     '\n- "fix my quick notes so the sync button is below refresh" -> hand_off_fix task "move the sync button below refresh", project "quick-notes", agent null'
     '\n- "this header is cut off in job tracker, fix it" -> hand_off_fix task "this header is cut off, fix it", project "job-tracker", agent null'
@@ -416,7 +416,7 @@ Examples:
 - "put notepad on top" or "keep my notes above everything" -> pin_window on true
 - "move notepad to the top" or "put notepad on the top half" -> move_windows place "top"
 - "what VS Code windows do I have open" -> list_windows app "Visual Studio Code"
-- "move VS Code snip to cal to my second virtual desktop" -> move_windows moves [name "Visual Studio Code", window "snip-to-cal", place null, screen null, desktop "2"]
+- "move VS Code summon to my second virtual desktop" -> move_windows moves [name "Visual Studio Code", window "summon", place null, screen null, desktop "2"]
 - "bring Spotify here" -> move_windows moves [name "Spotify", place null, screen null, desktop "here"]
 - "what's on my other desktop" -> list_windows app null, desktop "other"
 - "take me to the third desktop" -> switch_desktop to "3"
@@ -574,7 +574,7 @@ _OPTIONAL_TOOL_SPECS = {
                    "Put credentials.json here and run calendar_events.py --auth.")
        for t in CALENDAR_TOOLS},
     **{t["name"]: (discord_chats.available, "Discord isn’t connected",
-                   "Install BetterDiscord, run discord_link.py --install, and enable JarvisLink.")
+                   "Install BetterDiscord, run discord_link.py --install, and enable SummonLink.")
        for t in DISCORD_TOOLS},
     **{t["name"]: (ai_usage.available, "No AI tools found",
                    "Installs automatically when Claude Code, Codex, or Antigravity is present.")

@@ -31,7 +31,7 @@ TOOLS = ("send_discord", "check_discord")     # what Haiku can pick, for words p
 
 VERY_CLOSE = 0.85   # the same, for a longer name when a shorter one is someone too
 
-NOT_PEOPLE = r"(?!(?:me|us|claude|codex|gemini|muse|arlo|haiku|jarvis)\b)"
+NOT_PEOPLE = r"(?!(?:me|us|claude|codex|gemini|muse|arlo|haiku|summon)\b)"
 PLEASE = r"(?:please\s+|can you\s+|could you\s+)?(?:on discord,?\s+)?"
 KIND = r"(?:discord\s+)?(?:message|dm|text)"
 SEND = [re.compile(rf"\s*{PLEASE}send\s+{NOT_PEOPLE}(?P<name>\S+(?:\s+\S+){{0,4}}?)\s+an?\s+{KIND}\b"
@@ -60,7 +60,7 @@ ENDS = re.compile(r"[.,:;!?]$")
 
 
 def configured() -> bool:
-    """Whether the JarvisLink BetterDiscord plugin is installed."""
+    """Whether the SummonLink BetterDiscord plugin is installed."""
     return discord_link.installed()
 
 

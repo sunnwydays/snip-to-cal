@@ -1,4 +1,4 @@
-"""Print the requests Jarvis couldn't do, failed at or was corrected on, oldest first, from bar.jsonl.
+"""Print the requests Summon couldn't do, failed at or was corrected on, oldest first, from bar.jsonl.
 
 python .claude/skills/build-missing/misses.py [since, e.g. 20261224]
 The output is private: show it in chat, never put it in a committed file.

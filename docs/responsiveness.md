@@ -108,7 +108,7 @@ Look in `bar.jsonl` first. A slow card you open twice a month isn't worth it.
 
 - A list you asked for earlier in the day opens as it was then, and corrects itself when Dash answers.
 - After you change a note, the next list is slow unless the bar has been open for a second or two first.
-- Asking right after Jarvis starts can still show a loading card.
+- Asking right after Summon starts can still show a loading card.
 
 ## Settings
 

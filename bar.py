@@ -2661,7 +2661,7 @@ class Bar:
             running = reminders.upcoming()
         except RuntimeError:
             return
-        tooltip = "\n".join(["Jarvis"] + [f"{left}  {r['text']}" for r, left in running])[:127]
+        tooltip = "\n".join(["Summon"] + [f"{left}  {r['text']}" for r, left in running])[:127]
         if tooltip != self.tooltip and self.on_timers:
             self.tooltip = tooltip
             self.on_timers(tooltip)

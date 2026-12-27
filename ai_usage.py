@@ -846,14 +846,14 @@ def tracker_is_running() -> bool:
 
 
 def claim_presence(status_dir: Path | None = None, sound_enabled: bool = True) -> bool:
-    """Publish Jarvis PID to _overlay.json so hooks don't double-play chimes. Yields to tracker."""
+    """Publish Summon PID to _overlay.json so hooks don't double-play chimes. Yields to tracker."""
     if tracker_is_running():
         return False
     root = Path(status_dir) if status_dir is not None else default_status_dir()
     payload = {
         "pid": os.getpid(),
         "sound_enabled": bool(sound_enabled),
-        "source": "jarvis",
+        "source": "summon",
         "updated_at_ms": int(time.time() * 1000),
     }
     try:
@@ -864,7 +864,7 @@ def claim_presence(status_dir: Path | None = None, sound_enabled: bool = True) -
 
 
 def clear_presence(status_dir: Path | None = None) -> None:
-    """Remove _overlay.json on exit only if Jarvis currently owns it."""
+    """Remove _overlay.json on exit only if Summon currently owns it."""
     root = Path(status_dir) if status_dir is not None else default_status_dir()
     p = root / "_overlay.json"
     try:

@@ -35,8 +35,8 @@ _DEFAULT_TZ = _detect_local_tz()
 
 
 def current_tz() -> str:
-    """Active IANA timezone: connectors.json calendar.tz, JARVIS_TZ, TZ, or the PC's local zone."""
-    for candidate in (connectors.config("calendar").get("tz"), os.environ.get("JARVIS_TZ"), os.environ.get("TZ")):
+    """Active IANA timezone: connectors.json calendar.tz, SUMMON_TZ, TZ, or the PC's local zone."""
+    for candidate in (connectors.config("calendar").get("tz"), os.environ.get("SUMMON_TZ"), os.environ.get("TZ")):
         if not candidate:
             continue
         name = str(candidate).strip()
@@ -239,7 +239,7 @@ def extract_events(png: bytes = None, text: str = None, request: str = None):
 def to_body(ev):
     title = ev["title"] if not ev.get("unsure") else "?? " + ev["title"]
     notes = "\n".join(x for x in [ev.get("notes"), ev.get("unsure") and f"Unsure: {ev['unsure']}",
-                                  "(added by Jarvis)"] if x)
+                                  "(added by Summon)"] if x)
     body = {
         "summary": title,
         "description": notes,

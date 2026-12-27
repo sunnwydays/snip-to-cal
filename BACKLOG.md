@@ -17,7 +17,7 @@ The [Muse bridge](docs/muse.md) already carries a question from Windows to a sig
 | Smarter tab management | Find a tab by content, close duplicates or save a course workspace | Start with URLs and titles. Reading page contents needs more access. Preview the tabs before closing any. |
 | Course updates | List Quercus deadlines, find lecture slides or summarize Piazza changes | Check available APIs and site permissions. Start with one course and link each result to its source. |
 | Watch for Done and changes | ?Tell me when this is done? or ?when my grade is posted? | Parked after missed completions and false alarms. [Saved implementation, tests and restart notes](docs/waiting.md). |
-| [Learn a repeated task](#teach-jarvis-by-demonstration) | “Find this week’s assignments” or “Download past exams for this course” | Teach the task on two courses, then try a third without writing new code. |
+| [Learn a repeated task](#teach-summon-by-demonstration) | “Find this week’s assignments” or “Download past exams for this course” | Teach the task on two courses, then try a third without writing new code. |
 
 Before expanding browser automation, identify which sites need access and what each can read or change. Prefer the smallest useful permission. Keep purchases, submissions and other consequential actions under explicit user control.
 
@@ -64,12 +64,12 @@ Talked through on December 26, 2026, and parked before any code. The design, the
 
 | Idea | What it could look like | First thing to prove |
 | --- | --- | --- |
-| Text Jarvis | Text a Telegram bot to start a small fix, get a file or add a note while away from the PC | A need that comes up often. The likely one is making code changes while out, so check whether Claude Code’s own phone access already covers it. |
+| Text Summon | Text a Telegram bot to start a small fix, get a file or add a note while away from the PC | A need that comes up often. The likely one is making code changes while out, so check whether Claude Code’s own phone access already covers it. |
 | Phone screenshot to calendar | Save a screenshot to a synced Google Drive folder and the event gets added, with Undo on a card | That the folder gets used. This doesn’t need the Telegram bot. |
 
-## Teach Jarvis by demonstration
+## Teach Summon by demonstration
 
-The goal is to teach Jarvis a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
+The goal is to teach Summon a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
 
 1. **Watch a demonstration.** Say “Record a workflow called find assignments.” Record the relevant page, controls, choices and expected result while recording is on. Use labels and links so moving a button doesn’t break the task. Skip passwords, sign-in codes and unrelated tabs.
 2. **Compare runs.** Demonstrate the same task for another course. Keep the common steps, identify inputs such as course and date range, and flag differences that might be optional. Let the user review the proposed recipe before saving it.
@@ -85,21 +85,21 @@ The goal is to teach Jarvis a new skill by doing the task yourself. Start in the
 
 ### Explore Playwright and Stagehand
 
-Start read-only on a synthetic course site. Demonstrate the assignment lookup twice, then try a third course with different labels. Can Jarvis show the right deadlines and source links, distinguish an empty week from a failed page and ask for help only at an ambiguous step?
+Start read-only on a synthetic course site. Demonstrate the assignment lookup twice, then try a third course with different labels. Can Summon show the right deadlines and source links, distinguish an empty week from a failed page and ask for help only at an ambiguous step?
 
 - **Playwright** can [record interactions as code](https://playwright.dev/docs/codegen). Turn a recording into a repeatable check with course and week as inputs. Use stable labels and explicit assertions. Comparing demonstrations and learning the variables are separate problems.
 - **Stagehand** can [suggest an action or extract structured information](https://docs.stagehand.dev/v3/first-steps/quickstart). Try one decision, such as distinguishing a past exam from its answer key. Verify the course, year and document type. Ask if the evidence is inconclusive.
 - **Replay and cost.** Compare plain Playwright with a first Stagehand run and a [cached action](https://docs.stagehand.dev/v3/best-practices/caching). Measure model calls and elapsed time. A saved action can point to a different document after a page changes, so check the result each time.
 - **Integration decision.** Compare both approaches with the working Brave extension. It reaches an existing signed-in tab on another desktop. A fresh Playwright profile is useful for testing but does not inherit that session. Keep the current Muse route independent while exploring.
 
-**Access.** A signed-in session supplies the user’s existing access. The extension still needs [site permission](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions) for each origin it operates on. Ask for access as sites are added. Use the [downloads API](https://developer.chrome.com/docs/extensions/reference/api/downloads) with its permission if Jarvis needs to track completion. Hand sign-ins and verification prompts back to the user.
+**Access.** A signed-in session supplies the user’s existing access. The extension still needs [site permission](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions) for each origin it operates on. Ask for access as sites are added. Use the [downloads API](https://developer.chrome.com/docs/extensions/reference/api/downloads) with its permission if Summon needs to track completion. Hand sign-ins and verification prompts back to the user.
 
 ## Voice and desktop
 
 - **Local speech.** Hold a key to talk without opening the bar. Compare a small Whisper model with Parakeet on the laptop’s i7-1260P, 16 GB of RAM and no NVIDIA GPU.
-- **“Hey Jarvis.”** After local speech works, try openWakeWord locally. Measure battery use before deciding whether to run only on AC power. The earlier 5–10% estimate was a guess.
+- **“Hey Summon.”** After local speech works, try openWakeWord locally. Measure battery use before deciding whether to run only on AC power. The earlier 5–10% estimate was a guess.
 - **Spoken replies.** Try one sentence with the result first.
-- **Mouse and keyboard control.** Circling what to click is built. Having Jarvis make the clicks is planned and parked in `plans/12-get-me-there.md` (Parts 2 and 3). Evaluate OpenAI Skydive before building it.
+- **Mouse and keyboard control.** Circling what to click is built. Having Summon make the clicks is planned and parked in `plans/12-get-me-there.md` (Parts 2 and 3). Evaluate OpenAI Skydive before building it.
 
 ## Windows
 
@@ -126,4 +126,4 @@ From a look at what Windows allows, on 2026-12-24. Brightness, app volumes, medi
 
 ## Mail
 
-Check unread mail on request or answer “When did my professor say the report is due?” Start with read-only access and links to the original messages. Decide what mail content can go to a model before adding summaries. This would be a direct Jarvis integration, separate from asking Arlo to use services connected to Muse.
+Check unread mail on request or answer “When did my professor say the report is due?” Start with read-only access and links to the original messages. Decide what mail content can go to a model before adding summaries. This would be a direct Summon integration, separate from asking Arlo to use services connected to Muse.

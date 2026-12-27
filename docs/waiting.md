@@ -1,6 +1,6 @@
 # Watch for Done is parked
 
-Sunny parked this on December 26, 2026. There was no recurring task worth building around, and missed or false alerts made it hard to trust. Codex and PowerShell were test cases. Leave general watching out of Jarvis until a specific need comes up.
+Sunny parked this on December 26, 2026. There was no recurring task worth building around, and missed or false alerts made it hard to trust. Codex and PowerShell were test cases. Leave general watching out of Summon until a specific need comes up.
 
 ## Recover the last working tree
 

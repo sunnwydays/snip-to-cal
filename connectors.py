@@ -102,7 +102,7 @@ def status() -> list[dict]:
         ("calendar", calendar_events.configured, calendar_events.available,
          r"Put Google OAuth credentials.json here and run .venv\Scripts\python calendar_events.py --auth"),
         ("discord", discord_chats.configured, discord_chats.available,
-         r"Install BetterDiscord, run .venv\Scripts\python discord_link.py --install, enable JarvisLink"),
+         r"Install BetterDiscord, run .venv\Scripts\python discord_link.py --install, enable SummonLink"),
         ("muse", muse.configured, muse.available,
          r"Load scripts/muse-probe in Brave and run .venv\Scripts\python muse.py --install <extension-id>"),
         ("ai_usage", ai_usage.configured, ai_usage.available,

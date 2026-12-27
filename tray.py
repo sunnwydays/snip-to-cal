@@ -34,7 +34,7 @@ from bar import Bar
 
 ROOT = Path(__file__).resolve().parent
 PYTHONW = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-STARTUP = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_STARTUP, None, 0)) / "JARVIS.lnk"
+STARTUP = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_STARTUP, None, 0)) / "Summon.lnk"
 
 
 def edit(path, empty):
@@ -58,7 +58,7 @@ def toggle_startup():
     link.TargetPath = str(PYTHONW)
     link.Arguments = f'"{ROOT / 'tray.py'}"'
     link.WorkingDirectory = str(ROOT)
-    link.IconLocation = str(ROOT / "jarvis.ico")
+    link.IconLocation = str(ROOT / "summon.ico")
     link.Save()
 
 
@@ -74,7 +74,7 @@ def wait_for(pid):
 def main():
     if sys.argv[1:2] == ["--after"]:
         wait_for(int(sys.argv[2]))
-    lock = win32event.CreateMutex(None, False, "snip-to-cal-tray")  # held until the app quits
+    lock = win32event.CreateMutex(None, False, "summon-tray")  # held until the app quits
     if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
         return
     load_dotenv(ROOT / ".env")
@@ -92,7 +92,7 @@ def main():
         icon.stop()
         bar.root.after(0, bar.root.destroy)
 
-    icon = pystray.Icon("snip-to-cal", Image.open(ROOT / "jarvis.ico"), "Jarvis", pystray.Menu(
+    icon = pystray.Icon("summon", Image.open(ROOT / "summon.ico"), "Summon", pystray.Menu(
         pystray.MenuItem("Open the bar", lambda: bar.root.after(0, bar.toggle), default=True),
         pystray.MenuItem("Edit", pystray.Menu(
             pystray.MenuItem("Connectors", lambda: edit(connectors.FILE, connectors.template_text())),

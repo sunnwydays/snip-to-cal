@@ -1,6 +1,6 @@
 """Try agents.py without the bar: fill in a question for an agent in VS Code. Never sends it.
 
-    python scripts/try_ask_agent.py "ask Claude in snip-to-cal why is this broken?" [--user-data-dir DIR]
+    python scripts/try_ask_agent.py "ask Claude in summon why is this broken?" [--user-data-dir DIR]
 """
 import argparse
 import sys

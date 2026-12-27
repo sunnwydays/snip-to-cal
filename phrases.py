@@ -26,9 +26,9 @@ BANK = {
     "Tabs and projects": [
         ("close this tab",),
         ("close all my YouTube tabs", "close the YouTube tab"),
-        ("open the snip to cal project", "open my snip to cal in VS Code"),
-        ("git status in snip to cal", "git pull snip to cal"),
-        ("open a terminal in snip to cal",),
+        ("open the summon project", "open my summon in VS Code"),
+        ("git status in summon", "git pull summon"),
+        ("open a terminal in summon",),
     ],
     "Files and web": [
         ("find my tax return", "find my resume"),
@@ -171,7 +171,7 @@ def pick(last=()):
         if area == "Tabs and projects":
             keep = []
             for f in features:
-                if ("snip to cal project" in f[0] or "terminal in" in f[0]) and not has_vscode:
+                if ("summon project" in f[0] or "terminal in" in f[0]) and not has_vscode:
                     continue
                 if "git status" in f[0] and not has_git:
                     continue
@@ -235,7 +235,7 @@ def pick(last=()):
     if fixes.available():
         bank["Small fixes"] = [
             ("show my fixes", "pending fixes"),
-            ("hand off a fix in snip-to-cal: fix typo in README",),
+            ("hand off a fix in summon: fix typo in README",),
         ]
     chosen = []
     for area in random.sample(list(bank), len(bank)):

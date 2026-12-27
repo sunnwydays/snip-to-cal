@@ -49,7 +49,7 @@ async function askInChat(question, url, tag, startBy) {
     return { error: "Clear the draft or attachments in Muse first." };
   }
 
-  const prompt = question + "\n\nFor the Jarvis display, put " + start +
+  const prompt = question + "\n\nFor the Summon display, put " + start +
     " on a line by itself before your answer and " + end + " on a line by itself after it.";
   if (textarea) {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, prompt);

@@ -25,7 +25,7 @@ import windows
 from actions import ASK_S, LOOK_S, MAX_FILES, MAX_LINES, Result
 
 TOOLS = {"run_git", "open_terminal"}
-NAMES = Path(__file__).resolve().parent / "project_names.json"     # misheard names: {"sniptical": "snip-to-cal"}
+NAMES = Path(__file__).resolve().parent / "project_names.json"     # misheard names: {"some in": "summon"}
 GIT = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
 LOCAL_S, NET_S, CHANGE_S = 20, 120, 300     # longest wait for git: on this PC, with GitHub, and while it changes files
 RECENT = 8                                  # commits listed by "git log"
@@ -81,7 +81,7 @@ def available() -> bool:
 
 
 def phrase(words):
-    """(tool, input) for "git pull", "push snip to cal" and the like, else None, which leaves it to Haiku."""
+    """(tool, input) for "git pull", "push summon" and the like, else None, which leaves it to Haiku."""
     if not available():
         return None
     words = re.sub(r"^get (?=(?:pull|push|status|fetch|log)\b)", "git ", words)     # how dictation hears it

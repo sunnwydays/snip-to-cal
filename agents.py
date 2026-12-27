@@ -107,7 +107,7 @@ def wants_screen(question):
 
 
 def _project_of(hwnd):
-    """The folder in a VS Code title: "bar.py - snip-to-cal - Visual Studio Code"."""
+    """The folder in a VS Code title: "bar.py - summon - Visual Studio Code"."""
     parts = win32gui.GetWindowText(hwnd).split(" - ")
     return re.sub(r" \(Workspace\)$", "", parts[-2]) if len(parts) > 1 else ""
 

@@ -1,4 +1,4 @@
-# Jarvis Muse for Brave
+# Summon Muse for Brave
 
 Load this directory unpacked in Brave. Keep the folder name stable because moving the directory can change the extension ID used by the Windows host.
 

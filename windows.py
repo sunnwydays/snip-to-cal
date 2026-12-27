@@ -99,7 +99,7 @@ def _program(app_id):
 
 
 def _plain(text):
-    """Letters and digits only, so "snip to cal" matches "snip_to_cal"."""
+    """Letters and digits only, so "my app" matches "my_app"."""
     return re.sub(r"[\W_]+", "", text.casefold())
 
 

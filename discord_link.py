@@ -1,4 +1,4 @@
-"""The local connection between Jarvis and its BetterDiscord plugin, scripts/discord/JarvisLink.plugin.js.
+"""The local connection between Summon and its BetterDiscord plugin, scripts/discord/SummonLink.plugin.js.
 
 A plugin can't be called from outside, so it calls us: it keeps one request open to a server on this PC, and the answer
 to that request is the next job. The result comes back in the plugin's next request. link.json tells the plugin the port
@@ -18,8 +18,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HOME = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "Discord"
-SOURCE = Path(__file__).resolve().parent / "scripts" / "discord" / "JarvisLink.plugin.js"
+HOME = Path(os.environ["LOCALAPPDATA"]) / "Summon" / "Discord"
+SOURCE = Path(__file__).resolve().parent / "scripts" / "discord" / "SummonLink.plugin.js"
 PLUGINS = Path(os.environ["APPDATA"]) / "BetterDiscord" / "plugins"
 HOLD_S = 25         # how long a request is kept open with nothing to do. The plugin gives up after 60
 CONNECT_S = 1.5     # the plugin is only away for a moment between two requests
@@ -91,7 +91,7 @@ class Link:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def allowed(self, headers):
-        return (hmac.compare_digest(headers.get("X-Jarvis-Key", "").encode(), self.key.encode())
+        return (hmac.compare_digest(headers.get("X-Summon-Key", "").encode(), self.key.encode())
                 and "Origin" not in headers and headers.get("Host") == f"127.0.0.1:{self.server.server_port}")
 
     def serve(self, handler):
@@ -174,12 +174,12 @@ ask = LINK.ask
 
 
 def installed() -> bool:
-    """Whether the JarvisLink BetterDiscord plugin is installed."""
+    """Whether the SummonLink BetterDiscord plugin is installed."""
     return (PLUGINS / SOURCE.name).is_file()
 
 
 def start():
-    """Called once by the tray. Jarvis works without Discord, so a problem here must not stop it."""
+    """Called once by the tray. Summon works without Discord, so a problem here must not stop it."""
     try:
         update_plugin()
         LINK.start()
@@ -202,4 +202,4 @@ if __name__ == "__main__":
     if not PLUGINS.exists():
         raise SystemExit("BetterDiscord isn't installed")
     update_plugin(first_time=True)
-    print("Installed. Turn on JarvisLink in Discord: Settings, BetterDiscord, Plugins.")
+    print("Installed. Turn on SummonLink in Discord: Settings, BetterDiscord, Plugins.")

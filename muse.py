@@ -1,4 +1,4 @@
-"""Text-only bridge between Jarvis and the Muse extension in Brave.
+"""Text-only bridge between Summon and the Muse extension in Brave.
 
 Brave starts this file as a Native Messaging host. The tray connects to that
 process over an authenticated local pipe. Only JSON bytes cross either link.
@@ -18,10 +18,10 @@ from pathlib import Path
 
 import connectors
 
-HOME = Path(os.environ["LOCALAPPDATA"]) / "Jarvis" / "Muse"
+HOME = Path(os.environ["LOCALAPPDATA"]) / "Summon" / "Muse"
 KEY = HOME / "pipe.key"
-HOST = "com.jarvis.muse"
-PIPE = r"\\.\pipe\jarvis-muse-" + os.environ["USERNAME"]
+HOST = "com.summon.muse"
+PIPE = r"\\.\pipe\summon-muse-" + os.environ["USERNAME"]
 ADDRESS = r"(?:ask\s+)?(?:muse|arlo)"
 BUSY = threading.Lock()
 UNCERTAIN = "Connection lost. Check Muse before asking again."
@@ -70,7 +70,7 @@ def exchange(wait=75, **data):
                 pass
             return {"error": UNCERTAIN}
     except (OSError, EOFError, AuthenticationError):
-        return {"error": "Open Brave and click the Jarvis Muse extension to reconnect."}
+        return {"error": "Open Brave and click the Summon Muse extension to reconnect."}
     finally:
         BUSY.release()
 
@@ -180,7 +180,7 @@ def install(extension_id):
     launcher.write_text(f'@echo off\n"{sys.executable}" "{Path(__file__).resolve()}" --host\n')
     manifest = HOME / "host.json"
     manifest.write_text(json.dumps({
-        "name": HOST, "description": "Jarvis Muse", "type": "stdio", "path": str(launcher),
+        "name": HOST, "description": "Summon Muse", "type": "stdio", "path": str(launcher),
         "allowed_origins": [f"chrome-extension://{extension_id}/"],
     }))
     path = rf"Software\Google\Chrome\NativeMessagingHosts\{HOST}"

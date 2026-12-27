@@ -1,6 +1,6 @@
 """Optional connector to hand off small code fixes to Claude, Codex or Antigravity in isolated git worktrees.
 
-Each fix runs in a detached worktree under %LOCALAPPDATA%\\Jarvis\\Fixes so your real working tree is never touched
+Each fix runs in a detached worktree under %LOCALAPPDATA%\\Summon\\Fixes so your real working tree is never touched
 while the agent runs. When it finishes, the popup says what changed in one line and offers to commit and push, commit,
 keep or discard the fix. A click on that line shows the diff. It checks with `git apply --check` before modifying your repo. Agents never commit
 or push: only a click on a button does, and only that fix's own files.
@@ -30,7 +30,7 @@ import windows
 from actions import ASK_S, LOOK_S, MAX_FILES, Link, Result, set_clipboard
 from glass import Main
 
-WORKTREES_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Jarvis" / "Fixes"
+WORKTREES_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Summon" / "Fixes"
 TIMEOUT_S = 3600        # only so a stuck agent doesn't run forever: its card has a Stop button
 MAX_DIFF_CHARS = 20000
 SUBJECT = 72            # letters in the line that says what changed, which is also the commit message
@@ -944,7 +944,7 @@ def hand_off(task: str, project=None, agent=None, said="", front=None, shot=None
         return Result("Small fixes are turned off", ["Enable them in connectors.json or install Claude, Codex or Antigravity."], ok=False)
     task = (task or "").strip()
     if not task:
-        return Result("What should I fix?", ["Say the task, e.g. “hand off a fix in snip-to-cal: fix typo in README”."], ok=False)
+        return Result("What should I fix?", ["Say the task, e.g. “hand off a fix in summon: fix typo in README”."], ok=False)
     try:
         agent_key, binary, model = choose_agent(agent)
     except ValueError as e:
@@ -1075,8 +1075,8 @@ def _project_first(rest: str):
 
 
 def _change(text: str):
-    """(task, project) for a change to a project they name, said without "fix": "change the pin in snip to cal",
-    "change snip to cal so ...", "make it so that ... in snip to cal", "in snip to cal, make ...". Else None.
+    """(task, project) for a change to a project they name, said without "fix": "change the pin in summon",
+    "change summon so ...", "make it so that ... in summon", "in summon, make ...". Else None.
     Other verbs, such as move, open, add and update, are left out: they can be about its window, lists or git."""
     text = re.sub(r"^just ", "", text.rstrip(" .!?"), flags=re.I)
 
@@ -1114,12 +1114,12 @@ def phrase(text: str):
         return None
     clean = " ".join((text or "").strip().split())
     low = re.sub(r"[.!?]+$", "", clean.lower().replace("’", "'")).strip()
-    low_trim = re.sub(r"^(?:(?:hey|ok|okay|please|jarvis|can you|could you) )+|(?: please)$", "", low).strip()
+    low_trim = re.sub(r"^(?:(?:hey|ok|okay|please|summon|can you|could you) )+|(?: please)$", "", low).strip()
     if re.fullmatch(r"(?:show(?: me)?(?: my)? fixes|what fixes are (?:running|pending|ready)|pending fixes|my fixes|list fixes)", low_trim):
         return "list_fixes", {}
 
     # Preserve original casing for the task text by matching case-insensitively on a lightly trimmed copy.
-    trimmed = re.sub(r"^(?:(?:hey|ok|okay|please|jarvis|can you|could you)[\s,]+)+", "", clean, flags=re.I).strip()
+    trimmed = re.sub(r"^(?:(?:hey|ok|okay|please|summon|can you|could you)[\s,]+)+", "", clean, flags=re.I).strip()
     trimmed = re.sub(r"\s+please[.!?]*$", "", trimmed, flags=re.I).strip()
 
     # "with cloud" can be part of the task, so only a model's name counts after "with"

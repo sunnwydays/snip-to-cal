@@ -1,4 +1,4 @@
-# Jarvis
+# Summon
 
 A Windows tray app. Press Alt+Space in any window, say or type what you want, and a small card says what happened: open an app, find a file, add an event from the screen to Google Calendar, set a reminder, look something up.
 
@@ -14,7 +14,7 @@ A Windows tray app. Press Alt+Space in any window, say or type what you want, an
 
 ## Setup (Windows only)
 
-Jarvis works out of the box with no API keys or extra apps. Optional integrations (Haiku routing, Everything Search, Google Calendar, Dash, Discord, Muse, AI usage, VS Code/Git, small fixes, Bambu printer, and Vosk/Wispr Flow voice) auto-enable when set up and stay hidden otherwise.
+Summon works out of the box with no API keys or extra apps. Optional integrations (Haiku routing, Everything Search, Google Calendar, Dash, Discord, Muse, AI usage, VS Code/Git, small fixes, Bambu printer, and Vosk/Wispr Flow voice) auto-enable when set up and stay hidden otherwise.
 
 1. `py -3.12 -m venv .venv`
 2. `.venv\Scripts\pip install -r requirements.txt`
