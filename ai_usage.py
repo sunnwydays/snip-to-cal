@@ -46,7 +46,7 @@ DEFAULT_CLAUDE_CONFIG = {
         "5h": None,
         "7d": 1797210000,
         "weekly_fixed": True,
-        "daily_5h_triggers": ["05:05", "10:15", "15:25"],
+        "daily_5h_triggers": ["05:05", "10:15", "15:25", "20:35"],
     },
 }
 
