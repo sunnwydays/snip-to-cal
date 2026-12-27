@@ -30,11 +30,15 @@ TIMEOUT_S = 300
 MAX_DIFF_CHARS = 20000
 AGENTS = ("claude", "codex", "antigravity")
 LABELS = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
+# Claude's model, unless you ask for Opus. Full names: an older CLI takes "sonnet" and "opus" to mean older models
+MODEL, OPUS, EFFORT = "claude-sonnet-5-6", "claude-opus-5-6", "medium"
 ALIASES = {
     "claude": "claude", "claud": "claude", "cloud": "claude", "claude code": "claude",
     "codex": "codex", "codecs": "codex",
     "antigravity": "antigravity", "anti gravity": "antigravity", "anti-gravity": "antigravity", "gemini": "antigravity",
+    "sonnet": "claude", "claude sonnet": "claude", "opus": "opus", "claude opus": "opus",     # Claude on another model
 }
+_AGENT = "|".join(re.escape(a) for a in sorted(ALIASES, key=len, reverse=True))     # as you might say it
 TOOLS = {"hand_off_fix", "list_fixes"}
 
 
@@ -87,27 +91,34 @@ def available() -> bool:
 
 
 def choose_agent(requested=None):
-    """Return (agent_key, binary_path). Raises ValueError with a plain message if unavailable."""
+    """Return (agent_key, binary_path, model). Raises ValueError with a plain message if unavailable.
+    model is "" for a CLI that keeps to its own settings."""
     raw = (requested or "").strip()
     if raw:
         key = ALIASES.get(raw.lower())
         if not key:
             raise ValueError(f"Unknown coding agent “{raw}”. Try Claude, Codex or Antigravity.")
+        key, model = _model_of(key)
         binary = find_binary(key)
         if not binary:
             raise ValueError(f"{LABELS[key]} CLI isn’t installed.")
-        return key, binary
+        return key, binary, model
     default = str(connectors.config("fixes").get("agent") or "").strip().lower()
     if default:
-        key = ALIASES.get(default, default)
+        key, model = _model_of(ALIASES.get(default, default))
         binary = find_binary(key) if key in AGENTS else None
         if binary:
-            return key, binary
+            return key, binary, model
     for key in AGENTS:
         binary = find_binary(key)
         if binary:
-            return key, binary
+            return key, binary, _model_of(key)[1]
     raise ValueError("No coding agent CLI found (Claude, Codex or Antigravity).")
+
+
+def _model_of(key):
+    """(the CLI, its model) for one of ALIASES. Codex and Antigravity use what they are set to."""
+    return ("claude", OPUS) if key == "opus" else (key, MODEL if key == "claude" else "")
 
 
 # ---------------------------------------------------------------- git worktrees & safe patches
@@ -280,11 +291,13 @@ def _build_prompt(repo_name: str, task: str) -> str:
     )
 
 
-def _build_cmd(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str):
+def _build_cmd(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str, model: str = ""):
     """Return (cmd_list, stdin_text_or_None, out_file_or_None, extra_files)."""
     WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
     if agent == "claude":
         cmd = [binary, "--print", "--output-format", "text", "--permission-mode", "acceptEdits", "--no-session-persistence"]
+        if model:
+            cmd += ["--model", model, "--effort", EFFORT]
         return cmd, prompt, None, ()
     if agent == "codex":
         out_file = WORKTREES_DIR / f"{fix_id}.last.txt"
@@ -303,9 +316,9 @@ def _last_sentence(text: str, limit: int = 180) -> str:
 
 
 def _run_agent(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str,
-               cancel_event: threading.Event, on_proc=None):
+               cancel_event: threading.Event, on_proc=None, model: str = ""):
     """Run the selected coding CLI in wt_path. Returns (returncode, summary, timed_out, extra_files)."""
-    cmd, stdin_text, out_file, extra_files = _build_cmd(agent, binary, wt_path, fix_id, prompt)
+    cmd, stdin_text, out_file, extra_files = _build_cmd(agent, binary, wt_path, fix_id, prompt, model)
     proc = subprocess.Popen(
         cmd,
         cwd=str(wt_path),
@@ -486,7 +499,8 @@ class FixWatch:
     opens = "Open copy"
     pickable = False
 
-    def __init__(self, repo: Path, task: str, agent: str, binary: str, wt_path: Path, base_sha: str, fix_id: str):
+    def __init__(self, repo: Path, task: str, agent: str, binary: str, wt_path: Path, base_sha: str, fix_id: str,
+                 model: str = ""):
         import watch
         self._watch = watch
         self.id = fix_id
@@ -494,10 +508,12 @@ class FixWatch:
         self.task = task.strip()
         self.agent = agent
         self.binary = binary
+        self.model = model
         self.wt_path = wt_path
         self.base_sha = base_sha
-        self.name = f"{LABELS[agent]} on {repo.name}"
-        self.also = f"fix small fix code fix {repo.name.lower()} {agent}"
+        who = "Opus" if model == OPUS else LABELS[agent]
+        self.name = f"{who} on {repo.name}"
+        self.also = f"fix small fix code fix {repo.name.lower()} {agent} {who.lower()}"
         self.same = None
         self.began = time.time()
         self.progress = "0s"
@@ -583,7 +599,8 @@ class FixWatch:
         prompt = _build_prompt(self.repo.name, self.task)
         try:
             rc, summary, timed_out, extra_files = _run_agent(
-                self.agent, self.binary, self.wt_path, self.id, prompt, self._cancel, on_proc=self._set_proc
+                self.agent, self.binary, self.wt_path, self.id, prompt, self._cancel, on_proc=self._set_proc,
+                model=self.model,
             )
             self._extra_files = extra_files
         except Exception as e:
@@ -670,14 +687,14 @@ class FixWatch:
             )
 
 
-def _start_in(repo: Path, task: str, agent_key: str, binary: str) -> Result:
+def _start_in(repo: Path, task: str, agent_key: str, binary: str, model: str = "") -> Result:
     import watch
     fix_id = uuid.uuid4().hex[:8]
     try:
         wt_path, base_sha = create_worktree(repo, fix_id)
     except Exception as e:
         return Result(f"Couldn’t start fix in {repo.name}", [str(e)[:240]], ok=False)
-    fw = FixWatch(repo, task, agent_key, binary, wt_path, base_sha, fix_id)
+    fw = FixWatch(repo, task, agent_key, binary, wt_path, base_sha, fix_id, model)
     res = watch._started(fw)
     res.logged = f"Handed off a fix to {LABELS[agent_key]}"
     return res
@@ -691,12 +708,12 @@ def hand_off(task: str, project=None, agent=None, said="", front=None) -> Result
     if not task:
         return Result("What should I fix?", ["Say the task, e.g. “hand off a fix in snip-to-cal: fix typo in README”."], ok=False)
     try:
-        agent_key, binary = choose_agent(agent)
+        agent_key, binary, model = choose_agent(agent)
     except ValueError as e:
         return Result(str(e), ok=False)
     if not project:
         project = _find_project_in_text(said or task)
-    return repos._which(project, front, said, "Fix in", lambda folder: _start_in(folder, task, agent_key, binary), git=True)
+    return repos._which(project, front, said, "Fix in", lambda folder: _start_in(folder, task, agent_key, binary, model), git=True)
 
 
 def list_fixes() -> Result:
@@ -807,10 +824,17 @@ def phrase(text: str):
     if m and m["task"].strip():
         return "hand_off_fix", {"task": m["task"].strip(), "project": m["proj"].strip() if m["proj"] else None, "agent": None}
 
-    m = re.fullmatch(r"(?:have|get) (?P<agent>claude|claud|cloud|codex|codecs|antigravity|anti[- ]?gravity|gemini) (?:to )?"
+    # "with cloud" can be part of the task, so only a model's name counts after "with"
+    m = re.fullmatch(rf"(?P<rest>.+?),? (?:with (?P<model>(?:claude )?(?:opus|sonnet))|using (?P<agent>{_AGENT}))[.!?]*", trimmed, re.I)
+    if m:
+        found = phrase(m["rest"])
+        if found and found[0] == "hand_off_fix" and not found[1]["agent"]:
+            return "hand_off_fix", {**found[1], "agent": ALIASES[(m["model"] or m["agent"]).lower()]}
+
+    m = re.fullmatch(rf"(?:have|get|use|let) (?P<agent>{_AGENT}) (?:to )?"
                      r"(?P<verb>fix|change|update|edit|clean up|refactor|rename|remove|add) (?P<rest>.+)", trimmed, re.I)
     if m:
-        agent_key = ALIASES.get(re.sub(r"[- ]", " ", m["agent"].lower()))
+        agent_key = ALIASES[m["agent"].lower()]
         rest_task, proj = _split_project(m["rest"])
         task = f"{m['verb']} {rest_task}".strip() if rest_task else ""
         if task:
