@@ -2251,7 +2251,8 @@ class Bar:
                     if i:
                         card.separator()
                     card.label(title, bold=True)
-                    card.label(detail, fg=DIM)
+                    card.label(detail, fg=DIM, on_click=(lambda fn=detail.fn: press(fn, "Diff"))
+                               if isinstance(detail, actions.Link) else None)
                     if warning:
                         card.label("Which one?" if buttons else "Please check · " + warning, fg=DIM, size=CAPTION_SIZE)
                     if buttons:

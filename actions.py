@@ -52,6 +52,15 @@ LOOK_S = 10             # a card to look over, like the schedule. Hovering or pi
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
+class Link(str):
+    """Text on a card that is a button too: fn() is what a click on it does."""
+
+    def __new__(cls, text, fn):
+        link = super().__new__(cls, text)
+        link.fn = fn
+        return link
+
+
 class Head(str):
     """An item that is a heading for the ones under it."""
 

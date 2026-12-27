@@ -288,12 +288,12 @@ Optional connector for handing off small code fixes to Claude, Codex or Antigrav
 - **Circle what you mean:** when your words point at the screen ("this", "here", "looks", "let me circle it"), it freezes as it was when you pressed the hotkey, so a menu that has closed since is still there. Circle one or more things; it sends 1.5 seconds after you stop. A click sends the picture without a circle. Esc or a right click cancels the fix. Without such words it starts straight away, with no picture.
 - **What the agent sees:** the window that was in front, once clean and once with your circles, and where they are. If you circle something outside that window, the whole screen. The pictures go to that agent's company, and are deleted from this PC as soon as it is done.
 - **Model:** Claude does it unless you name another agent, on Sonnet 5.6 at medium effort. "Have Opus fix ..." or "... with Opus" uses Opus 5.6, also at medium. Codex and Antigravity use their own settings. The names are at the top of `fixes.py`.
-- **Review first:** when it finishes, the popup says what changed in one line, which is also the commit message, and anything the agent wasn't sure of. Click the size, such as "1 file, +3 −1", for the diff under the agent's own explanation.
-- **Buttons:** **Commit & push**, **Commit**, and behind **•••** **Keep** (leaves it uncommitted), **Diff** and **Throw away**. The blue one is always one that should work now:
-  - A push sends every commit GitHub doesn't have, so it says "+2 earlier" if some of yours would go too. If there are more by the time you click, it commits and asks first.
+- **Review first:** when it finishes, the popup says what changed in one line, which is also the commit message, and anything the agent wasn't sure of. Click that line, or the "1 file, +3 −1" under it, for the diff under the agent's own explanation.
+- **Buttons:** **Commit & push**, **Commit**, and behind **•••** **Keep** (leaves it uncommitted) and **Discard**. The blue one is always one that should work now:
+  - A push sends every commit GitHub doesn't have, so it says "(+2)" if two others would go too. If there are more by the time you click, it commits and asks first.
   - It is **Commit** when the branch can't be pushed: it isn't on GitHub yet, or GitHub had newer commits at the last fetch.
   - It is **Keep** when you have your own uncommitted edits in the same file, aren't on a branch, or a merge is under way.
-  - It is **Diff** when the agent stopped early or ran out of time.
+  - It is **Open copy** when the agent stopped early or ran for an hour, which is the limit. The card has a **Stop** button until then.
 - **Safe with your work:** it checks with `git apply --check` before modifying your repo and refuses on conflicts without touching your files. A commit holds only the fix's files, not what else you changed or staged. Your hooks run; if one refuses, the fix is kept uncommitted. Nothing force pushes. The agent itself never commits or pushes.
 - **Undo** takes back a kept or committed fix, until it is on GitHub or has commits after it.
 - **After a restart:** unfinished running workers are stopped when Jarvis quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.

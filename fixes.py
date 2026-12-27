@@ -2,7 +2,7 @@
 
 Each fix runs in a detached worktree under %LOCALAPPDATA%\\Jarvis\\Fixes so your real working tree is never touched
 while the agent runs. When it finishes, the popup says what changed in one line and offers to commit and push, commit,
-keep, look at or throw away the fix. It checks with `git apply --check` before modifying your repo. Agents never commit
+keep or discard the fix. A click on that line shows the diff. It checks with `git apply --check` before modifying your repo. Agents never commit
 or push: only a click on a button does, and only that fix's own files.
 
 When your words point at the screen, you circle what you mean first (pen.py), and the agent gets that picture. The
@@ -27,11 +27,11 @@ import agents
 import connectors
 import repos
 import windows
-from actions import ASK_S, LOOK_S, MAX_FILES, Result, set_clipboard
+from actions import ASK_S, LOOK_S, MAX_FILES, Link, Result, set_clipboard
 from glass import Main
 
 WORKTREES_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Jarvis" / "Fixes"
-TIMEOUT_S = 300
+TIMEOUT_S = 3600        # only so a stuck agent doesn't run forever: its card has a Stop button
 MAX_DIFF_CHARS = 20000
 SUBJECT = 72            # letters in the line that says what changed, which is also the commit message
 AGENTS = ("claude", "codex", "antigravity")
@@ -518,18 +518,17 @@ def _ready(repo: Path, files: list):
 def _offer(meta: dict, watch_obj=None):
     """(the buttons to show, the ones behind "•••"). The likeliest comes first, and is one that should work right now."""
     keep = ("Keep", lambda: keep_fix(meta, watch_obj))
-    diff = ("Diff", lambda: show_diff(meta, watch_obj))
-    throw = ("Throw away", lambda: discard_fix(meta, watch_obj))
+    discard = ("Discard", lambda: discard_fix(meta, watch_obj))
     if meta.get("partial"):
-        return [(Main(diff[0]), diff[1]), ("Open copy", lambda: _open_folder_in_code(Path(meta["wt_path"]))), throw], []
+        return [(Main("Open copy"), lambda: _open_folder_in_code(Path(meta["wt_path"]))), discard], []
     why_not, others = _ready(Path(meta["repo"]), meta.get("files") or [])
     if why_not:
-        return [(Main(keep[0]), keep[1]), diff, throw], []
+        return [(Main(keep[0]), keep[1]), discard], []
     commit = lambda: commit_fix(meta, watch_obj)
     if others is None:
-        return [(Main("Commit"), commit)], [keep, diff, throw]
-    label = f"Commit & push (+{others} earlier)" if others else "Commit & push"
-    return [(Main(label), lambda: commit_fix(meta, watch_obj, push=True, others=others)), ("Commit", commit)], [keep, diff, throw]
+        return [(Main("Commit"), commit)], [keep, discard]
+    label = f"Commit & push (+{others})" if others else "Commit & push"
+    return [(Main(label), lambda: commit_fix(meta, watch_obj, push=True, others=others)), ("Commit", commit)], [keep, discard]
 
 
 def _apply_fix(meta: dict, watch_obj=None):
@@ -555,7 +554,7 @@ def _apply_fix(meta: dict, watch_obj=None):
             ok=False,
             seconds=ASK_S,
             buttons=[("Open copy in VS Code", lambda: _open_folder_in_code(wt_path)),
-                     ("Throw away", lambda: discard_fix(meta, watch_obj))],
+                     ("Discard", lambda: discard_fix(meta, watch_obj))],
         ))
     remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
     if watch_obj:
@@ -632,7 +631,7 @@ def _push_button(repo: Path, waiting: int):
 
 @_one_at_a_time
 def commit_fix(meta: dict, watch_obj=None, push=False, others=0) -> Result:
-    """Keep the fix and commit just its files, then push if asked. others is how many earlier commits the button said
+    """Keep the fix and commit just its files, then push if asked. others is how many other commits the button said
     would go too: if there are more by now, it asks first."""
     repo = Path(meta["repo"])
     files = collect_diff(Path(meta["wt_path"]), meta["base_sha"])[2] if Path(meta["wt_path"]).is_dir() else []
@@ -661,7 +660,7 @@ def commit_fix(meta: dict, watch_obj=None, push=False, others=0) -> Result:
                       seconds=ASK_S, buttons=sent.buttons, row=sent.row, undo=undo, changed=changed)
     lines = [subject, size]
     if push:
-        lines = [subject, f"{waiting - 1} earlier commits would go to GitHub too." if waiting else "Its branch can’t be pushed right now."]
+        lines = [subject, f"{repos._count(waiting - 1, 'other commit')} would go to GitHub too." if waiting else "Its branch can’t be pushed right now."]
     return Result(f"Committed in {repo.name}", lines, seconds=LOOK_S, undo=undo, changed=changed,
                   buttons=[_push_button(repo, waiting)] if waiting else [])
 
@@ -688,12 +687,12 @@ def show_diff(meta: dict, watch_obj=None) -> Result:
     copy_diff = "Copy diff", lambda: _copy_diff(text_diff[:MAX_DIFF_CHARS])
     if meta.get("partial"):
         buttons, more = [("Keep", lambda: keep_fix(meta, watch_obj)), open_copy,
-                         ("Throw away", lambda: discard_fix(meta, watch_obj))], [copy_diff]
+                         ("Discard", lambda: discard_fix(meta, watch_obj))], [copy_diff]
     else:
         buttons, more = _offer(meta, watch_obj)
-        rest = [b for b in (*buttons, *more) if b[0] != "Diff"]     # this is it
-        n = len(buttons) if more else 1
-        buttons, more = rest[:n], [*rest[n:], open_copy, copy_diff]
+        if not more:
+            buttons, more = buttons[:1], buttons[1:]
+        more = [*more, open_copy, copy_diff]
     return Result(
         f"Diff · {repo.name}",
         lines=lines,
@@ -713,7 +712,7 @@ def discard_fix(meta: dict, watch_obj=None) -> Result:
     remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
     if watch_obj:
         watch_obj.heard()
-    return Result("Threw away fix", [repo.name], seconds=3)
+    return Result("Discarded fix", [repo.name], seconds=3)
 
 
 class FixWatch:
@@ -915,6 +914,7 @@ class FixWatch:
                 good=False,
                 final=True,
                 buttons=buttons,
+                aside=(f"{_size(stat, files)} ›", lambda: show_diff(meta, self)),
             )
 
 
@@ -978,8 +978,9 @@ def list_fixes() -> Result:
         size = _size(meta.get("stat", ""), meta.get("files", []))
         buttons, more = _offer(meta)
         if more:        # the diff has the rest of them
-            buttons = [*buttons, ("Diff", lambda m=meta: show_diff(m))]
-        entries.append((title, " · ".join(filter(None, (meta.get("summary"), size))), None, buttons))
+            buttons = [*buttons, ("Discard", lambda m=meta: discard_fix(m))]
+        detail = Link(" · ".join(filter(None, (meta.get("summary"), f"{size} ›"))), lambda m=meta: show_diff(m))
+        entries.append((title, detail, None, buttons))
     more = [f"+ {len(pending) - MAX_FILES} more"] if len(pending) > MAX_FILES else []
     return Result("Pending fixes", lines=more, entries=entries, seconds=30, row=True)
 

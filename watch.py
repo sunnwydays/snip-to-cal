@@ -20,7 +20,7 @@ class News:
     picture: object = None
     buttons: list = None    # optional [(label, fn)] replacing the default popup buttons
     more: list = None       # the ones you need less, behind "•••"
-    aside: tuple = None     # (small text under the line, what a click on it does)
+    aside: tuple = None     # (small text under the line, what a click on either does)
     warn: str = ""          # something to know before you press a button
 
 

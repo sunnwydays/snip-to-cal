@@ -131,15 +131,17 @@ class WatchCards:
                     card.separator()
                 news = w.news
                 card.label(news.title, bold=True)
-                if news.line and news.aside:
-                    card.label(news.line)
+                if news.aside:
+                    text, fn = news.aside
+                    more = lambda fn=fn, w=w: self._custom(w, "Diff", fn)
+                if news.line and news.aside and news.good:
+                    card.label(news.line, on_click=more)
                 elif news.line:
                     card.label(news.line, fg=DIM if news.good else WARN, size=CAPTION_SIZE)
                 if news.warn:
                     card.label(news.warn, fg=WARN, size=CAPTION_SIZE)
                 if news.aside:
-                    text, fn = news.aside
-                    card.label(text, fg=DIM, size=CAPTION_SIZE, on_click=lambda fn=fn, w=w: self._custom(w, "Diff", fn))
+                    card.label(text, fg=DIM, size=CAPTION_SIZE, on_click=more)
                 go = lambda w=w: self._open(w)
                 if news.picture:
                     card.buttons([(_whole(news.picture), go)])
