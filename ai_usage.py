@@ -1248,6 +1248,15 @@ def _filter_and_enrich_ag(alerts: list[dict], ag_db_paths: list[Path] | tuple[Pa
     return out
 
 
+def _current_name(project: str, cwd: str) -> str:
+    """The project's name now. A chat started before its folder was renamed keeps reporting the old one, so when that
+    folder is gone, look the old name up in project_names.json."""
+    if not cwd or os.path.isdir(cwd):
+        return project
+    import repos        # it imports actions, which imports this file
+    return repos._names().get(windows._plain(project), project)
+
+
 def read_alerts(
     dismissed: dict[str, int] | None = None,
     *,
@@ -1320,7 +1329,7 @@ def read_alerts(
             "source": str(raw.get("source") or "").strip(),
             "conversation_id": conv_id,
             "cwd": str(raw.get("cwd") or "").strip(),
-            "project": str(raw.get("project") or "").strip() or default_proj,
+            "project": _current_name(str(raw.get("project") or "").strip(), str(raw.get("cwd") or "").strip()) or default_proj,
             "title": str(raw.get("title") or "").strip(),
             "status": status,
             "message": str(raw.get("message") or "").strip(),

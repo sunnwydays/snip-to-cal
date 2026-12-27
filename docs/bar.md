@@ -253,7 +253,7 @@ Only Chrome, Brave, Edge, Firefox, Vivaldi and Opera tabs can be named, and only
 
 Only plain pull, push, fetch, status and log run by themselves. Any other command, such as a commit, an install or a new branch, is typed into a new Windows Terminal window (PowerShell) and waits for your Enter.
 
-- **Which project:** the one you name, or the VS Code window you were in when you opened the bar. It knows folders that have been open in VS Code. If the name was misheard or Haiku guessed it, a button asks first. Picking the project for a misheard name saves it in `project_names.json`, so it won't ask again.
+- **Which project:** the one you name, or the VS Code window you were in when you opened the bar. It knows folders that have been open in VS Code. If the name was misheard or Haiku guessed it, a button asks first. Picking the project for a misheard name saves it in `project_names.json`, so it won't ask again. Alerts from chats started before a project folder was renamed use the same file to find its new name.
 - **Pull** only adds GitHub's commits on top of yours. If it would overwrite work you haven't committed, nothing changes and the card lists the files. "Undo" takes a pull back, unless you've since changed the same files or committed.
 - **When you and GitHub both have new commits**, it tries the merge without touching your files. If it would conflict, the card lists the files with **Open in VS Code**. If not, **Merge them** does it.
 - **Push** never forces and can't be undone. It pushes the current branch, only to the branch of the same name.
