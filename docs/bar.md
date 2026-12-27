@@ -384,7 +384,7 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `gm` | "maps", "google maps" | [Google Maps](#google-maps): "to Union by transit" is a route, and anything else is a place |
 | `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
 | `d` | "discord", "dm" | [Discord](#discord): Enter shows anything new. A name shows what's new from them, and a name and a message sends it, with the same popup |
-| `f` | "files" | Finds files by name, listing matches as you type |
+| `f` | "files" | Finds files and folders by name, listing matches as you type |
 
 - Before you type, the bottom line shows each one with its letters in blue inside the name: the Y and T of YouTube. Google is listed as **Search**. If the letters aren't in the name, they get a small key in front.
 - Clicking a shortcut before you type turns it on too, and you can then speak the rest.

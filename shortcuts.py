@@ -41,7 +41,7 @@ class Shortcut:
     def label(self):
         if self.chat:
             return self.chat["title"]
-        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "maps": "Google Maps", "find": "Find files",
+        return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "maps": "Google Maps", "find": "Files and folders",
                 "muse": "Ask Muse", "discord": "Discord"}[self.kind]
 
     @property
@@ -88,7 +88,7 @@ class Shortcut:
         if self.kind == "add_to" and text.lower() == "list":
             return f"Show the {self.name} list"
         return {"add_to": f"Add “{text}” to {self.name}", "url": f"Search {self.name} for “{text}”",
-                "find": f"Find files named “{text}”"}[self.kind]
+                "find": f"Find files and folders named “{text}”"}[self.kind]
 
     def said(self, text):
         """The same request in words, for the log. Choosing it again under Recent sends these."""

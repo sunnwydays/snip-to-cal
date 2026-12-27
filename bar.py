@@ -1552,7 +1552,7 @@ class Bar:
         threading.Thread(target=work, daemon=True).start()
 
     def add_files(self, found, typed):
-        """Put files above the last row (web search), keeping the selection on the same row. With "Find files" on,
+        """Put files above the last row (web search), keeping the selection on the same row. With "Files and folders" on,
         they come first and Enter opens the top one."""
         if typed != self.typed or self.waiting or not self.pill_lw.shown:
             return
