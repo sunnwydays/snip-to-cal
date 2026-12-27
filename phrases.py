@@ -56,6 +56,7 @@ BANK = {
     "Sound and PC": [
         ("volume up", "mute"),
         ("pause", "next song"),
+        ("pause my YouTube Music", "pause the video", "resume my music"),
         ("volume 30", "set the volume to 50"),
         ("volume mixer", "what's making noise", "which apps are playing sound"),
         ("mute YouTube", "YouTube volume 30"),

@@ -88,13 +88,15 @@ The question limit is 8,000 characters. The reader accepts a nonempty reply up t
 
 ## What stays local
 
-The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on every site (questions only go to `https://muse.ai/*`; the rest is for [video speed](#video-speed)), Native Messaging and the debugger. Brave can't limit the debugger permission to one site, but the worker only attaches it to the Muse tab. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
+The [extension manifest](../scripts/muse-probe/manifest.json) grants scripting access on every site (questions only go to `https://muse.ai/*`; the rest is for [video speed and pausing one tab](#video-speed)), Native Messaging and the debugger. Brave can't limit the debugger permission to one site, but the worker only attaches it to the Muse tab. The host registration allows the installed extension ID. The named pipe uses a per-user key and needs no listening web server.
 
 The bridge sends question text and the formatting instruction. It attaches no screenshot or clipboard contents. Summon excludes the handoff from normal request history, so **again** skips it. Card button clicks can still be logged. Muse keeps its own conversation, including the markers. Treat anything you type as information you are sharing with Muse.
 
 ## Video speed
 
 The same extension reads and sets the speed of what is playing in Brave, for the [media card](bar.md#what-is-playing). `muse.video_speed` sends the title Windows gives for it. The worker looks for tabs with that title, then in tabs that are active or making sound, for a page that names it as playing. In that tab it picks the main video or sound, including ones in embedded frames, and sets the speed on it. It leaves other tabs as they are.
+
+It also plays or pauses one tab, for "pause my YouTube Music". `muse.play_pause` sends the name, and the worker finds the tab by its site, or by words in its title.
 
 This is why the extension has access to every site. The script only looks at the page's title, what it says it is playing, and its video and audio elements. An extension loaded before this was added needs a reload.
 

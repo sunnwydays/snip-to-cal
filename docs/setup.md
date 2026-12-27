@@ -72,7 +72,7 @@ Use `true` or `false` to force any connector on or off. Leaving a connector out 
 | `ai_usage` | 5-hour/7-day quota rings and corner agent done/needs-input alerts | Claude Code, Codex, or Antigravity is installed |
 | `fixes` | Small code fixes in isolated git worktrees with review popup | Git and at least one coding CLI are installed |
 | `discord` | Send and check Discord messages via BetterDiscord (`d` shortcut) | `SummonLink.plugin.js` is installed in BetterDiscord |
-| `muse` | Send questions to Muse/Arlo in Brave (`m` shortcut) and browser video speed | Muse Native Messaging host and `pipe.key` exist |
+| `muse` | Send questions to Muse/Arlo in Brave (`m` shortcut) browser video speed, and pausing one tab of several | Muse Native Messaging host and `pipe.key` exist |
 | `dash` | Read/add/tick off Dash notes and view schedule (`t`/`b` shortcuts, **Today**/**Todo** chips) | `DASH_API_KEY` is in `.env` |
 | `printer` | Read-only Bambu Lab 3D printer status and finish notifications | Paired in Bambu Studio or configured in `connectors.json` / env |
 

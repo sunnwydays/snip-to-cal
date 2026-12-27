@@ -55,7 +55,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "volume mixer", "what's making noise" | Lists [each app's volume](#app-volumes); click one to mute it | No for these forms |
 | "mute Discord", "Brave volume 30", "turn Spotify down" | Changes [that app only](#app-volumes) | No for an app's name |
 | "brightness 40", "dim my left monitor", "what's my brightness" | Sets or shows [screen brightness](#brightness) | No for these forms |
-| "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
+| "what's playing", "go back 30 seconds", "go to 5:30", "pause Spotify", "pause my YouTube Music" | Shows and controls [what's playing](#what-is-playing) | No for these forms |
 | "1.5x speed", "speed 2", "normal speed", "double speed", "faster", "slow down" | Sets the [speed](#what-is-playing) of what plays in the browser. The words can be in any order. "Faster" and "slower" go by 0.25 | No for these forms |
 | "go to the video", "switch to the music", "show me the video" | Goes to the window or tab that is playing | No for these forms |
 | "PC stats", "what's using my RAM", "CPU usage", "GPU usage", "what are my PC specs", "how much battery do I have", "how much storage is left" | Shows [how the PC is doing](#pc-stats) | No for these forms |
@@ -228,7 +228,7 @@ The card follows along when you pause or change video in the app itself. Every p
 
 **Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Summon extension](muse.md#video-speed) does it in the page, on any site. The row is dimmed when it can't find the video. It can't change while Muse is answering a question.
 
-Plain "pause", "next" and "previous" still press the media key, so they're instant.
+Plain "pause", "next" and "previous" still press the media key, so they're instant. Name one to [pause just that](media.md#by-voice), like "pause my YouTube Music".
 
 ## PC stats
 

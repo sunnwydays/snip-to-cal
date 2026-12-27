@@ -42,6 +42,15 @@ def _is(session, app):
     return bool(app) and (app in own or app in SITES and any(b in own for b in BROWSERS))
 
 
+def in_windows(app):
+    """Whether Windows lists this app by its own name, so not a site or a title inside a browser."""
+    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+
+    async def go():
+        return [plain(s.source_app_user_model_id) for s in (await Manager.request_async()).get_sessions()]
+    return bool(plain(app)) and any(plain(app) in own for own in asyncio.run(go()))
+
+
 def _playing(session):
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status
     info = session.get_playback_info()

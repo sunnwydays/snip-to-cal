@@ -207,7 +207,9 @@ TOOLS = [
           action={"type": "string", "enum": ["info", *media.ACTIONS, "skip", "go_to", "speed", "faster", "slower", "show"],
                   "description": "'skip' moves by seconds, 'go_to' goes to a time in it, 'speed' sets how fast it "
                                  "plays, 'show' switches to its window or tab"},
-          app={**OPT, "description": "The app or site, only if they name one. Else null"},
+          app={**OPT, "description": "The app or site, only if they name one, e.g. 'YouTube Music', which is not "
+                                         "'YouTube'. To play or pause one thing of several, words from its title "
+                                         "also work, or 'music' or 'video'. Else null"},
           seconds={"type": ["number", "null"], "description": "For skip, below 0 to go back. For go_to, the time. "
                                                                    "For speed, the speed: 1 is normal"}),
     _tool("answer", "Answer on a card: arithmetic, unit conversions, and short facts that don't change over time. "
@@ -456,6 +458,8 @@ Examples:
 - "is something maxing out my graphics card" -> pc_info "gpu"
 - "what was the thing I copied earlier" -> show_clipboard
 - "stop the YouTube video" -> control_media action "pause", app "YouTube", seconds null
+- "stop my YouTube Music but keep the video going" -> control_media action "pause", app "YouTube Music", seconds null
+- "pause the lofi one" -> control_media action "pause", app "lofi", seconds null
 - "I missed that, back it up half a minute" -> control_media action "skip", app null, seconds -30
 - "have this video run at one and a half" -> control_media action "speed", app null, seconds 1.5
 - "he talks too slowly" -> control_media action "faster", app null, seconds null

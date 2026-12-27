@@ -81,6 +81,14 @@ def video_speed(title, rate=None):
     return exchange(wait=5, speed={"title": title, "rate": rate}, openTab=-1)
 
 
+def play_pause(name, action, tab=None):
+    """"play" or "pause" one Brave tab, by a site ("YouTube Music"), "music", "video", words in its title, or its id.
+    {"done", "title", "tab"}, {"already", "title"} or {"error"}. None if the extension didn't answer."""
+    # An extension from before this existed only sees openTab, like in video_speed
+    got = exchange(wait=5, media={"name": name, "action": action, "tab": tab}, openTab=-1)
+    return got if got.get("media") else None
+
+
 _tab = None     # the tab of the last answer
 
 

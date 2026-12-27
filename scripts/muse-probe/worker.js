@@ -95,6 +95,80 @@ async function speed({ title, rate }) {
   return { error: "Couldn't find it in a tab." };
 }
 
+const MUSIC = ["youtubemusic", "spotify", "soundcloud"];
+const SITES = [...MUSIC, "youtube", "netflix", "twitch"];
+const plain = text => (text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+let lastPaused;     // the tab we paused last, so "resume" goes back to that one
+
+function siteOf(tab) {
+  const host = new URL(tab.url).hostname;
+  return host === "music.youtube.com" ? "youtubemusic" : host.split(".").at(-2) || host;
+}
+
+// Runs in every frame, like mediaSpeed. Says what the frame's main video or sound is, and plays or pauses it if asked.
+async function mediaPlay(action) {
+  const about = navigator.mediaSession?.metadata;
+  const all = [];
+  (function look(root) {
+    all.push(...root.querySelectorAll("video, audio"));
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) look(el.shadowRoot);
+  })(document);
+  const score = m => (m.paused ? 0 : 4) + (m.muted ? 0 : 2) + (m.duration > 30 ? 1 : 0);
+  const [main] = all.filter(m => m.readyState).sort((x, y) => score(y) - score(x));
+  if (main && action === "pause") main.pause();
+  if (main && action === "play") await main.play().catch(() => {});
+  return { title: about?.title, artist: about?.artist, found: !!main, score: main && score(main),
+           playing: !!main && !main.paused };
+}
+
+// Plays or pauses one tab: by its id, its site ("YouTube Music"), "music", "video", or words in its title.
+async function playPause({ name, action, tab: id }) {
+  const inTab = (tab, act, frameIds) => within(1500, chrome.scripting.executeScript({
+    target: frameIds ? { tabId: tab.id, frameIds } : { tabId: tab.id, allFrames: true },
+    world: "MAIN", func: mediaPlay, args: [act],
+  }).catch(() => []), []);
+  const key = plain(name), pausing = action === "pause";
+  const every = (await chrome.tabs.query({ url: "*://*/*" })).filter(t => !t.discarded && !t.frozen);
+  const bySite = id !== undefined && id !== null ? t => t.id === id
+    : key === "music" ? t => MUSIC.includes(siteOf(t))
+    : key === "video" ? t => !MUSIC.includes(siteOf(t))
+    : t => siteOf(t) === key;
+  let tabs = every.filter(bySite), words = [];
+  if (!tabs.length && !SITES.includes(key) && key !== "music" && key !== "video" && (id ?? null) === null) {
+    tabs = every;
+    words = name.toLowerCase().split(/\s+/).map(plain).filter(Boolean);
+    if (!words.length) return { error: "Nothing to look for." };
+  }
+  const matched = tabs;
+  if (key === "video" || words.length) {      // don't look into every open page
+    const titled = t => words.length && words.every(w => plain(t.title).includes(w));
+    tabs = tabs.filter(t => t.audible || t.active || titled(t) || (!pausing && !words.length));
+  }
+  tabs.sort((x, y) => (y.id === lastPaused) - (x.id === lastPaused) || (y.lastAccessed || 0) - (x.lastAccessed || 0));
+  const found = (await Promise.all(tabs.slice(0, 12).map(async tab => {
+    const frames = (await inTab(tab, null)).filter(f => f.result);
+    const about = frames.find(f => f.result.title)?.result;
+    const text = plain([tab.title, about?.title, about?.artist].join(" "));
+    if (!words.every(w => text.includes(w))) return [];
+    return frames.filter(f => f.result.found)
+      .map(f => ({ ...f.result, title: about?.title || tab.title, tab, frame: f.frameId }));
+  }))).flat();
+  if (!found.length) {
+    // Some players keep their sound out of the page. If no other tab makes sound, Windows' own control is safe to use
+    const alone = !words.length && matched.length > 0
+      && !every.some(t => t.audible && !matched.includes(t));
+    return { error: "Couldn't find it in a Brave tab.", alone };
+  }
+  const able = found.filter(f => f.playing === pausing);
+  if (!able.length) return { already: true, title: found[0].title };
+  if (pausing) able.sort((x, y) => y.score - x.score);     // sorting keeps the latest tab first among equals
+  const [best] = able;
+  const after = (await inTab(best.tab, action, [best.frame]))[0]?.result;
+  if (!after || after.playing === pausing) return { error: "The page didn't take that." };
+  if (pausing) lastPaused = best.tab.id;
+  return { done: true, title: best.title, tab: best.tab.id };
+}
+
 async function dispatch(request) {
   const tabs = await chrome.tabs.query({ url: "https://muse.ai/*" });
   if (request.openTab !== undefined) {
@@ -124,6 +198,11 @@ async function handle(connection, request) {
   if (request.speed) {    // nothing to do with Muse, so its badge stays as it is
     const answer = await speed(request.speed).catch(() => ({ error: "The page didn't answer." }));
     if (port === connection) connection.postMessage({ ...answer, id: request.id });
+    return;
+  }
+  if (request.media) {
+    const answer = await playPause(request.media).catch(() => ({ error: "The page didn't answer." }));
+    if (port === connection) connection.postMessage({ ...answer, media: true, id: request.id });
     return;
   }
   if (busy) {

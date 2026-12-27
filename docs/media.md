@@ -29,6 +29,7 @@ These go in the bar and don't need Haiku. Looser wording works too, but takes a 
 | Say | Does |
 | --- | --- |
 | "pause", "next", "previous" | Presses the media key |
+| "pause my YouTube Music", "pause the video", "resume my music", "pause the lofi one" | Plays or pauses just that one, even with something else playing. The last kind, by a word in the title, goes through Haiku |
 | "go back 30 seconds", "skip ahead 2 minutes", "go to 5:30" | Moves in it |
 | "1.5x speed", "video normal speed", "double speed" | Sets the speed. The words can be in any order |
 | "faster", "slow down" | Changes the speed by 0.25 |
@@ -56,6 +57,8 @@ Three separate parts of the PC do the work:
 2. **Windows' accessibility system** finds the tab. It is what screen readers use, and it lists the name of every browser tab. [tabs.py](../tabs.py) finds the one with the same title and selects it. That can take a second when the tab is behind others.
 3. **The Summon extension in Brave** sets the speed, because Brave doesn't let Windows do it. It finds the page with that title and changes the speed of the video itself, as speed controller extensions do. See [Video speed](muse.md#video-speed).
 
+The extension also plays or pauses **one tab out of several**. Brave gives Windows a single control for all its tabs, so Windows can't tell YouTube Music from a YouTube video. The extension can, by the tab's address or title. If two tabs fit, it pauses the one that is playing, and the one you looked at last if both are. "Resume" goes back to the one it paused. Without the extension, naming a site controls whatever Brave played last.
+
 ### Keeping up with the app
 
 - **A press shows at once.** The card changes before the app has answered, so four quick clicks on +10 feel like four clicks.
@@ -80,6 +83,7 @@ The card has one width and, for each app, one height. Titles are cut to fit, and
 | --- | --- |
 | What each button does, and the speed limits (`SPEEDS`) | `Player` and `control_media` in [actions.py](../actions.py) |
 | The phrases | `media_phrase` and `_speed_in` in [actions.py](../actions.py) |
+| Playing or pausing one tab | `_play_pause_tab` in [actions.py](../actions.py), and `playPause` in [worker.js](../scripts/muse-probe/worker.js). Reload the extension after a change |
 | The layout | `_draw_media` in [glass.py](../glass.py) |
 | Seconds per scroll notch | `SCROLL_S` in [glass.py](../glass.py) |
 | How long it stays after a press, and how often it checks | `PLAYER_PRESS_S` and `PLAYER_EVERY_MS` in [bar.py](../bar.py) |

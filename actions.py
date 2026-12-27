@@ -1465,9 +1465,49 @@ def _nothing_playing(app):
                   ["Or the app doesn't tell Windows about it"], ok=False)
 
 
+def _tab_name(app):
+    """What to look for in the browser's tabs: "my YouTube video" is "YouTube", "the lofi one" is "lofi"."""
+    name = re.sub(r"^(?:(?:the|my|that|this) )+", "", app.strip(), flags=re.I)
+    return re.sub(r"(?<=\w) (?:video|tab|one|song)$", "", name, flags=re.I)
+
+
+def _play_pause_tab(action, name, tab=None):
+    """Play or pause one browser tab, whatever else is playing. Windows only knows the browser as a whole, so our
+    extension does it. None when Windows' own control should."""
+    import muse
+    if not muse.available():
+        return None
+    got = muse.play_pause(name, action, tab)
+    if got is None:
+        if media.plain(name) in media.SITES - {"youtubemusic"} or media.plain(name) == "music":
+            return None
+        return Result("Couldn't reach Brave", ["Open Brave, or reload the Summon extension"], ok=False)
+    if got.get("alone"):
+        return None
+    word, about = "Paused" if action == "pause" else "Playing", [got["title"]] if got.get("title") else []
+    if got.get("already"):
+        return Result(f"Already {word.lower()}", about, seconds=2)
+    if not got.get("done"):
+        return Result(f"Couldn't {action} {name}", [got.get("error", "")], ok=False)
+    back = "play" if action == "pause" else "pause"
+    return Result(word, about, seconds=2, changed=f"“{word}” was already done",
+                  undo=lambda: _play_pause_tab(back, name, got["tab"]) or _nothing_playing(name))
+
+
 def control_media(action="info", app=None, seconds=None):
     """action: "info" shows what is playing. "skip" moves by seconds, back if below 0, and "go_to" goes to a time.
     "show" goes to its window. "speed" takes the speed as seconds, and "faster" and "slower" go a step."""
+    if action in ("play", "pause") and app:
+        name = _tab_name(app)
+        if media.plain(name) == "music":
+            spotify = media.now("spotify")      # the app, which isn't in a tab
+            if spotify and spotify.playing == (action == "pause"):
+                app = name = "Spotify"
+        if media.plain(name) != "browser" and not media.in_windows(name):
+            done = _play_pause_tab(action, name)
+            if done:
+                return done
+            app = "browser" if media.plain(name) in media.SITES | {"music", "spotify"} else name
     if action in media.ACTIONS:
         took = media.do(action, app)
         if took is None:
@@ -1560,8 +1600,11 @@ def media_phrase(words):
     if match(r"(?:restart|replay) (?:the|this) (?:song|track|video)|start (?:the|this) (?:song|track|video) over"):
         return call("go_to", seconds=0)
     m = match(r"(pause|resume|unpause) (.+)")
-    if m and (app := _known_app(m[2])):
-        return call("pause" if m[1] == "pause" else "play", app)
+    if m:
+        what = re.sub(r"^(?:my|the) |(?<=youtube) video$", "", m[2])
+        app = what if what == "music" else _known_app(what)
+        if app:
+            return call("pause" if m[1] == "pause" else "play", app)
     return None
 
 
