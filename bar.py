@@ -1272,6 +1272,15 @@ class Bar:
         self.stale = True
         self.refresh()
 
+    def _fill_sent(self, text):
+        """Put a clicked request in the empty box, so what follows looks the same as if it had been typed."""
+        self._filling = True
+        try:
+            self.entry.insert(0, text)
+        finally:
+            self._filling = False
+        self.stale = False      # the answer brings the rows, not the text
+
     def correct(self, row):
         """Reopen the bar to hear what was meant instead. Esc drops it."""
         self.request += 1
@@ -1754,6 +1763,8 @@ class Bar:
             self.request += 1
             self.typed += 1
             self.waiting = True
+            if not self._quick_control and not self.request_text():
+                self._fill_sent(text)
             self.entry.configure(state="disabled")
             if self._quick_control:
                 # Keep the last search frame intact until we know the target card's size.
