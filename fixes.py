@@ -1,0 +1,804 @@
+"""Optional connector to hand off small code fixes to Claude, Codex or Antigravity in isolated git worktrees.
+
+Each fix runs in a detached worktree under %LOCALAPPDATA%\\Jarvis\\Fixes so your real working tree is never touched
+while the agent runs. When it finishes, the popup offers Keep, Diff and Throw away; Keep verifies with
+`git apply --check` before modifying your repo. Agents never auto-commit or push.
+"""
+import contextlib
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import psutil
+
+import agents
+import connectors
+import repos
+import windows
+from actions import ASK_S, LOOK_S, MAX_FILES, Result
+
+WORKTREES_DIR = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Jarvis" / "Fixes"
+TIMEOUT_S = 300
+MAX_DIFF_CHARS = 20000
+AGENTS = ("claude", "codex", "antigravity")
+LABELS = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
+ALIASES = {
+    "claude": "claude", "claud": "claude", "cloud": "claude", "claude code": "claude",
+    "codex": "codex", "codecs": "codex",
+    "antigravity": "antigravity", "anti gravity": "antigravity", "anti-gravity": "antigravity", "gemini": "antigravity",
+}
+TOOLS = {"hand_off_fix", "list_fixes"}
+
+
+# ---------------------------------------------------------------- connector availability & CLI discovery
+
+
+def find_binary(agent: str):
+    """Return the path to the CLI binary for an agent, or None if not installed."""
+    key = ALIASES.get((agent or "").strip().lower(), (agent or "").strip().lower())
+    home = Path(os.environ.get("USERPROFILE") or Path.home())
+    if key == "claude":
+        env = os.environ.get("CLAUDE_BIN", "").strip()
+        if env and Path(env).is_file():
+            return env
+        found = shutil.which("claude")
+        if found:
+            return found
+        candidate = home / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
+        return str(candidate) if candidate.is_file() else None
+    if key == "codex":
+        env = os.environ.get("CODEX_BIN", "").strip()
+        if env and Path(env).is_file():
+            return env
+        found = shutil.which("codex")
+        if found:
+            return found
+        pattern = str(home / ".vscode" / "extensions" / "openai.chatgpt-*" / "bin" / "windows-x86_64" / "codex.exe")
+        matches = sorted(glob.glob(pattern))
+        return matches[-1] if matches else None
+    if key == "antigravity":
+        env = os.environ.get("AGY_BIN", "").strip()
+        if env and Path(env).is_file():
+            return env
+        found = shutil.which("agy")
+        if found:
+            return found
+        candidate = home / ".gemini" / "bin" / "agy.exe"
+        return str(candidate) if candidate.is_file() else None
+    return None
+
+
+def configured() -> bool:
+    """Fast local check: whether at least one coding CLI is installed."""
+    return any(find_binary(a) for a in AGENTS)
+
+
+def available() -> bool:
+    """Whether the optional small-fix connector is turned on."""
+    return connectors.enabled("fixes", auto=configured)
+
+
+def choose_agent(requested=None):
+    """Return (agent_key, binary_path). Raises ValueError with a plain message if unavailable."""
+    raw = (requested or "").strip()
+    if raw:
+        key = ALIASES.get(raw.lower())
+        if not key:
+            raise ValueError(f"Unknown coding agent “{raw}”. Try Claude, Codex or Antigravity.")
+        binary = find_binary(key)
+        if not binary:
+            raise ValueError(f"{LABELS[key]} CLI isn’t installed.")
+        return key, binary
+    default = str(connectors.config("fixes").get("agent") or "").strip().lower()
+    if default:
+        key = ALIASES.get(default, default)
+        binary = find_binary(key) if key in AGENTS else None
+        if binary:
+            return key, binary
+    for key in AGENTS:
+        binary = find_binary(key)
+        if binary:
+            return key, binary
+    raise ValueError("No coding agent CLI found (Claude, Codex or Antigravity).")
+
+
+# ---------------------------------------------------------------- git worktrees & safe patches
+
+
+def _git_bytes(folder: Path, *args, stdin_bytes: bytes = None, seconds: int = 30):
+    """Run git returning (returncode, stdout_bytes, stderr_str). Used for binary-safe diffs and applies."""
+    env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ASKPASS": "",
+        "GCM_INTERACTIVE": "never",
+        "GIT_EDITOR": "true",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "LC_ALL": "C",
+    }
+    proc = subprocess.Popen(
+        [repos.GIT, "-c", "core.quotepath=off", "-C", str(folder), *args],
+        env=env,
+        stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    try:
+        out, err = proc.communicate(input=stdin_bytes, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        proc.communicate()
+        return -1, b"", "git timed out"
+    return proc.returncode, out, err.decode("utf-8", "replace")
+
+
+def _safe_name(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "repo"
+
+
+def _meta_path(fix_id: str) -> Path:
+    return WORKTREES_DIR / f"{fix_id}.json"
+
+
+def _save_meta(meta: dict):
+    WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
+    path = _meta_path(meta["id"])
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _delete_meta(fix_id: str):
+    with contextlib.suppress(OSError):
+        _meta_path(fix_id).unlink()
+
+
+def load_pending() -> list:
+    """Return metadata dicts for finished unreviewed fixes still on disk, cleaning stale entries."""
+    if not WORKTREES_DIR.is_dir():
+        return []
+    found = []
+    for path in sorted(WORKTREES_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime):
+        try:
+            meta = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            with contextlib.suppress(OSError):
+                path.unlink()
+            continue
+        if not isinstance(meta, dict) or not meta.get("wt_path") or not meta.get("repo"):
+            continue
+        if not Path(meta["wt_path"]).is_dir():
+            with contextlib.suppress(OSError):
+                path.unlink()
+            continue
+        found.append(meta)
+    return found
+
+
+def create_worktree(repo: Path, fix_id: str):
+    """Create an isolated detached git worktree for repo. Returns (wt_path, base_sha)."""
+    code, out, err = repos._git(repo, "rev-parse", "--verify", "HEAD")
+    if code:
+        raise RuntimeError(f"No commits yet in {repo.name}")
+    base_sha = out.strip()
+    WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
+    wt_path = WORKTREES_DIR / f"{_safe_name(repo.name)}-{fix_id}"
+    code, _, err = repos._git(repo, "worktree", "add", "--detach", str(wt_path), "HEAD", seconds=60)
+    if code:
+        raise RuntimeError((err.strip().splitlines() or ["Couldn’t create a worktree copy"])[0][:240])
+    return wt_path, base_sha
+
+
+def collect_diff(wt_path: Path, base_sha: str):
+    """Stage everything in wt_path (respecting .gitignore) and diff against base_sha.
+
+    Returns (patch_bytes, short_stat, files_list, display_diff). Captures both uncommitted and agent-committed edits.
+    """
+    repos._git(wt_path, "add", "-A", seconds=30)
+    _, patch_bytes, _ = _git_bytes(wt_path, "diff", "--binary", base_sha, seconds=30)
+    _, stat_out, _ = repos._git(wt_path, "diff", "--shortstat", base_sha, seconds=30)
+    _, names_out, _ = repos._git(wt_path, "diff", "--name-only", base_sha, seconds=30)
+    _, text_diff, _ = repos._git(wt_path, "diff", base_sha, seconds=30)
+    files = [line.strip() for line in names_out.splitlines() if line.strip()]
+    return patch_bytes, stat_out.strip(), files, text_diff
+
+
+def apply_patch(repo: Path, patch_bytes: bytes):
+    """Check cleanly with `git apply --check`, then apply to repo. Never leaves conflict markers."""
+    if not patch_bytes:
+        return False, "No changes to apply."
+    code, _, err = _git_bytes(repo, "apply", "--check", "-", stdin_bytes=patch_bytes)
+    if code:
+        return False, err.strip()
+    code, _, err = _git_bytes(repo, "apply", "-", stdin_bytes=patch_bytes)
+    if code:
+        return False, err.strip()
+    return True, ""
+
+
+def reverse_patch(repo: Path, patch_bytes: bytes):
+    """Reverse an applied patch cleanly if nothing changed those lines since."""
+    if not patch_bytes:
+        return False, "No changes to undo."
+    code, _, err = _git_bytes(repo, "apply", "-R", "--check", "-", stdin_bytes=patch_bytes)
+    if code:
+        return False, err.strip()
+    code, _, err = _git_bytes(repo, "apply", "-R", "-", stdin_bytes=patch_bytes)
+    if code:
+        return False, err.strip()
+    return True, ""
+
+
+def remove_worktree(repo: Path, wt_path: Path, extra_files=()):
+    """Remove the isolated worktree and any helper files."""
+    if wt_path:
+        repos._git(repo, "worktree", "remove", "--force", str(wt_path), seconds=30)
+        if wt_path.exists():
+            shutil.rmtree(wt_path, ignore_errors=True)
+        repos._git(repo, "worktree", "prune", seconds=20)
+    for f in extra_files:
+        if f:
+            with contextlib.suppress(OSError):
+                Path(f).unlink()
+
+
+# ---------------------------------------------------------------- CLI execution
+
+
+def _kill_tree(proc: subprocess.Popen):
+    if proc.poll() is not None:
+        return
+    with contextlib.suppress(psutil.Error):
+        children = psutil.Process(proc.pid).children(recursive=True)
+        for child in children:
+            with contextlib.suppress(psutil.Error):
+                child.kill()
+    with contextlib.suppress(OSError):
+        proc.kill()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=5)
+
+
+def _build_prompt(repo_name: str, task: str) -> str:
+    return (
+        f"You are working in an isolated git worktree copy of `{repo_name}` for a small fix.\n\n"
+        f"Task:\n{task.strip()}\n\n"
+        "Rules:\n"
+        "- Make minimal, idiomatic edits for this task only.\n"
+        "- Do NOT run git push, git commit, or modify any files outside this folder.\n"
+        "- Run a quick relevant check if it is fast and obvious.\n"
+        "- Reply in 1-2 short plain sentences saying what changed (and what check ran).\n"
+    )
+
+
+def _build_cmd(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str):
+    """Return (cmd_list, stdin_text_or_None, out_file_or_None, extra_files)."""
+    WORKTREES_DIR.mkdir(parents=True, exist_ok=True)
+    if agent == "claude":
+        cmd = [binary, "--print", "--output-format", "text", "--permission-mode", "acceptEdits", "--no-session-persistence"]
+        return cmd, prompt, None, ()
+    if agent == "codex":
+        out_file = WORKTREES_DIR / f"{fix_id}.last.txt"
+        cmd = [binary, "exec", "-C", str(wt_path), "-s", "workspace-write", "--skip-git-repo-check", "-o", str(out_file), "-"]
+        return cmd, prompt, out_file, (out_file,)
+    # antigravity
+    brief_file = WORKTREES_DIR / f"{fix_id}.brief.md"
+    brief_file.write_text(prompt, encoding="utf-8")
+    cmd = [binary, "--print", f"Read and execute the task brief in {brief_file}", "--mode", "auto"]
+    return cmd, None, None, (brief_file,)
+
+
+def _last_sentence(text: str, limit: int = 180) -> str:
+    cleaned = " ".join((text or "").strip().split())
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 1].rstrip() + "…"
+
+
+def _run_agent(agent: str, binary: str, wt_path: Path, fix_id: str, prompt: str,
+               cancel_event: threading.Event, on_proc=None):
+    """Run the selected coding CLI in wt_path. Returns (returncode, summary, timed_out, extra_files)."""
+    cmd, stdin_text, out_file, extra_files = _build_cmd(agent, binary, wt_path, fix_id, prompt)
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(wt_path),
+        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if on_proc:
+        on_proc(proc)
+    stdout_buf, stderr_buf = [], []
+
+    def _communicate():
+        try:
+            out, err = proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None)
+            stdout_buf.append(out.decode("utf-8", "replace"))
+            stderr_buf.append(err.decode("utf-8", "replace"))
+        except Exception as e:
+            stderr_buf.append(str(e))
+
+    reader = threading.Thread(target=_communicate, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + TIMEOUT_S
+    timed_out = False
+    while reader.is_alive():
+        if cancel_event.is_set():
+            _kill_tree(proc)
+            reader.join(timeout=5)
+            return -1, "Cancelled", False, extra_files
+        if time.monotonic() >= deadline:
+            timed_out = True
+            _kill_tree(proc)
+            reader.join(timeout=5)
+            break
+        reader.join(timeout=0.3)
+
+    rc = proc.returncode if proc.returncode is not None else -1
+    summary = ""
+    if out_file and out_file.is_file():
+        with contextlib.suppress(OSError):
+            summary = out_file.read_text(encoding="utf-8", errors="replace").strip()
+    if not summary:
+        summary = (stdout_buf[0] if stdout_buf else "").strip()
+    if not summary and rc != 0:
+        summary = (stderr_buf[0] if stderr_buf else "").strip()
+    return rc, _last_sentence(summary), timed_out, extra_files
+
+
+# ---------------------------------------------------------------- FixWatch & actions
+
+
+def _elapsed(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    if s < 60:
+        return f"{s}s"
+    return f"{s // 60}m {s % 60:02d}s"
+
+
+def _open_folder_in_code(folder: Path):
+    try:
+        agents._run_code("--new-window", str(folder))
+        return Result(f"Opening {folder.name}", seconds=3, took_focus=True)
+    except agents.Problem as e:
+        return Result(e.args[0], [e.args[1]], ok=False)
+
+
+def _format_summary_line(summary: str, stat: str, files: list) -> str:
+    if stat and summary:
+        return f"{stat} · {summary}"
+    if stat:
+        return stat
+    if files:
+        n = len(files)
+        return f"{n} file changed" if n == 1 else f"{n} files changed"
+    return summary or "Ready to review"
+
+
+def keep_fix(meta: dict, watch_obj=None) -> Result:
+    """Apply the worktree's patch cleanly to the real repo, remove the worktree, and offer Undo."""
+    repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
+    base_sha = meta["base_sha"]
+    if not wt_path.is_dir():
+        _delete_meta(meta["id"])
+        if watch_obj:
+            watch_obj.heard()
+        return Result(f"Copy for {repo.name} is already gone", ok=False)
+    patch_bytes, stat, files, _ = collect_diff(wt_path, base_sha)
+    if not patch_bytes:
+        remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
+        if watch_obj:
+            watch_obj.heard()
+        return Result(f"No changes left in {repo.name}", ok=False)
+    ok, err = apply_patch(repo, patch_bytes)
+    if not ok:
+        def open_copy():
+            return _open_folder_in_code(wt_path)
+
+        def throw_away():
+            return discard_fix(meta, watch_obj)
+
+        return Result(
+            f"Couldn’t apply cleanly in {repo.name}",
+            ["Files changed in your copy since the fix started. Nothing was modified."],
+            ok=False,
+            seconds=ASK_S,
+            buttons=[("Open copy in VS Code", open_copy), ("Throw away", throw_away)],
+        )
+
+    remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
+    if watch_obj:
+        watch_obj.heard()
+
+    def undo_keep():
+        rev_ok, rev_err = reverse_patch(repo, patch_bytes)
+        if not rev_ok:
+            return Result(
+                f"Couldn’t undo fix in {repo.name}",
+                ["Those lines changed since the fix was applied.", rev_err[:180]] if rev_err else ["Those lines changed since the fix was applied."],
+                ok=False,
+            )
+        return Result(f"Undid fix in {repo.name}", [f"{len(files)} file(s) restored"], undid=f"Applied fix in {repo.name}")
+
+    line = stat or (f"{len(files)} file changed" if len(files) == 1 else f"{len(files)} files changed")
+    return Result(
+        f"Kept fix in {repo.name}",
+        [line],
+        seconds=LOOK_S,
+        buttons=[("Open in VS Code", lambda: _open_folder_in_code(repo))],
+        undo=undo_keep,
+        changed=f"Applied fix in {repo.name}",
+    )
+
+
+def show_diff(meta: dict, watch_obj=None) -> Result:
+    """Show a scrollable preview of the fix diff with Keep / Open copy / Throw away."""
+    repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
+    if not wt_path.is_dir():
+        _delete_meta(meta["id"])
+        return Result(f"Copy for {repo.name} is already gone", ok=False)
+    _, stat, files, text_diff = collect_diff(wt_path, meta["base_sha"])
+    if not text_diff.strip():
+        return Result(f"No text diff in {repo.name}", [stat or f"{len(files)} binary/empty change(s)"], seconds=LOOK_S)
+    body = text_diff
+    lines = []
+    if len(body) > MAX_DIFF_CHARS:
+        body = body[:MAX_DIFF_CHARS] + "\n… (truncated)"
+        lines.append("Diff truncated — open the copy to inspect everything.")
+    elif meta.get("summary"):
+        lines.append(meta["summary"])
+    return Result(
+        f"Diff · {repo.name}",
+        lines=lines,
+        body=body,
+        copy=text_diff[:MAX_DIFF_CHARS],
+        seconds=30,
+        row=True,
+        buttons=[
+            ("Keep", lambda: keep_fix(meta, watch_obj)),
+            ("Open copy", lambda: _open_folder_in_code(wt_path)),
+            ("Throw away", lambda: discard_fix(meta, watch_obj)),
+        ],
+    )
+
+
+def discard_fix(meta: dict, watch_obj=None) -> Result:
+    """Delete the isolated worktree and metadata without touching the real repo."""
+    repo, wt_path = Path(meta["repo"]), Path(meta["wt_path"])
+    remove_worktree(repo, wt_path, (_meta_path(meta["id"]),))
+    if watch_obj:
+        watch_obj.heard()
+    return Result("Threw away fix", [repo.name], seconds=3)
+
+
+class FixWatch:
+    """Runs a small coding fix in an isolated git worktree and reports via WatchCards."""
+
+    until = "done"
+    opens = "Open copy"
+    pickable = False
+
+    def __init__(self, repo: Path, task: str, agent: str, binary: str, wt_path: Path, base_sha: str, fix_id: str):
+        import watch
+        self._watch = watch
+        self.id = fix_id
+        self.repo = repo
+        self.task = task.strip()
+        self.agent = agent
+        self.binary = binary
+        self.wt_path = wt_path
+        self.base_sha = base_sha
+        self.name = f"{LABELS[agent]} on {repo.name}"
+        self.also = f"fix small fix code fix {repo.name.lower()} {agent}"
+        self.same = None
+        self.began = time.time()
+        self.progress = "0s"
+        self.trouble = ""
+        self.news = None
+        self.picture = None
+        self.fresh = True
+        self.hidden = False
+        self._goal = _last_sentence(self.task, 60)
+        self._cancel = threading.Event()
+        self._proc = None
+        self._done = False
+        self._extra_files = ()
+        self._lock = threading.Lock()
+
+    @property
+    def goal(self):
+        return self._goal
+
+    def start(self):
+        self._watch.running.append(self)
+        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._tick_elapsed, daemon=True).start()
+        return self
+
+    def _tick_elapsed(self):
+        while not self._done and not self._cancel.is_set():
+            self.progress = _elapsed(time.time() - self.began)
+            time.sleep(1.0)
+
+    def _set_proc(self, proc):
+        with self._lock:
+            self._proc = proc
+            if self._cancel.is_set():
+                _kill_tree(proc)
+
+    def stop(self):
+        with contextlib.suppress(ValueError):
+            self._watch.running.remove(self)
+        if not self._done:
+            self._cancel.set()
+            with self._lock:
+                proc = self._proc
+            if proc is not None:
+                _kill_tree(proc)
+            # Clean up worktree asynchronously only after the worker exits.
+            threading.Thread(target=self._cleanup_after_cancel, daemon=True).start()
+
+    def _cleanup_after_cancel(self):
+        end = time.monotonic() + 8
+        while not self._done and time.monotonic() < end:
+            time.sleep(0.1)
+        remove_worktree(self.repo, self.wt_path, (*self._extra_files, _meta_path(self.id)))
+
+    def kill_only(self):
+        """Called on app exit: stop running child process without deleting pending finished worktrees."""
+        if not self._done:
+            self._cancel.set()
+            with self._lock:
+                proc = self._proc
+            if proc is not None:
+                _kill_tree(proc)
+
+    def carry_on(self):
+        self.news = None
+
+    def heard(self):
+        if self.news and self.news.final:
+            with contextlib.suppress(ValueError):
+                self._watch.running.remove(self)
+        self.news = None
+
+    def show(self):
+        res = _open_folder_in_code(self.wt_path)
+        return bool(res and res.ok)
+
+    def in_front(self):
+        # Never auto-dismiss finished fix popups or orphan their worktrees.
+        return False
+
+    def _run(self):
+        w = self._watch
+        prompt = _build_prompt(self.repo.name, self.task)
+        try:
+            rc, summary, timed_out, extra_files = _run_agent(
+                self.agent, self.binary, self.wt_path, self.id, prompt, self._cancel, on_proc=self._set_proc
+            )
+            self._extra_files = extra_files
+        except Exception as e:
+            rc, summary, timed_out, extra_files = -1, _last_sentence(str(e) or type(e).__name__), False, ()
+            self._extra_files = extra_files
+
+        if self._cancel.is_set():
+            self._done = True
+            return
+
+        # Clean up temporary prompt/output files right away; keep worktree if there are changes.
+        for f in extra_files:
+            if f:
+                with contextlib.suppress(OSError):
+                    Path(f).unlink()
+
+        try:
+            patch_bytes, stat, files, _ = collect_diff(self.wt_path, self.base_sha)
+        except Exception:
+            patch_bytes, stat, files = b"", "", []
+
+        self.progress = _elapsed(time.time() - self.began)
+        self._done = True
+
+        if not patch_bytes:
+            remove_worktree(self.repo, self.wt_path, (_meta_path(self.id),))
+            if rc == 0 and not timed_out:
+                self.news = w.News(
+                    f"No changes in {self.repo.name}",
+                    summary or "Nothing needed editing",
+                    good=True,
+                    final=True,
+                    then=w.GONE,
+                )
+            else:
+                line = "Timed out before making changes" if timed_out else (summary or f"Exited with code {rc}")
+                self.news = w.News(
+                    f"Fix failed in {self.repo.name}",
+                    line,
+                    good=False,
+                    final=True,
+                    then=w.GONE,
+                )
+            return
+
+        meta = {
+            "id": self.id,
+            "repo": str(self.repo),
+            "wt_path": str(self.wt_path),
+            "base_sha": self.base_sha,
+            "task": self.task,
+            "agent": self.agent,
+            "summary": summary,
+            "stat": stat,
+            "files": files,
+        }
+        _save_meta(meta)
+
+        if rc == 0 and not timed_out:
+            line = _format_summary_line(summary, stat, files)
+            self.news = w.News(
+                f"Fix ready in {self.repo.name}",
+                line,
+                good=True,
+                final=True,
+                buttons=[
+                    ("Keep", lambda: keep_fix(meta, self)),
+                    ("Diff", lambda: show_diff(meta, self)),
+                    ("Throw away", lambda: discard_fix(meta, self)),
+                ],
+            )
+        else:
+            why = "Timed out with partial changes" if timed_out else (summary or f"Stopped early (code {rc})")
+            self.news = w.News(
+                f"Fix stopped in {self.repo.name}",
+                why,
+                good=False,
+                final=True,
+                buttons=[
+                    ("Diff", lambda: show_diff(meta, self)),
+                    ("Open copy", lambda: _open_folder_in_code(self.wt_path)),
+                    ("Throw away", lambda: discard_fix(meta, self)),
+                ],
+            )
+
+
+def _start_in(repo: Path, task: str, agent_key: str, binary: str) -> Result:
+    import watch
+    fix_id = uuid.uuid4().hex[:8]
+    try:
+        wt_path, base_sha = create_worktree(repo, fix_id)
+    except Exception as e:
+        return Result(f"Couldn’t start fix in {repo.name}", [str(e)[:240]], ok=False)
+    fw = FixWatch(repo, task, agent_key, binary, wt_path, base_sha, fix_id)
+    res = watch._started(fw)
+    res.logged = f"Handed off a fix to {LABELS[agent_key]}"
+    return res
+
+
+def hand_off(task: str, project=None, agent=None, said="", front=None) -> Result:
+    """Hand off a small fix to a coding CLI in an isolated worktree."""
+    if not available():
+        return Result("Small fixes are turned off", ["Enable them in connectors.json or install Claude, Codex or Antigravity."], ok=False)
+    task = (task or "").strip()
+    if not task:
+        return Result("What should I fix?", ["Say the task, e.g. “hand off a fix in snip-to-cal: fix typo in README”."], ok=False)
+    try:
+        agent_key, binary = choose_agent(agent)
+    except ValueError as e:
+        return Result(str(e), ok=False)
+    return repos._which(project, front, said, "Fix in", lambda folder: _start_in(folder, task, agent_key, binary), git=True)
+
+
+def list_fixes() -> Result:
+    """Show running fixes (bringing back hidden ones) and finished unreviewed fixes still on disk."""
+    if not available():
+        return Result("Small fixes are turned off", ["Enable them in connectors.json or install Claude, Codex or Antigravity."], ok=False)
+    import watch
+    running_fixes = [w for w in watch.running if isinstance(w, FixWatch) and not w._done]
+    for w in running_fixes:
+        w.fresh, w.hidden = True, False
+    pending = load_pending()
+    if not pending and not running_fixes:
+        return Result("No pending fixes", info=True, seconds=LOOK_S)
+    if not pending:
+        return Result("Here are the running fixes", shows_itself=True)
+
+    entries = []
+    for meta in pending[:MAX_FILES]:
+        repo_name = Path(meta["repo"]).name
+        agent_label = LABELS.get(meta.get("agent", ""), "Agent")
+        title = f"{repo_name} · {agent_label}"
+        detail = _format_summary_line(meta.get("summary", ""), meta.get("stat", ""), meta.get("files", []))
+        buttons = [
+            ("Keep", lambda m=meta: keep_fix(m)),
+            ("Diff", lambda m=meta: show_diff(m)),
+            ("Throw away", lambda m=meta: discard_fix(m)),
+        ]
+        entries.append((title, detail, None, buttons))
+    more = [f"+ {len(pending) - MAX_FILES} more"] if len(pending) > MAX_FILES else []
+    return Result("Pending fixes", lines=more, entries=entries, seconds=30, row=True)
+
+
+def stop_running():
+    """Called on tray.py exit: kill active agent child processes without deleting finished pending worktrees."""
+    import watch
+    for w in list(watch.running):
+        if isinstance(w, FixWatch):
+            w.kill_only()
+
+
+# ---------------------------------------------------------------- direct phrases
+
+
+def _known_project(name: str):
+    """Return canonical project folder name if name matches a known VS Code folder or learned alias."""
+    plain = windows._plain(name)
+    if not plain:
+        return None
+    learned = repos._names()
+    if plain in learned:
+        return learned[plain]
+    known = agents._known_folders()
+    if plain in known:
+        return known[plain].name
+    return None
+
+
+def _split_project(rest: str):
+    """Extract optional 'in <known_project>' from the start or end of rest. Returns (task, project_name_or_None)."""
+    rest = rest.strip(" ,:.")
+    m = re.match(r"^(?:in|on) (?:my |the )?(.+?)(?:\s*[,:]\s*|\s+(?:to |and )?)(.+)$", rest, re.I)
+    if m:
+        proj = _known_project(m[1])
+        if proj:
+            return m[2].strip(), proj
+    m = re.search(r"\s+(?:in|on) (?:my |the )?([^,:]+?)\s*$", rest, re.I)
+    if m:
+        proj = _known_project(m[1])
+        if proj:
+            return rest[:m.start()].strip(), proj
+    return rest, None
+
+
+def phrase(text: str):
+    """('hand_off_fix', {...}) or ('list_fixes', {}) for direct small-fix phrases, else None."""
+    if not available():
+        return None
+    clean = " ".join((text or "").strip().split())
+    low = re.sub(r"[.!?]+$", "", clean.lower().replace("’", "'")).strip()
+    low_trim = re.sub(r"^(?:(?:hey|ok|okay|please|jarvis|can you|could you) )+|(?: please)$", "", low).strip()
+    if re.fullmatch(r"(?:show(?: me)?(?: my)? fixes|what fixes are (?:running|pending|ready)|pending fixes|my fixes|list fixes)", low_trim):
+        return "list_fixes", {}
+
+    # Preserve original casing for the task text by matching case-insensitively on a lightly trimmed copy.
+    trimmed = re.sub(r"^(?:(?:hey|ok|okay|please|jarvis|can you|could you)[\s,]+)+", "", clean, flags=re.I).strip()
+    trimmed = re.sub(r"\s+please[.!?]*$", "", trimmed, flags=re.I).strip()
+
+    m = re.fullmatch(r"(?:hand off (?:a )?fix|quick fix)(?: (?:in|on) (?:my |the )?(?P<proj>[^,:]+?))?(?:\s*[:,]\s*|\s+[-–—]\s+)(?P<task>.+)", trimmed, re.I)
+    if m and m["task"].strip():
+        return "hand_off_fix", {"task": m["task"].strip(), "project": m["proj"].strip() if m["proj"] else None, "agent": None}
+
+    m = re.fullmatch(r"(?:have|get) (?P<agent>claude|claud|cloud|codex|codecs|antigravity|anti[- ]?gravity|gemini) (?:to )?"
+                     r"(?P<verb>fix|change|update|edit|clean up|refactor|rename|remove|add) (?P<rest>.+)", trimmed, re.I)
+    if m:
+        agent_key = ALIASES.get(re.sub(r"[- ]", " ", m["agent"].lower()))
+        rest_task, proj = _split_project(m["rest"])
+        task = f"{m['verb']} {rest_task}".strip() if rest_task else ""
+        if task:
+            return "hand_off_fix", {"task": task, "project": proj, "agent": agent_key}
+
+    m = re.fullmatch(r"fix (?P<rest>.+?) (?:in|on) (?:my |the )?(?P<proj>[^,:]+?)[.!?]*", trimmed, re.I)
+    if m:
+        proj = _known_project(m["proj"])
+        if proj:
+            task = f"fix {m['rest'].strip()}"
+            return "hand_off_fix", {"task": task, "project": proj, "agent": None}
+    return None

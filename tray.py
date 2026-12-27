@@ -26,6 +26,7 @@ import bookmarks
 import corrections
 import discord_chats
 import discord_link
+import fixes
 import printer
 import shortcuts
 from bar import Bar
@@ -109,6 +110,7 @@ def main():
     bar.run()
     ai_usage.clear_presence()
     printer.close()
+    fixes.stop_running()
     if again:       # a new process, so changes to the code are picked up
         subprocess.Popen([str(PYTHONW), str(ROOT / "tray.py"), "--after", str(os.getpid())], cwd=ROOT)
     del lock

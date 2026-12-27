@@ -64,6 +64,7 @@ class News:
     final: bool = True      # it's over, unless you say to keep watching
     then: str = KEEP        # KEEP, PICK if it can't go on without a new box, OVER, or GONE if there is nothing left to see
     picture: object = None
+    buttons: list = None    # optional [(label, fn)] replacing the default popup buttons
 
 
 def ask(wait=6, patience=1, **how):
@@ -83,6 +84,7 @@ class Watch:
     same = None         # two with the same one of these watch the same thing
     opens = "Open"      # the button that goes to it
     also = ""           # what else you may call it
+    pickable = True     # whether the waiting card offers "Pick a spot"
 
     def __init__(self, name):
         self.id, self.name, self.began = uuid.uuid4().hex, name, time.time()

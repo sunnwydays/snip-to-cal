@@ -71,6 +71,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what are you waiting for?", "stop watching" | Shows what it's waiting for, or stops | No |
 | "how's my print", "printer status", "is my print done" | Shows live [3D printer status](#3d-printer) (only when paired/enabled) | No for these forms |
 | "tell me when my print is done", "watch my print" | Watches the active 3D print and pops up when it finishes, pauses or fails | No for these forms |
+| "hand off a fix in <project>: <task>", "have Codex fix ..." | Hands a small fix to a coding CLI in an isolated worktree copy with [Keep / Diff / Throw away](#small-fixes) | No for these forms |
+| "show my fixes", "pending fixes" | Shows running and finished small fixes waiting for review | No |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -299,6 +301,14 @@ Optional read-only status and print watching for a Bambu Lab printer on your loc
 - **Watching:** "tell me when my print is done" (or **Notify when done** on an active print card) puts it in the waiting pill and pops up on finish, failure, pause or error. **Open** launches Bambu Studio.
 - **Read only:** the only message sent to the printer is Bambu's `pushall` status request. Your access code is never logged, cached, displayed or sent anywhere else.
 - **Optional connectors:** `connectors.json` (gitignored) can enable or disable optional connectors (`true`, `false`, or `{"enabled": true, ...}`). For a printer without Bambu Studio installed, set `serial`, `access_code`, and optional `ip`/`name`.
+
+## Small fixes
+
+Optional connector for handing off small code fixes to Claude, Codex or Antigravity CLIs in isolated git worktrees. It turns on automatically when at least one CLI is installed, and stays hidden if none is found or `"fixes": false` is set in `connectors.json`.
+
+- **Isolated copy:** each fix runs in a detached git worktree under `%LOCALAPPDATA%\Jarvis\Fixes`, so your real working tree is untouched while the agent works.
+- **Review first:** when it finishes, the popup offers **Keep**, **Diff** and **Throw away**. **Keep** checks with `git apply --check` before modifying your repo, refuses cleanly on conflicts without touching your files, and supports **Undo**. Agents never auto-commit or push.
+- **After a restart:** unfinished running workers are stopped when Jarvis quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.
 
 ## Undo and again
 
@@ -542,6 +552,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `downloads.py` | Finds the files a browser is downloading |
 | `connectors.py` | Enables or disables optional connectors via `connectors.json` |
 | `printer.py` | Optional read-only Bambu Lab 3D printer status and print watching (`data/bambu.cert` for TLS) |
+| `fixes.py` | Optional small-fix handoff to Claude/Codex/Antigravity in isolated git worktrees |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |

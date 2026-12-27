@@ -17,6 +17,7 @@ import ai_usage
 import bookmarks
 import corrections
 import discord_chats
+import fixes
 import maps
 import media
 import memory
@@ -293,10 +294,25 @@ PRINTER_EXAMPLES = (
     '\n- "how\'s my print" or "is the 3D printer done" -> printer_status'
     '\n- "tell me when my print is done" -> watch what "my print", until "done"'
 )
+FIXES_TOOLS = (
+    _tool("hand_off_fix", "Hand off a small code fix to Claude, Codex or Antigravity in an isolated git worktree copy. "
+                          "When done, the user chooses Keep, Diff or Throw away. Never for drafting a question to send "
+                          "yourself (ask_agent) or running a shell command (open_terminal).", strict=False,
+          task={**STR, "description": "What to fix or change, in their words"},
+          project={**OPT, "description": "The project folder name, as in the project list. null if they name none"},
+          agent={"type": ["string", "null"], "enum": ["claude", "codex", "antigravity", None],
+                 "description": "Only if they name one (Gemini is antigravity). Else null"}),
+    _tool("list_fixes", "Show running or pending small code fixes waiting for Keep, Diff or Throw away.", strict=False),
+)
+FIXES_EXAMPLES = (
+    '\n- "have Codex fix the typo in README in snip-to-cal" -> hand_off_fix task "fix the typo in README", project "snip-to-cal", agent "codex"'
+    '\n- "show my pending fixes" -> list_fixes'
+)
 
-corrections.ENUMS.update((t["name"], k) for t in (*TOOLS, PRINTER_TOOL) for k, v in t["input_schema"]["properties"].items()
+ALL_EXTRA_TOOLS = (PRINTER_TOOL, *FIXES_TOOLS)
+corrections.ENUMS.update((t["name"], k) for t in (*TOOLS, *ALL_EXTRA_TOOLS) for k, v in t["input_schema"]["properties"].items()
                          if "enum" in v)
-SCHEMAS = {t["name"]: t["input_schema"] for t in (*TOOLS, PRINTER_TOOL)}
+SCHEMAS = {t["name"]: t["input_schema"] for t in (*TOOLS, *ALL_EXTRA_TOOLS)}
 for _row in _logged:     # all of it, not just what is recent
     memory.note(_row, SCHEMAS)
 NEW_REQUEST = _tool("new_request", "The new words are a separate request, not about the earlier one.")
@@ -506,12 +522,17 @@ def _first_answer(ask):
 
 
 def _active_tools(fix=False):
-    tools = TOOLS + ([PRINTER_TOOL] if printer.available() else [])
+    tools = list(TOOLS)
+    if printer.available():
+        tools.append(PRINTER_TOOL)
+    if fixes.available():
+        tools.extend(FIXES_TOOLS)
     return tools + [NEW_REQUEST] if fix else tools
 
 
 def _active_system():
-    return SYSTEM + (PRINTER_EXAMPLES if printer.available() else "")
+    extra = (PRINTER_EXAMPLES if printer.available() else "") + (FIXES_EXAMPLES if fixes.available() else "")
+    return SYSTEM + extra
 
 
 def ask_haiku(text, fix=None, examples=True, row=None):
@@ -604,6 +625,10 @@ def run_tool(name, args, words="", shot=None, front=None):
         return pointing.show_me(args.get("goal") or words, shot, client())
     if name == "printer_status":
         return printer.status()
+    if name == "hand_off_fix":
+        return fixes.hand_off(**args, said=words, front=front)
+    if name == "list_fixes":
+        return fixes.list_fixes()
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
     if name == "read_schedule":
@@ -842,7 +867,7 @@ def _direct(text):
         return [("open_muse", {})], None
     said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
         or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text) \
-        or printer.phrase(text)
+        or printer.phrase(text) or fixes.phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -934,7 +959,7 @@ def card_size(text, call=None):
         return "list"
     name, args = calls[0]
     if (name in ("read_notes", "read_schedule", "add_note", "complete_note", "show_help", "answer", "ask_screen",
-                 "tell_joke", "check_discord", "send_discord", "ai_usage", "printer_status")
+                 "tell_joke", "check_discord", "send_discord", "ai_usage", "printer_status", "list_fixes")
             or name == "pc_info" and args.get("show", "usage") not in ("battery", "storage")
             or name == "close_tabs" and args.get("which") != "current"
             or name == "run_git" and args.get("action") in ("status", "log")

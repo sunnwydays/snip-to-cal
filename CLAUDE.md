@@ -37,6 +37,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - "Tell me when this is done" goes through `watch.py`, before Haiku for the usual wordings. `watch_signs.py` decides when it's over. Nothing it sees goes to Haiku or into the log, and every picture of a window is followed by an empty message to it, or some programs freeze.
 - Optional connectors go through `connectors.py` (`connectors.json` overrides auto-detect). When a connector like `printer.py` is off, hide its phrases, Haiku tool/examples, voice commands and `phrases.py` entries.
 - `printer.py` is strictly read-only telemetry (only publishes `pushall` to read a full snapshot); never log, cache, show, copy or raise the printer's `access_code`, and keep TLS verification enabled via `data/bambu.cert`.
+- `fixes.py` is an optional connector that runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Jarvis\Fixes`. Keep verifies with `git apply --check` before touching the real repo, and agents never auto-commit or push.
 - Cards never take keyboard focus. tkinter stays on the main thread, and requests run on their own.
 - The clipboard is read only when the words point at it, and the screenshot is sent only if the request needs it. Keep it that way.
 

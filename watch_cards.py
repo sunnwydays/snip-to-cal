@@ -86,8 +86,10 @@ class WatchCards:
                            size=CAPTION_SIZE)
                 if w.picture:
                     card.buttons([(_whole(w.picture), lambda w=w: self._open(w))])
-                buttons = [("Stop", lambda w=w: self._stop(w)), ("Pick a spot", lambda w=w: self._pick(w)),
-                           ("Hide", lambda w=w: setattr(w, "hidden", True))]
+                buttons = [("Stop", lambda w=w: self._stop(w))]
+                if getattr(w, "pickable", True):
+                    buttons.append(("Pick a spot", lambda w=w: self._pick(w)))
+                buttons.append(("Hide", lambda w=w: setattr(w, "hidden", True)))
                 if w.id in doubtful:
                     buttons.append(("Wrong", lambda w=w: self._wrong(w)))
                 card.buttons(buttons)
@@ -107,10 +109,11 @@ class WatchCards:
     # ------------------------------------------------------------ what there is to tell
 
     def _show_news(self, told):
-        state = [(w.id, w.news) for w in told]
+        state = [(w.id, w.news.title, w.news.line, w.news.good, w.news.final, w.news.then, id(w.news)) for w in told]
         if state == self.told and (not told or self.popup and self.popup.shown):
             return
-        fresh = [w for w in told if (w.id, w.news) not in self.told]
+        prev = set(self.told)
+        fresh = [w for w, key in zip(told, state) if key not in prev]
         self.told = state
         card = self.popup if self.popup and self.popup.shown else None
         if not told:
@@ -132,12 +135,16 @@ class WatchCards:
                 go = lambda w=w: self._open(w)
                 if news.picture:
                     card.buttons([(_whole(news.picture), go)])
-                buttons = [(w.opens, go)] if news.then != watch.GONE else []
-                if news.final and news.then == watch.KEEP:
-                    buttons.append(("Keep watching", lambda w=w: self._keep(w)))
-                if news.then == watch.PICK:
-                    buttons.append(("Pick again", lambda w=w: self._pick(w)))
-                card.buttons([*buttons, ("Dismiss", lambda w=w: self._dismiss(w))])
+                if news.buttons:
+                    card.buttons([(label, lambda fn=fn, label=label, w=w: self._custom(w, label, fn))
+                                  for label, fn in news.buttons])
+                else:
+                    buttons = [(w.opens, go)] if news.then != watch.GONE else []
+                    if news.final and news.then == watch.KEEP:
+                        buttons.append(("Keep watching", lambda w=w: self._keep(w)))
+                    if news.then == watch.PICK:
+                        buttons.append(("Pick again", lambda w=w: self._pick(w)))
+                    card.buttons([*buttons, ("Dismiss", lambda w=w: self._dismiss(w))])
             if len(told) > MOST:
                 card.label(f"+ {len(told) - MOST} more", fg=DIM)
         icon = "good" if all(w.news.good for w in told[:MOST]) else "bad"
@@ -177,6 +184,10 @@ class WatchCards:
     def _dismiss(self, w):
         router.log_click("Dismiss watch", self.bar.made.get(w.id))
         w.heard()
+
+    def _custom(self, w, label, fn):
+        router.log_click(label, self.bar.made.get(w.id))
+        self._later(fn)
 
     def _keep(self, w):
         router.log_click("Keep watching", self.bar.made.get(w.id))
