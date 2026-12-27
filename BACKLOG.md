@@ -58,6 +58,15 @@ Left over from a brainstorm on December 26, 2026.
 | QR code card | “QR this link” shows a code to scan with a phone | Needs a small library. Check that a phone can scan it off a dark card. |
 | Answer Claude from a card | When Claude asks you to pick an option, the choices show on a card and one click answers | Parked because it’s a lot of work for one tool, and Codex and Antigravity would need their own way. For Claude, a `PreToolUse` hook on `AskUserQuestion` can give the answer. A test outside VS Code waited 12 seconds and took it. |
 
+## From a phone
+
+Talked through on December 26, 2026, and parked before any code. The design, the reasons and what to watch for are in `plans/13-text-from-phone.md`.
+
+| Idea | What it could look like | First thing to prove |
+| --- | --- | --- |
+| Text Jarvis | Text a Telegram bot to start a small fix, get a file or add a note while away from the PC | A need that comes up often. The likely one is making code changes while out, so check whether Claude Code’s own phone access already covers it. |
+| Phone screenshot to calendar | Save a screenshot to a synced Google Drive folder and the event gets added, with Undo on a card | That the folder gets used. This doesn’t need the Telegram bot. |
+
 ## Teach Jarvis by demonstration
 
 The goal is to teach Jarvis a new skill by doing the task yourself. Start in the browser. Keep webpage monitoring parked until there’s a specific need. A workflow runs when you ask for it.
