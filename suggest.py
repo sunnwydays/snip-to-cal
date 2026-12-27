@@ -10,6 +10,7 @@ import agents
 import bookmarks
 import corrections
 import discord_chats
+import fixes
 import maps
 import muse
 import reminders
@@ -152,6 +153,9 @@ def shortcut_rows(shortcut, text, typed=""):
     something else may have been meant, like "google chrome", so that is offered too."""
     if not text:
         return []
+    if shortcut.kind == "fix":
+        said, call = fixes.after_shortcut(text, typed)
+        return [Row(shortcut.icon, shortcut.title(text), ask=said, call=call)]
     word = shortcuts.find_word(typed.strip())
     s, query = shortcuts.resolve(shortcut, typed, text) if word else (shortcut, text)
     call = s.call(query)

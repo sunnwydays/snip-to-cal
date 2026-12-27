@@ -996,15 +996,24 @@ def stop_running():
 # ---------------------------------------------------------------- direct phrases
 
 
+_projects = {"at": -60.0, "learned": {}, "known": {}}
+
+
+def _project_lists():
+    """(learned names, known folders). Kept for 2 seconds: one sentence is checked against them many times."""
+    if time.monotonic() - _projects["at"] > 2:
+        _projects.update(learned=repos._names(), known=agents._known_folders(), at=time.monotonic())
+    return _projects["learned"], _projects["known"]
+
+
 def _known_project(name: str):
     """Return canonical project folder name if name matches a known VS Code folder or learned alias."""
     plain = windows._plain(name)
     if not plain:
         return None
-    learned = repos._names()
+    learned, known = _project_lists()
     if plain in learned:
         return learned[plain]
-    known = agents._known_folders()
     if plain in known:
         return known[plain].name
     return None
@@ -1045,6 +1054,60 @@ def _split_project(rest: str):
     return rest, None
 
 
+# After "change" or "make": the window, git or the PC, not the code. "Change the tab colour" is still a fix
+NOT_CODE = re.compile(
+    r"(?:to|(?:the |my |a |an )?(?:new |current |git )?(?:branch(?:es)?|commit|pull request|terminal|window|tab|desktop|"
+    r"folder|directory)s?(?: to\b.*)?|(?:(?:it|this|that|the window) )?(?:to )?(?:the )?(?:full ?screen|maximi[sz]ed?|"
+    r"minimi[sz]ed?|bigger|smaller|(?:on |to )?(?:the |my )?(?:left|right|top|other (?:monitor|screen|desktop))(?: side| half)?|"
+    r"stay on top|always on top))", re.I)
+MAKE_SO = r"make it so(?: that)?"
+
+
+def _project_first(rest: str):
+    """(project, what comes after it) when rest starts with a known project, else None. The longest name wins."""
+    rest = re.sub(r"^(?:my|the) ", "", rest, flags=re.I)
+    words = list(re.finditer(r"[^\s,:]+", rest))[:6]
+    for word in reversed(words):
+        project = _known_project(rest[:word.end()])
+        if project:
+            return project, rest[word.end():]
+    return None
+
+
+def _change(text: str):
+    """(task, project) for a change to a project they name, said without "fix": "change the pin in snip to cal",
+    "change snip to cal so ...", "make it so that ... in snip to cal", "in snip to cal, make ...". Else None.
+    Other verbs, such as move, open, add and update, are left out: they can be about its window, lists or git."""
+    text = re.sub(r"^just ", "", text.rstrip(" .!?"), flags=re.I)
+
+    def code(task):
+        said = re.fullmatch(rf"(?:{MAKE_SO}|change|make)\s+(.+)", task, re.I)
+        return bool(said) and not NOT_CODE.fullmatch(said[1])
+
+    m = re.fullmatch(r"(?:in|on) (.+)", text, re.I)
+    if m:
+        found = _project_first(m[1])
+        task = found[1].strip(" ,:") if found else ""
+        return (task, found[0]) if code(task) else None
+    m = re.fullmatch(rf"(?P<verb>{MAKE_SO}|change) (?P<rest>.+)", text, re.I)
+    if not m:
+        return None
+    changing = m["verb"].lower() == "change"
+    if changing and (found := _project_first(m["rest"])):
+        so = re.fullmatch(r"[\s,]*(?:\bso that|\bso|\bwhere|:)\s*(.+)", found[1], re.I)
+        return (f"make it so that {so[1]}", found[0]) if so else None
+    for at in re.finditer(r",?\s(?:in|on) ", text, re.I):
+        found = _project_first(text[at.end():])
+        if not found:
+            continue
+        project, after = found
+        if after.strip() and changing and not re.match(r"\s*[,:]|\s+(?:so|to|from|where|and)\b", after, re.I):
+            continue
+        task = text[:at.start()] + after
+        return (task, project) if code(task) else None
+    return None
+
+
 def phrase(text: str):
     """('hand_off_fix', {...}) or ('list_fixes', {}) for direct small-fix phrases, else None."""
     if not available():
@@ -1059,16 +1122,16 @@ def phrase(text: str):
     trimmed = re.sub(r"^(?:(?:hey|ok|okay|please|jarvis|can you|could you)[\s,]+)+", "", clean, flags=re.I).strip()
     trimmed = re.sub(r"\s+please[.!?]*$", "", trimmed, flags=re.I).strip()
 
-    m = re.fullmatch(r"(?:hand off (?:a )?fix|quick fix)(?: (?:in|on) (?:my |the )?(?P<proj>[^,:]+?))?(?:\s*[:,]\s*|\s+[-–—]\s+)(?P<task>.+)", trimmed, re.I)
-    if m and m["task"].strip():
-        return "hand_off_fix", {"task": m["task"].strip(), "project": m["proj"].strip() if m["proj"] else None, "agent": None}
-
     # "with cloud" can be part of the task, so only a model's name counts after "with"
     m = re.fullmatch(rf"(?P<rest>.+?),? (?:with (?P<model>(?:claude )?(?:opus|sonnet))|using (?P<agent>{_AGENT}))[.!?]*", trimmed, re.I)
     if m:
         found = phrase(m["rest"])
         if found and found[0] == "hand_off_fix" and not found[1]["agent"]:
             return "hand_off_fix", {**found[1], "agent": ALIASES[(m["model"] or m["agent"]).lower()]}
+
+    m = re.fullmatch(r"(?:hand off (?:a )?fix|quick fix)(?: (?:in|on) (?:my |the )?(?P<proj>[^,:]+?))?(?:\s*[:,]\s*|\s+[-–—]\s+)(?P<task>.+)", trimmed, re.I)
+    if m and m["task"].strip():
+        return "hand_off_fix", {"task": m["task"].strip(), "project": m["proj"].strip() if m["proj"] else None, "agent": None}
 
     m = re.fullmatch(rf"(?:have|get|use|let) (?P<agent>{_AGENT}) (?:to )?"
                      r"(?P<verb>fix|change|update|edit|clean up|refactor|rename|remove|add) (?P<rest>.+)", trimmed, re.I)
@@ -1109,4 +1172,20 @@ def phrase(text: str):
         if proj:
             task = f"fix {m['rest'].strip()}"
             return "hand_off_fix", {"task": task, "project": proj, "agent": None}
+
+    found = _change(trimmed)
+    if found:
+        return "hand_off_fix", {"task": found[0], "project": found[1], "agent": None}
     return None
+
+
+def after_shortcut(text: str, typed: str = ""):
+    """(the request in words, its call) for what follows the Fix shortcut, where any wording is a fix.
+    typed is the word that turned it on, if it was "fix": "fix this" reads better to the agent than "this"."""
+    if re.fullmatch(r"fix\s*", typed, re.I):
+        text = f"fix {text}"
+    found = phrase(text)
+    if found and found[0] == "hand_off_fix":
+        return text, found
+    said = f"quick fix: {text}"
+    return said, phrase(said) or ("hand_off_fix", {"task": text, "project": None, "agent": None})

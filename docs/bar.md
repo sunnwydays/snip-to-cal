@@ -70,6 +70,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "how's my print", "printer status", "is my print done" | Shows live [3D printer status](#3d-printer) (only when paired/enabled) | No for these forms |
 | "tell me when my print is done", "watch my print" | Watches the active 3D print and pops up when it finishes, pauses or fails | No for these forms |
 | "hand off a fix in <project>: <task>", "have Opus fix ...", "have Codex fix ..." | Hands a small fix to a coding CLI in an isolated worktree copy, [to commit and push with a click](#small-fixes) | No for these forms |
+| "change ... in <project>", "change <project> so ...", "make it so that ... in <project>", "in <project>, make ..." | Also a small fix, since you named the project. Its window, branch and opening it still work as before | No for these forms |
+| "make it so that ...", "change this", "fix this" | A small fix if that is what you mean, in the project of the VS Code window in front, or it asks which | Yes |
 | "fix this in <project>, the button overlaps" | [Circle what you mean](#small-fixes) on the screen, and a coding CLI fixes it | No for this form |
 | "show my fixes", "pending fixes" | Shows running and finished small fixes waiting for review | No |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
@@ -387,9 +389,10 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `gm` | "maps", "google maps" | [Google Maps](#google-maps): "to Union by transit" is a route, and anything else is a place |
 | `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
 | `d` | "discord", "dm" | [Discord](#discord): Enter shows anything new. A name shows what's new from them, and a name and a message sends it, with the same popup |
+| `fx` | "fix" | Hands off a [small fix](#small-fixes), however you word it. Without a project's name it uses the VS Code window in front, or asks. Hidden when small fixes are off |
 | `f` | "files" | Finds files and folders by name, listing matches as you type |
 
-- Before you type, the bottom line shows each one with its letters in blue inside the name: the Y and T of YouTube. Google is listed as **Search**. If the letters aren't in the name, they get a small key in front.
+- Before you type, the bottom line shows each one with its letters in blue inside the name: the Y and T of YouTube. Google is listed as **Search**, and Todo as **Add todo**, since the **Todo** button at the top opens the list. If the letters aren't in the name, they get a small key in front.
 - Clicking a shortcut before you type turns it on too, and you can then speak the rest.
 - **Backspace** with the cursor at the very start turns it back into plain text: "yt ". It stays plain until you retype it.
 - After a whole word, the list also offers your full words, in case you meant something else. "google chrome" still opens Chrome, "buy list" shows the list and "search this" searches for what you copied.
@@ -406,6 +409,7 @@ To change them, right-click the tray icon and choose **Edit › Shortcuts** (`sh
 | `"find": true` | File search |
 | `"muse": true` | Ask Muse |
 | `"discord": true` | Send and check Discord messages |
+| `"fix": true` | Hand off a small fix |
 
 The name turns the shortcut on as a whole word. Add more with `"words": ["look up"]`.
 

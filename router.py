@@ -289,6 +289,9 @@ PRINTER_EXAMPLES = (
 )
 FIXES_TOOLS = (
     _tool("hand_off_fix", "Hand off a small code fix to Claude, Codex or Antigravity in an isolated git worktree copy. "
+                          "Also when they want an app, site or project they are building changed without saying fix: 'make it so "
+                          "that ...', 'change this'. Not for changing windows, sound, the screen, PC settings or Dash, or "
+                          "opening a project. "
                           "When done, the user reviews it. Never for drafting a question to send "
                           "yourself (ask_agent) or running a shell command (open_terminal).", strict=False,
           task={**STR, "description": "What to fix or change, in their words"},
@@ -302,6 +305,10 @@ FIXES_EXAMPLES = (
     '\n- "get Opus to sort out the flaky timer in job tracker" -> hand_off_fix task "sort out the flaky timer", project "job-tracker", agent "opus"'
     '\n- "fix my quick notes so the sync button is below refresh" -> hand_off_fix task "move the sync button below refresh", project "quick-notes", agent null'
     '\n- "this header is cut off in job tracker, fix it" -> hand_off_fix task "this header is cut off, fix it", project "job-tracker", agent null'
+    '\n- "make it so that the sidebar stays open" -> hand_off_fix task "make it so that the sidebar stays open", project null, agent null'
+    '\n- "change this to a dropdown" -> hand_off_fix task "change this to a dropdown", project null, agent null'
+    '\n- "fix this" -> hand_off_fix task "fix this", project null, agent null'
+    '\n- "just open job tracker in VS Code" -> open_project "job-tracker"'
     '\n- "show my pending fixes" -> list_fixes'
 )
 
