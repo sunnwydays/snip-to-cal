@@ -694,6 +694,8 @@ def hand_off(task: str, project=None, agent=None, said="", front=None) -> Result
         agent_key, binary = choose_agent(agent)
     except ValueError as e:
         return Result(str(e), ok=False)
+    if not project:
+        project = _find_project_in_text(said or task)
     return repos._which(project, front, said, "Fix in", lambda folder: _start_in(folder, task, agent_key, binary), git=True)
 
 
@@ -752,6 +754,25 @@ def _known_project(name: str):
     return None
 
 
+def _find_project_in_text(text: str):
+    """Find the longest known project folder or alias mentioned inside free-form text, else None."""
+    tokens = re.findall(r"[A-Za-z0-9_-]+", text or "")
+    if not tokens:
+        return None
+    best = None
+    best_len = 0
+    for n in range(min(4, len(tokens)), 0, -1):
+        for i in range(len(tokens) - n + 1):
+            candidate = " ".join(tokens[i:i + n])
+            proj = _known_project(candidate)
+            if proj and len(windows._plain(candidate)) > best_len:
+                best = proj
+                best_len = len(windows._plain(candidate))
+        if best:
+            return best
+    return None
+
+
 def _split_project(rest: str):
     """Extract optional 'in <known_project>' from the start or end of rest. Returns (task, project_name_or_None)."""
     rest = rest.strip(" ,:.")
@@ -794,6 +815,24 @@ def phrase(text: str):
         task = f"{m['verb']} {rest_task}".strip() if rest_task else ""
         if task:
             return "hand_off_fix", {"task": task, "project": proj, "agent": agent_key}
+
+    m = re.fullmatch(r"(?:in|on) (?:my |the )?(?P<proj>[^,:]+?)(?:\s*[,:]\s*|\s+)fix (?P<task>.+)", trimmed, re.I)
+    if m:
+        proj = _known_project(m["proj"])
+        if proj and m["task"].strip():
+            return "hand_off_fix", {"task": f"fix {m['task'].strip()}", "project": proj, "agent": None}
+
+    m = re.fullmatch(r"fix (?:my |the )?(?P<proj>[^,:]+?)\s*[:,]\s*(?P<task>.+)", trimmed, re.I)
+    if m:
+        proj = _known_project(m["proj"])
+        if proj and m["task"].strip():
+            return "hand_off_fix", {"task": m["task"].strip().rstrip(".!?"), "project": proj, "agent": None}
+
+    m = re.fullmatch(r"fix (?:my |the )?(?P<proj>[^,:.]+?)\s+(?:so that|so|where)\s+(?P<task>.+)", trimmed, re.I)
+    if m:
+        proj = _known_project(m["proj"])
+        if proj and m["task"].strip():
+            return "hand_off_fix", {"task": m["task"].strip().rstrip(".!?"), "project": proj, "agent": None}
 
     m = re.fullmatch(r"fix (?P<rest>.+?) (?:in|on) (?:my |the )?(?P<proj>[^,:]+?)[.!?]*", trimmed, re.I)
     if m:

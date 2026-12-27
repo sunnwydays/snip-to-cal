@@ -299,13 +299,14 @@ FIXES_TOOLS = (
                           "When done, the user chooses Keep, Diff or Throw away. Never for drafting a question to send "
                           "yourself (ask_agent) or running a shell command (open_terminal).", strict=False,
           task={**STR, "description": "What to fix or change, in their words"},
-          project={**OPT, "description": "The project folder name, as in the project list. null if they name none"},
+          project={**OPT, "description": "The project, spelled as in the project list if it is there, else as they said it. null only if they name none"},
           agent={"type": ["string", "null"], "enum": ["claude", "codex", "antigravity", None],
                  "description": "Only if they name one (Gemini is antigravity). Else null"}),
     _tool("list_fixes", "Show running or pending small code fixes waiting for Keep, Diff or Throw away.", strict=False),
 )
 FIXES_EXAMPLES = (
     '\n- "have Codex fix the typo in README in snip-to-cal" -> hand_off_fix task "fix the typo in README", project "snip-to-cal", agent "codex"'
+    '\n- "fix my quick notes so the sync button is below refresh" -> hand_off_fix task "move the sync button below refresh", project "quick-notes", agent null'
     '\n- "show my pending fixes" -> list_fixes'
 )
 
@@ -543,7 +544,7 @@ def ask_haiku(text, fix=None, examples=True, row=None):
     changing = (f"\n\nDash categories: {', '.join(cats or actions.CATEGORIES)}\n"
               f"Installed apps: {'; '.join(dict.fromkeys(n for n, _ in actions.apps()))}\n"
               f"Their bookmarks: {'; '.join(bookmarks.names())}\n"
-              f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:40]))}\n"
+              f"Their projects: {'; '.join(dict.fromkeys(p.name for p in agents.project_folders()[:60]))}\n"
               f"Now: {now:%A %Y-%m-%d %H:%M}\nPast days: "
               + ", ".join(f"{now - dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(1, 8)) + "\nComing days: "
               + ", ".join(f"{now + dt.timedelta(days=i):%a %Y-%m-%d}" for i in range(15))
