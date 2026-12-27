@@ -251,7 +251,7 @@ def _button(action, folder):
 
 
 def _in_code(folder):
-    return "Open in VS Code", lambda: actions.open_project(folder.name)
+    return "Open in VS Code", lambda: actions.open_project(str(folder))
 
 
 def _fetch(folder, command):

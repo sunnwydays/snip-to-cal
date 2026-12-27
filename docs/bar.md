@@ -27,7 +27,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's on my other desktop?", "what's on desktop 2" | Lists those windows, each a button that goes to it | No for these forms |
 | "keep this window on top", "put this on top", "pin this", "unpin" | Keeps a window above the others, or lets it go. "on the top" or "top half" moves it there instead. "unpin" from another window unpins what you pinned | No for these forms |
 | "go back" | Switches to the window you used before this one | No |
-| "open the summon project", "summon, VS Code", "vscode summon" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name | No, unless the name is new or misheard |
+| "open the summon project", "summon, VS Code", "vscode summon" | Opens that folder in VS Code, or switches to its window. A folder VS Code hasn't had open is looked for on the PC, and git repos win over other folders of the same name. A full path opens exactly that folder, and if VS Code has had two folders with the same name open, it asks which | No, unless the name is new or misheard |
 | "git pull", "push summon", "git status in summon", "git log", "git fetch" | Runs [git](#git-and-terminal) in that project, or in the VS Code window you were in | No, unless the name is far off |
 | "open a terminal in summon and type npm install", "commit summon with message fix the timer" | Opens a [terminal](#git-and-terminal) there with the command typed. You press Enter | Yes |
 | "close this tab", "close all tabs" | Closes [tabs](#tabs) in the window you were in | No |

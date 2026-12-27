@@ -1730,17 +1730,37 @@ def folders_named(name):
     return [p for p in found if (p / ".git").exists()] or found
 
 
-def open_project(name):
-    """Open a folder in VS Code, or switch to its window. One VS Code hasn't had open is looked for on the PC."""
+def folder_in(text):
+    """The folder whose full path is in the text, or None. Words may follow it, as in "C:\\my notes in VS Code"."""
+    m = re.search(r'\b[a-z]:[\\/][^"<>|?*\r\n]*', text, re.I)
+    path = m[0] if m else ""
+    while path:
+        path = path.rstrip(" .,!'")
+        if os.path.isdir(path):
+            return Path(path)
+        path = path.rpartition(" ")[0]
+    return None
+
+
+def open_project(name, said=""):
+    """Open a folder in VS Code, or switch to its window. One VS Code hasn't had open is looked for on the PC.
+    A full path, in the name or in what was said, is that folder and no other of the same name."""
     import agents
     import windows
     wanted = windows._plain(name)
+    exact = folder_in(name)
+    if not exact:   # Haiku shortens a path to its last folder
+        exact = folder_in(said)
+        if exact and windows._plain(exact.name) != wanted:
+            exact = None
     open_windows = {windows._plain(agents._project_of(h)): h for h in agents.vscode_windows()}
     matches = projects_called(name)
 
     def go(folder):
         hwnd = open_windows.get(windows._plain(folder.name))
-        if hwnd:
+        # A title has only the folder's name. If that could be another folder, VS Code finds the right window itself.
+        same = [p for p in agents.project_folders() if windows._plain(p.name) == windows._plain(folder.name)]
+        if hwnd and all(os.path.samefile(p, folder) for p in same) and (same or not exact):
             if not windows.bring_up(hwnd):
                 return Result("Windows didn't let me switch to it", ok=False)
             return Result(f"Switched to {folder.name}", seconds=2, took_focus=True)
@@ -1750,6 +1770,8 @@ def open_project(name):
             return Result(e.args[0], [e.args[1]], ok=False)
         return Result(f"Opening {folder.name}", seconds=3, took_focus=True)
 
+    if exact:
+        return go(exact)
     if wanted in open_windows and not matches:
         windows.bring_up(open_windows[wanted])
         return Result(f"Switched to {name}", seconds=2, took_focus=True)
@@ -1768,6 +1790,9 @@ def open_project(name):
         return Result(f"No project called “{name}”", ["No folder on this PC has that name"], ok=False)
     if len({windows._plain(p.name) for p in matches}) > 1:
         return Result("Which project?", buttons=[(p.name, lambda p=p: go(p)) for p in matches[:MAX_FILES]], seconds=20)
+    if len(matches) > 1:
+        return Result("Which folder?", seconds=ASK_S, buttons=[
+            (f"{p.parent.name}\\{p.name}", lambda p=p: go(p)) for p in matches[:MAX_FILES]])
     return go(matches[0])
 
 

@@ -777,6 +777,8 @@ def run_tool(name, args, words="", shot=None, front=None):
         return actions.answer(**args, said=words)
     if name == "find_files":
         return actions.find_files(**args, said=words)
+    if name == "open_project":
+        return actions.open_project(**args, said=words)
     if name in ("close_app", "move_windows", "pin_window", "go_back", "close_tabs", "set_brightness"):
         return getattr(actions, name)(**args, front=front)
     if name == "undo":
