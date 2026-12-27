@@ -908,6 +908,16 @@ def _draw_concentric_ring(canvas, cx, cy, outer_d, stroke, gap, rem_7d, rem_5h, 
     canvas.alpha_composite(small, (int(round(cx - sz / 2)), int(round(cy - sz / 2))))
 
 
+def _fmt_ring_clock(resets_at):
+    """The time it resets: "7:40 PM", or to the nearest hour with its day, "Sat 1 PM", if 12 hours away or more."""
+    if resets_at is None or resets_at <= time.time():
+        return ""
+    far = resets_at - time.time() >= 12 * 3600
+    step = 3600 if far else 60      # there is no room for a day and minutes
+    when = time.localtime((resets_at + step // 2) // step * step)
+    return time.strftime("%a ", when) * far + time.strftime("%I:%M %p" if when.tm_min else "%I %p", when).lstrip("0")
+
+
 def _fmt_ring_reset(resets_at):
     if resets_at is None:
         return ""
@@ -1727,6 +1737,7 @@ class Card:
         self._btn_hits = []       # (x0, y0, x1, y1, fn, is_primary, label)
         self.dismissible = False
         self._close_hit = None    # (x0, y0, x1, y1)
+        self._clock_times = False   # usage rings say what time they reset, not how long is left
         self._hover_key = None    # ("close",) or ("btn", idx) or None
         self._pressed = None
         self._icon = None
@@ -2334,7 +2345,7 @@ class Card:
                     ):
                         dot_col = _ring_color(rem, is_outer)
                         pct_str = "—" if rem is None else f"{rem:.0f}%"
-                        r_str = _fmt_ring_reset(rst)
+                        r_str = (_fmt_ring_clock if self._clock_times else _fmt_ring_reset)(rst)
                         tail = f" · {r_str}" if r_str else ""
                         tag_s = f"{tag} "
                         w_dot = px(10)
@@ -2581,6 +2592,11 @@ class Card:
             else:
                 self.lw.present(img, self._pos[0] - self.pad, self._pos[1] - self.pad, show=False)
 
+    def _flip_times(self):
+        """Usage rings show clock times while the mouse is on the card. True if that just changed."""
+        before, self._clock_times = self._clock_times, self.held_open and any(item[0] == "rings" for item in self._items)
+        return self._clock_times != before
+
     def _on_motion(self, event):
         w, h = self._card_size
         self.hover = 0 <= event.x - self.pad < w and 0 <= event.y - self.pad < h
@@ -2589,16 +2605,22 @@ class Card:
             self._seek_x = max(self._seek_hit[4], min(self._seek_hit[5], event.x))
             if key == self._hover_key:      # its time follows the mouse
                 self._redraw()
+        flipped = self._flip_times()
         if key != self._hover_key:
             self.root.configure(cursor="hand2" if key else "")
             self._hover_key = key
+            flipped = True
+        if flipped:
             self._redraw(HOVER_MS)
 
     def _on_leave(self, _event):
         self.hover = False
+        flipped = self._flip_times()
         if self._hover_key is not None:
             self._hover_key = None
             self.root.configure(cursor="")
+            flipped = True
+        if flipped:
             self._redraw(HOVER_MS)
 
     def _on_press(self, event):
@@ -2656,6 +2678,7 @@ class Card:
         self._track = None
         self._has_list = False
         self._icon = icon
+        self._clock_times = False
         self._hover_key = self._pressed = None
         self._checked, self._anchor = set(), None
         build()
