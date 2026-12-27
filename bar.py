@@ -2297,6 +2297,11 @@ class Bar:
                     card.footer(result.footer)
                 for line in result.lines:
                     card.label(line, fg=DIM, size=CAPTION_SIZE)
+            elif result.hero:
+                card.header(result.title, subtitle=result.subtitle)
+                card.hero(**result.hero)
+                for line in result.lines:
+                    card.label(line, fg=DIM, size=CAPTION_SIZE)
             elif result.items:
                 card.header(result.title, subtitle=result.subtitle)
                 card.divider()

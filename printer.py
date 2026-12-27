@@ -359,7 +359,7 @@ def format_status(state: dict, info: dict, *, refresh_fn=None, age_s: float = No
     else:
         title = "Printer status unknown"
 
-    items = []
+    items, hero = [], None
     if job:
         items.append(("File" if gstate in ACTIVE_STATES else "Last print", job))
     if gstate in ACTIVE_STATES:
@@ -372,6 +372,18 @@ def format_status(state: dict, info: dict, *, refresh_fn=None, age_s: float = No
         stage = _stage_text(state)
         if stage and (gstate == "PREPARE" or state.get("stg_cur") not in (0, 255, None)):
             items.append(("Stage", stage))
+        else:
+            stage = ""
+        if isinstance(rem, (int, float)) and rem > 0:      # time left and progress are the card
+            paused = gstate == "PAUSE"      # no finish time while it waits
+            layers = f"layer {int(layer)} / {int(total)}" \
+                if isinstance(total, (int, float)) and total > 0 and isinstance(layer, (int, float)) else ""
+            hero = {"value": _duration(rem), "unit": "left", "label": "" if paused else "Done at",
+                    "side": "" if paused else _eta(rem), "percent": int(round(pct)) if has_pct else None,
+                    "note": " · ".join(x for x in (job, stage or layers) if x)}
+            title = {"RUNNING": "Printing", "PAUSE": "Paused"}.get(gstate, title)
+            if has_pct:
+                items.insert(0, ("Progress", pct_s))      # the title no longer says it, for a merged card
 
     nozzle = _temp_text(state.get("nozzle_temper"), state.get("nozzle_target_temper"))
     if nozzle:
@@ -402,6 +414,7 @@ def format_status(state: dict, info: dict, *, refresh_fn=None, age_s: float = No
         ok=ok,
         subtitle=name,
         items=items,
+        hero=hero,
         buttons=buttons,
         icon="printer",
         seconds=LOOK_S,

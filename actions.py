@@ -110,6 +110,7 @@ class Result:
     took_focus: bool = False                      # an app opened, so leave focus there
     guess: str = None                             # what the user called the app, when its name was guessed
     items: list = field(default_factory=list)     # bulleted items: str or (text, tag)
+    hero: dict = None       # Card.hero's arguments, shown instead of the items, which other code still reads
     rings: list = field(default_factory=list)     # concentric AI usage rings per provider
     footer: str = ""                              # subtle footer text (e.g. "+ 3 more")
     icon: str = None                              # optional card icon override ("list", "schedule", etc.)

@@ -280,7 +280,7 @@ Hidden ones leave the screen but still go off. Hovering the tray icon lists ever
 
 Optional read-only status and print watching for a Bambu Lab printer on your local Wi-Fi. It turns on automatically when a printer is paired in Bambu Studio (or configured in `connectors.json` / env vars), and stays hidden otherwise. To turn it off manually, add `"printer": false` to `connectors.json`.
 
-- **Status:** "how's my print", "printer status", "is my print done" or "what's printing" shows state, progress, time left, ETA, layer, stage, nozzle/bed temperatures and any error/HMS warnings. Only fields reported by the printer are shown.
+- **Status:** "how's my print", "printer status", "is my print done" or "what's printing" shows the printer's state. During a print, time left is large, with the finish time (not while paused), a progress bar and one line with the file and layer (or the current stage). Otherwise it lists the last print and nozzle/bed temperatures. Errors and HMS warnings show underneath. Only fields reported by the printer are shown.
 - **Watching:** "tell me when my print is done" (or **Notify when done** on an active print card) puts it in the waiting pill and pops up on finish, failure, pause or error. **Open** launches Bambu Studio.
 - **Read only:** the only message sent to the printer is Bambu's `pushall` status request. Your access code is never logged, cached, displayed or sent anywhere else.
 - **Optional connectors:** `connectors.json` (gitignored) can enable or disable optional connectors (`true`, `false`, or `{"enabled": true, ...}`). For a printer without Bambu Studio installed, set `serial`, `access_code`, and optional `ip`/`name`.
