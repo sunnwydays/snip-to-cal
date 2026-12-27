@@ -180,9 +180,9 @@ TOOLS = [
     _tool("set_mic", "Set the microphone's volume, or mute or unmute it.", strict=False,
           level={"type": ["integer", "null"], "description": "0 to 100, else null"},
           muted={"type": ["boolean", "null"], "description": "true to mute, false to unmute, else null"}),
-    _tool("set_night_light", "Turn Windows Night light (the warm screen colour) on or off, or set how strong it is.",
+    _tool("set_night_light", "Turn Windows Night light (the warm screen colour) on or off, toggle it, or set how strong it is.",
           strict=False,
-          on={"type": "boolean", "description": "false only to turn it off"},
+          on={"type": ["boolean", "null"], "description": "true for on, false for off, null to toggle it"},
           strength={"type": ["integer", "null"], "description": "0 to 100, only if they say how strong. Else null"}),
     _tool("app_volume", "Set or mute the volume of one app, leaving the rest, or show the volume of each app and which "
                         "are making sound.", strict=False,
@@ -460,6 +460,7 @@ Examples:
 - "have this video run at one and a half" -> control_media action "speed", app null, seconds 1.5
 - "he talks too slowly" -> control_media action "faster", app null, seconds null
 - "make the night light half as strong as it goes" -> set_night_light on true, strength 50
+- "flip the night light" -> set_night_light on null, strength null
 - "remind me in 20 minutes to stretch" -> remind text "stretch", in_minutes "20"
 - "remind me Friday at 3 to pay rent" -> remind text "pay rent", that Friday's date, time "15:00"
 - "cancel my stretch reminder" -> list_reminders
@@ -984,6 +985,8 @@ def phrase_call(text):
     m = match(rf"(?:turn |switch )?{light} (on|off)") or match(rf"(?:turn|switch) (on|off) {light}")
     if m:
         return "set_night_light", {"on": m[1] == "on", "strength": None}
+    if match(rf"toggle {light}|{light} toggle"):
+        return "set_night_light", {"on": None, "strength": None}
     m = match(rf"(?:set )?{light} (?:strength )?(?:to |at )?(\d{{1,3}})(?: ?%| percent)?")
     if m:
         return "set_night_light", {"on": True, "strength": int(m[1])}

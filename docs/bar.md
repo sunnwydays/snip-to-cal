@@ -62,7 +62,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's on my clipboard", "what did I copy before this" | Lists the [last things you copied](#clipboard-history); click one to copy it again | No for these forms |
 | "use my headphones", "switch mic to the webcam" | Switches the [output or mic](#audio-devices) | No for these forms, if a connected device fits |
 | "mute my mic", "unmute my mic", "mic volume 70" | Mutes the mic or sets its level | No for these forms |
-| "night light on", "turn off night light", "night light 40%" | Turns Windows Night light on or off, or sets its strength (which turns it on, with a short blink if it was already on) | No for these forms |
+| "night light on", "turn off night light", "toggle night light", "night light 40%" | Turns Windows Night light on or off, flips it, or sets its strength (which turns it on, with a short blink if it was already on) | No for these forms |
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
 | "set a 10 minute timer" | A [countdown](#timers-and-reminders) in the corner, then a popup | No for this form |
@@ -116,7 +116,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | Kind | For example |
 | --- | --- |
 | Media and volume | "pause", "next", "volume up", "mute", "faster", "go to the video" |
-| Screen | "night light on", "turn off the night light", "brighter", "brightness down" |
+| Screen | "night light on", "turn off the night light", "toggle night light", "brighter", "brightness down" |
 | Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back" |
 | Desktops | "next desktop", "switch to desktop two", "move this to the next desktop" |
 | Cards | "to do", "schedule", "buy list", "what's playing", "clipboard", "copy text" |

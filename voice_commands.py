@@ -27,7 +27,8 @@ MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 MEDIA = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
          "volume up", "volume down", "louder", "quieter", "mute", "unmute",
          "faster", "slower", "normal speed", "go to the video")
-SCREEN = ("night light on", "night light off", "turn on night light", "turn off night light",
+SCREEN = ("night light on", "night light off", "toggle night light", "toggle the night light",
+          "turn on night light", "turn off night light",
           "turn on the night light", "turn off the night light", "turn the night light on", "turn the night light off",
           "brightness up", "brightness down", "brighter", "dimmer")
 WINDOWS = ("minimize", "minimize this", "maximize", "maximize this", "full screen", "go back", "switch back",

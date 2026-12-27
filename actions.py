@@ -1560,11 +1560,12 @@ def media_phrase(words):
 
 
 def set_night_light(on=None, strength=None):
-    """A strength turns it on too, unless they said off."""
+    """A strength turns it on too, unless they said off. With neither, it flips."""
     if strength is not None:
         strength = max(0, min(100, round(float(strength))))
-    on = on if on is not None else True
     was_on, was = nightlight.get()
+    if on is None:
+        on = strength is not None or not was_on
 
     def undo():
         nightlight.set(was_on, was if strength is not None else None)
