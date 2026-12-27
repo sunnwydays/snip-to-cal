@@ -924,6 +924,7 @@ def phrase(text: str):
     patterns = (
         rf"{machine}",
         rf"(?:my|the) (?:3d )?print",
+        r"(?:(?:my|the) )?bamb(?:u|oo)(?: labs?)?(?: (?:3d )?print(?:er)?)?(?: status)?",     # dictation hears "bamboo"
         rf"(?:check|show|show me|what's|what is|get) (?:on )?(?:{machine}|{job})(?: status| progress| doing)?",
         rf"(?:{machine}|{job}) (?:status|progress|info|check|temps?|temperatures?)",
         rf"how(?:'s| is) (?:{machine}|{job})(?: going| doing| looking)?",

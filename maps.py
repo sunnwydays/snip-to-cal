@@ -36,6 +36,10 @@ FIND = [re.compile(p, re.I) for p in (
     r"(?:open\s+|search\s+)?(?:google\s+maps?|maps)(?:\s+(?:for|of))?\s+(?P<place>.+)",
     r"(?:show me\s+|open\s+)?(?:a\s+|the\s+)?map\s+of\s+(?P<place>.+)",
     r"(?:show(?: me)?|find|look up|search(?: for)?|open)\s+(?P<place>.+?)\s+(?:on|in)\s+(?:the\s+)?(?:google\s+)?maps?")]
+# "ramen google maps". Not "close google maps" or "my google maps", which are about the site
+AFTER = re.compile(r"(?!(?:open|close|quit|exit|show|hide|go|switch|pull|bring|move|put|snap|pin|unpin|minimi[sz]e|maximi[sz]e|"
+                   r"reload|refresh|bookmark|save|add|launch|start|new|my|the|a|this|that|what|whats|what's|why|how|is|does|"
+                   r"use|uninstall|install|google|search|ask|tell|fix|remind)\b)(?P<place>.+?),?\s+google\s+maps?", re.I)
 COPIED = re.compile(r"(?:this|that|it|what i copied)|(?:this|that|the)(?: copied)? (?:address|place|location)", re.I)
 # The link can't take a time, and Haiku knows to leave it out
 TIMED = re.compile(r"\b(?:by|at|before|after|around)\s+(?:\d|noon|midnight)|\b(?:tomorrow|tonight|today|leaving|arriving|"
@@ -85,7 +89,8 @@ def phrase(text):
             if re.match(r"(?:to|from)\s|(?:\w+\s+)?directions\s", place, re.I):     # "maps to Union Station"
                 return phrase(place if "directions" in place.lower() else "directions " + place)
             return _call(place, False)
-    return None
+    m = AFTER.fullmatch(said)
+    return _call(m["place"], False) if m else None
 
 
 def after_shortcut(text):
