@@ -38,16 +38,27 @@ LOG = ROOT / "bar.jsonl"    # every request and where it went
 CARDS = ROOT / "cards.jsonl"    # how long each answer was up and how it went away
 _client = _http = None
 _client_lock = threading.Lock()
+_log_lock = threading.Lock()    # requests finish on their own threads, and two writes at once overwrite each other
 KEEP_OPEN_S = 60        # an idle connection to Anthropic is kept this long. Longer risks a dead one after a Wi-Fi change
 
 SECOND_TRY_S = 4        # Haiku usually answers in 1 to 3 s. After this long it is asked again, beside the first
 
 
 def _load_history():
+    """Every row in the log. A broken line is skipped, so it can't take the rest of the history with it."""
     try:
-        return [json.loads(line) for line in LOG.read_text(encoding="utf-8").splitlines()]
-    except (OSError, ValueError):
+        lines = LOG.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
         return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 _logged = _load_history()
@@ -446,7 +457,7 @@ def log_card(request, **row):
                       for name, args in request["calls"])
     row = {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "of": request.get("ts"), "kind": kind, **row}
     try:
-        with CARDS.open("a", encoding="utf-8") as f:
+        with _log_lock, CARDS.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError:
         pass
@@ -469,7 +480,7 @@ def unlogged(tool):
 def log(row):
     history.append(row)
     memory.note(row, SCHEMAS)
-    with LOG.open("a", encoding="utf-8") as f:
+    with _log_lock, LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
