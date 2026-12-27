@@ -150,6 +150,18 @@ def close(hwnds, wait=2):
         time.sleep(0.05)
 
 
+def is_folder(hwnd):
+    """Whether it is a File Explorer window."""
+    return win32gui.GetClassName(hwnd) == "CabinetWClass"
+
+
+def hide(hwnds):
+    """Take windows off the screen that won't close."""
+    for hwnd in hwnds:
+        if win32gui.IsWindow(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_HIDE)
+
+
 def bring_up(hwnd):
     """Switch to a window. False if Windows refuses."""
     if on_other_desktop(hwnd):     # focusing it wouldn't switch desktops

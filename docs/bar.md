@@ -43,7 +43,8 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "open github.com" | Opens the website | No |
 | "Google Drive", "open YouTube", "localhost" | Opens that [bookmark](#bookmarks) in your default browser, even if an app has the same name | No |
 | "new Google Doc", "create a Google Sheet", "new slides" | Opens a blank one | No |
-| "directions to Union Station by transit", "how long does it take to get to Kitchener?", "maps ramen near campus" | Opens [Google Maps](#google-maps) there | No for these forms |
+| "3D designs/vibe", "open documents/recipes", "designs/vibe in VS Code" | A slash means a path: opens the last folder, inside the ones before it. They needn't be right next to each other. "find" lists it instead, and it asks if several fit | No, if there is such a folder |
+| "directions to Union Station by transit", "how long does it take to get to Kitchener?", "maps ramen near campus", "ramen Google Maps" | Opens [Google Maps](#google-maps) there | No for these forms |
 | "how do I get to the ROM?" | The same. Haiku first checks that it is a place | First time only |
 | "bookmark this as circuits notes" | Saves the link you copied as a [bookmark](#bookmarks) | No for these forms |
 | "open Reddit" | A site with no bookmark: opens the installed app if there is one, otherwise the website | First time only |

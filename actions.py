@@ -217,7 +217,8 @@ def app_phrase(text):
 def exact_app(text):
     """The app's name if the request is just that, e.g. "Open Notepad." (no Haiku needed)."""
     phrase = app_phrase(text)
-    return next((n for n, _ in apps() if n.casefold() == phrase), None)
+    names = {n.casefold(): n for n, _ in reversed(apps())}
+    return names.get(phrase) or names.get(re.sub(r"^(?:my|the) | app$", "", phrase))
 
 
 def open_list(text):
@@ -331,6 +332,11 @@ def close_app(name=None, all_windows=False, window=None, front=None):
             many = f"Closed {len(hwnds)} {what + ' ' if what else ''}windows"
             return Result(many if len(hwnds) > 1 else f"Closed {what}", seconds=2)
         windows.bring_up(left[0])
+        stuck = [h for h in left if windows.is_folder(h)]
+        if len(stuck) == len(left):     # a folder has nothing to save, so it is File Explorer that broke
+            return Result("File Explorer won't close it", ["It goes for good when you sign out or restart"], ok=False,
+                          seconds=ASK_S, buttons=[("Hide it" if len(left) == 1 else "Hide them",
+                                                   lambda: windows.hide(stuck) or Result("Hidden", seconds=2))])
         title = f"{len(left)} of {len(hwnds)} windows are still open" if len(hwnds) > 1 else f"{what} is still open"
         return Result(title, ["It may be asking you to save"], ok=False)
     if not all_windows and not one_app and len(found) > 1:
@@ -1712,8 +1718,14 @@ def projects_called(name):
 
 
 def folders_named(name):
-    """Folders anywhere on this PC with this name, however it is spaced or dashed, last changed first. If some are
-    git repos, only those: notes about a project can be in a folder of the same name."""
+    """Folders anywhere on this PC with this name. If some are git repos, only those: notes about a project can be in
+    a folder of the same name."""
+    found = _all_named(name)
+    return [p for p in found if (p / ".git").exists()] or found
+
+
+def _all_named(name):
+    """Folders anywhere on this PC with this name, however it is spaced or dashed, last changed first."""
     import windows
     plain = windows._plain(name)
     if not plain:
@@ -1726,8 +1738,64 @@ def folders_named(name):
             paths = None
     if paths is None:
         paths = _fallback_folders_named(plain)
-    found = [Path(p) for p in paths if not is_junk(p) and os.path.isdir(p)]
-    return [p for p in found if (p / ".git").exists()] or found
+    return [Path(p) for p in paths if not is_junk(p) and os.path.isdir(p)]
+
+
+SLASH = re.compile(r"(?:(?:please|can you|could you) )?(?:(?P<verb>open(?: up)?|go to|show me|pull up|find|look for) )?"
+                   r"(?:(?:this|that) (?:folder |project )?)?(?:my |the )?(?:(?:folder|project) )?"
+                   r"(?P<code>(?:in )?(?:vs ?code|visual studio code) )?(?P<path>[^/\\]+?(?:[/\\][^/\\]+?)+)[/\\]?"
+                   r"(?: (?:folder|project))?(?P<code2>,? (?:in )?(?:vs ?code|visual studio code))?(?: please)?", re.I)
+
+
+def slash_path(text):
+    """(the parts, the verb, whether it is for VS Code) if the request is just a path like "3D designs/vibe"."""
+    words = re.sub(r"[.!?\s]+$", "", " ".join(re.sub(r"[`\"]", " ", text).split()))
+    if "://" in words:
+        return None
+    m = SLASH.fullmatch(words)
+    parts = [p.strip() for p in re.split(r"[/\\]", m["path"])] if m else []
+    if not all(parts) or not any(re.search(r"[^\W\d]", p) for p in parts):    # "12/25" is a date or a sum
+        return None
+    return parts, (m["verb"] or "").lower(), bool(m["code"] or m["code2"])
+
+
+def folders_at(text):
+    """The folders a path in the request could mean. "3D designs/vibe" is a vibe folder somewhere in a 3D Designs one,
+    and best right in it. Nothing if the slash was not about a folder, as in "and/or"."""
+    import windows
+    full = folder_in(text)
+    if full:
+        return [full]
+    asked = slash_path(text)
+    if not asked:
+        return []
+    *above, last = [windows._plain(p) for p in asked[0]]
+    if not last or not all(above):
+        return []
+    right_in, inside = [], []
+    for folder in _all_named(last):
+        names = [windows._plain(p) for p in folder.parent.parts]
+        if names[-len(above):] == above:
+            right_in.append(folder)
+        else:
+            left = iter(names)
+            if all(a in left for a in above):   # in that order, with others between
+                inside.append(folder)
+    return right_in or inside
+
+
+def path_phrase(text):
+    """(tool, input) for a request that is just the path of a folder there is, else None."""
+    if not re.search(r"[/\\]", text):
+        return None
+    asked = slash_path(text)
+    if not asked or not folders_at(text):
+        return None
+    parts, _, code = asked
+    if code:
+        import agents
+        return ("open_project", {"name": parts[-1]}) if agents.available() else None
+    return "find_files", {"any_of": [parts[-1]], "also": parts[:-1], "extensions": [], "folders_only": True}
 
 
 def folder_in(text):
@@ -1749,10 +1817,10 @@ def open_project(name, said=""):
     import windows
     wanted = windows._plain(name)
     exact = folder_in(name)
+    several = []
     if not exact:   # Haiku shortens a path to its last folder
-        exact = folder_in(said)
-        if exact and windows._plain(exact.name) != wanted:
-            exact = None
+        several = [p for p in folders_at(said) if windows._plain(p.name) == wanted]
+        exact = several[0] if len(several) == 1 else None
     open_windows = {windows._plain(agents._project_of(h)): h for h in agents.vscode_windows()}
     matches = projects_called(name)
 
@@ -1772,6 +1840,7 @@ def open_project(name, said=""):
 
     if exact:
         return go(exact)
+    matches = several or matches
     if wanted in open_windows and not matches:
         windows.bring_up(open_windows[wanted])
         return Result(f"Switched to {name}", seconds=2, took_focus=True)
@@ -2391,6 +2460,13 @@ def _called(paths, said):
 def find_files(any_of, also, extensions, folders_only, said=""):
     """One name search for any_of, plus everything inside folders that match; ranked by also. Lists them, but
     "open my <name>" opens it if just one has that name."""
+    at = folders_at(said)
+    if at:      # they gave its path
+        asked = slash_path(said)
+        if len(at) == 1 and not (asked and asked[1] in ("find", "look for")):
+            open_path(str(at[0]))
+            return Result(f"Opened {at[0].name}", seconds=2, took_focus=True)
+        return Result("Files" if len(at) == 1 else "Which one?", files=[str(p) for p in at[:MAX_FILES]], seconds=20)
     clean = lambda w: re.sub(r'[<>|"!*?:;\\/]', " ", w).strip()
     any_of = [w for w in map(clean, any_of) if w]
     if not any_of:

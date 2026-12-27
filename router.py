@@ -1012,7 +1012,7 @@ def _direct(text):
         return [copied], None
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
-    said = phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
+    said = actions.path_phrase(text) or phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
         or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text) \
         or printer.phrase(text) or fixes.phrase(text)
     if said:
@@ -1177,6 +1177,9 @@ def _reroute(text, fix, row=None):
 def _save(fix, calls, row, result):
     """After a corrected action works, remember it."""
     wanted = [(name, {k: v for k, v in args.items() if k != "image"}) for name, args in calls]
+    if json.dumps(wanted) in [json.dumps(t["calls"]) for t in fix["tried"]]:     # it did the wrong thing again
+        result.notes.append("Not saved: that is what it did before")
+        return
     pair = {"said": fix["said"], "did": fix["tried"][0]["calls"], "wanted": wanted}
     failed = [t["calls"] for t in fix["tried"][1:]]
     if failed:
