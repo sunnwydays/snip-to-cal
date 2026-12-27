@@ -177,7 +177,9 @@ In the corner, anything but a simple confirmation or copied text stays at least 
 
 For recognised media controls, the bar stays in place while the key is sent. For play/pause and next/previous, the results fold up as the bar shrinks into the confirmation over 100 ms. There is no loading wheel for these controls.
 
-**No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock, sleep or hibernate. You still get the sound, and a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+**No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock, sleep or hibernate. You get a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
+
+**Sounds** mean “look over here”, so a success makes none when it shows within 1 second where the bar was, or when you click a button on a card. Spoken and typed requests work the same way. You still hear one for anything slower, anything that lands in the corner, every failure, and what comes by itself (reminders, agents, Discord, prints, finished fixes). Volume changes and mute always play it, so you can hear the new level.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
@@ -496,6 +498,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | How long an idle connection to Anthropic is kept | `KEEP_OPEN_S` in `router.py` |
 | Which Dash lists are fetched ahead, and how old they can get | `WARM` and `WARM_S` in `actions.py` |
 | How long a request without Haiku has before it moves to the corner | `INSTANT_S` in `bar.py` |
+| How quick a success has to be to make no sound | `SILENT_S` in `bar.py` |
 | How long a quick success stays | `QUICK_CARD_S` in `bar.py` |
 | When an answer moves to the corner | `DOCK_MS` in `bar.py` |
 | How long cards stay | `ANSWER_S`, `LOOK_S` and `ASK_S` in `actions.py`, `CORNER_S` in `bar.py`, `LINGER_S` in `glass.py` |

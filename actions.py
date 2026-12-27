@@ -148,6 +148,7 @@ class Result:
     info: bool = False          # it tells you something you asked, however short, so it isn't gone in a second
     circle: dict = None         # what to circle on the screen, from pointing.py
     logged: str = ""            # its title in the log, when the real one says what is on the screen
+    audible: bool = False       # its sound tells you something, such as the new volume, so it plays however quick it was
     watched: bool = False       # you were looking when it came, so it needs no extra time in the corner
 
     def __post_init__(self):
@@ -714,7 +715,8 @@ def control_pc(action):
     opposite = {"volume_up": "volume_down", "volume_down": "volume_up", "mute": "mute",
                 "play_pause": "play_pause", "next": "previous", "previous": "next"}[action]
     return Result(title, seconds=2, changed=f"“{title}” was already done",
-                  shows_itself=action in SILENT_ACTIONS, undo=lambda: control_pc(opposite))
+                  shows_itself=action in SILENT_ACTIONS, audible=action in ("volume_up", "volume_down", "mute"),
+                  undo=lambda: control_pc(opposite))
 
 
 def _speakers():
@@ -733,11 +735,11 @@ def set_volume(level):
         volume = _speakers()
         volume.SetMasterVolumeLevelScalar(before, None)
         volume.SetMute(muted, None)
-        return Result(f"Volume {round(before * 100)}%", shows_itself=True)
+        return Result(f"Volume {round(before * 100)}%", shows_itself=True, audible=True)
     volume.SetMasterVolumeLevelScalar(level / 100, None)
     if level:
         volume.SetMute(0, None)
-    return Result(f"Volume {level}%", seconds=2, shows_itself=True, undo=undo,
+    return Result(f"Volume {level}%", seconds=2, shows_itself=True, audible=True, undo=undo,
                   changed=f"The volume was set to {level}%")
 
 # ---------------------------------------------------------------- audio devices

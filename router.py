@@ -839,6 +839,7 @@ def merge(results):
     merged.private = any(r.private for r in results)
     merged.info = any(r.info for r in results)
     merged.shows_itself = all(r.shows_itself for r in results)
+    merged.audible = any(r.audible for r in results)
     if any(r.body for r in results):    # an answer is in there: scroll it all, and keep the card
         text = []
         for it in items:

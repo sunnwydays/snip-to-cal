@@ -66,9 +66,11 @@ SECTION_H = 22              # uppercase section label height
 HOLD_MS = 150               # the bar waits this long for a card that is nearly ready, before a loading card replaces it
 READY_MS = 150              # after the bar opens, once it is drawn, it gets likely answers ready
 INSTANT_S = 3               # without Haiku, answers this quick show where the bar was, slower ones in the corner
+SILENT_S = 1                # a success this quick, where you're already looking, makes no sound
 PLAYER_EVERY_MS = 1000      # how often a media card asks the app where it is
 WHEEL_MS = 150              # scrolling on a media card is sent as one skip once it pauses this long
 SCROLLED_MS = 1200          # how long it then shows how far you scrolled
+COPIED_MS = 1500            # how long a pinned card's Copy button says "Copied"
 TROUBLE_MS = 4000           # how long a media card says what went wrong
 PLAYER_PRESS_S = 3          # a press on a media card keeps it up at least this long
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
@@ -1822,6 +1824,11 @@ class Bar:
         """Where the bar is, for a card that takes its place."""
         return self.x + self.width // 2, self.y
 
+    def sound(self, result, took, looking=True):
+        """The tone for a result, unless you just saw it happen. looking: it came up where your eyes already were."""
+        if not result.ok or result.audible or not looking or took > SILENT_S:
+            tone(result.ok)
+
     def done(self, result, request, stay, start, corner):
         took = time.time() - start
         in_bar = stay and request == self.request
@@ -1845,15 +1852,16 @@ class Bar:
             return
         if not in_bar and stay and result.files and not left:     # Esc dropped the search
             return
-        tone(result.ok)
+        reopened = self.pill_lw.shown and not in_bar     # the card would cover it
+        away = left or corner or reopened
+        self.sound(result, took, looking=not away)
         fold_to = None
         circle = self.place_circle(result.circle, in_bar) if result.circle else None
         if result.ok and result.shows_itself and not (result.notes or result.saved or result.guess):
             if self.card and self.card._icon == "busy":
                 self.card.close()
         else:
-            reopened = self.pill_lw.shown and not in_bar     # the card would cover it
-            spot = self.spot() if took <= INSTANT_S and not (left or corner or reopened) else None
+            spot = self.spot() if took <= INSTANT_S and not away else None
             fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
             self.close(give_back=not result.took_focus, fold_to=fold_to)
@@ -2110,6 +2118,8 @@ class Bar:
             if not (card.pinned or result.live):
                 card.close()
 
+            start = time.time()
+
             def work():
                 row, now = {}, None
                 res = router._safely(row, fn)
@@ -2129,7 +2139,7 @@ class Bar:
                 def show():
                     if res.quiet or res.ok and res.shows_itself and res.reminder:   # what it started has its own card
                         return
-                    tone(res.ok)
+                    self.sound(res, time.time() - start)
                     if now:
                         if card.shown:      # else you closed it meanwhile
                             self.show_card(now, into=card)
@@ -2173,11 +2183,19 @@ class Bar:
         def copy():
             ok = actions.set_clipboard(result.copy)
             clicked("Copy", ok=ok)
-            tone(ok)
             if ok:
                 if not card.pinned:
                     card.close()
+                    return
+                copied[:] = ["Copied"]
+                redraw()
+
+                def over():
+                    copied.clear()
+                    redraw()
+                self.root.after(COPIED_MS, over)
             else:
+                tone(False)
                 copied[:] = ["Clipboard busy"]
                 card.show(build, close_after=seconds, icon=icon)    # the card stays, to try again
 
@@ -2185,7 +2203,8 @@ class Bar:
             ok = actions.set_clipboard("\n".join([result.title, *result.lines, *(
                 " · ".join(x for x in it if x) if isinstance(it, tuple) else it for it in result.items)]))
             clicked("Copy error", ok=ok)
-            tone(ok)
+            if not ok:
+                tone(False)
             error_copied[:] = [ok]
             redraw()
 

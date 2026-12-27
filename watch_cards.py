@@ -216,7 +216,7 @@ class WatchCards:
 
     def _later(self, fn, doing=""):
         """With doing, a card says so when it takes more than a moment, such as a push."""
-        over, busy = threading.Event(), []
+        over, busy, start = threading.Event(), [], time.time()
 
         def wait():
             if not over.is_set():
@@ -226,7 +226,7 @@ class WatchCards:
         def show(result):
             over.set()
             if result and not (result.quiet or result.ok and result.shows_itself):
-                self.tone(result.ok)
+                self.bar.sound(result, time.time() - start)
                 self.bar.show_card(result)
             elif busy:
                 busy[0].close()
