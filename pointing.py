@@ -71,6 +71,18 @@ def _between(box, old, new):
     return tuple(round(n0 + (v - o0) * f) for v, o0, n0, f in zip(box, old[:2] * 2, new[:2] * 2, (fx, fy) * 2))
 
 
+def uncovered(shot, seen):
+    """The picture of the screen without any card of ours on it."""
+    if seen["behind"]:
+        sx, sy = seen["screen"][:2]
+        shot = shot.copy()
+        for box, img in seen["behind"]:
+            bx0, by0, bx1, by1 = _between(box, seen["ours"], seen["screen"])
+            size = max(1, bx1 - bx0), max(1, by1 - by0)
+            shot.paste(img if img.size == size else img.resize(size), (bx0 - sx, by0 - sy))
+    return shot
+
+
 def crop(shot, seen):
     """(the window, without any card of ours over it; its left and top in real pixels)."""
     sx, sy = seen["screen"][:2]
@@ -78,13 +90,7 @@ def crop(shot, seen):
     x0, y0, x1, y1 = max(0, x0 - sx), max(0, y0 - sy), min(shot.width, x1 - sx), min(shot.height, y1 - sy)
     if x1 - x0 < 20 or y1 - y0 < 20:
         return None, None
-    if seen["behind"]:
-        shot = shot.copy()
-        for box, img in seen["behind"]:
-            bx0, by0, bx1, by1 = _between(box, seen["ours"], seen["screen"])
-            size = max(1, bx1 - bx0), max(1, by1 - by0)
-            shot.paste(img if img.size == size else img.resize(size), (bx0 - sx, by0 - sy))
-    return shot.crop((x0, y0, x1, y1)), (x0 + sx, y0 + sy)
+    return uncovered(shot, seen).crop((x0, y0, x1, y1)), (x0 + sx, y0 + sy)
 
 
 def _fitted(img):

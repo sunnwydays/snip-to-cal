@@ -301,6 +301,7 @@ FIXES_EXAMPLES = (
     '\n- "have Codex fix the typo in README in snip-to-cal" -> hand_off_fix task "fix the typo in README", project "snip-to-cal", agent "codex"'
     '\n- "get Opus to sort out the flaky timer in job tracker" -> hand_off_fix task "sort out the flaky timer", project "job-tracker", agent "opus"'
     '\n- "fix my quick notes so the sync button is below refresh" -> hand_off_fix task "move the sync button below refresh", project "quick-notes", agent null'
+    '\n- "this header is cut off in job tracker, fix it" -> hand_off_fix task "this header is cut off, fix it", project "job-tracker", agent null'
     '\n- "show my pending fixes" -> list_fixes'
 )
 
@@ -624,7 +625,7 @@ def run_tool(name, args, words="", shot=None, front=None):
     if name == "printer_status":
         return printer.status()
     if name == "hand_off_fix":
-        return fixes.hand_off(**args, said=words, front=front)
+        return fixes.hand_off(**args, said=words, front=front, shot=shot)
     if name == "list_fixes":
         return fixes.list_fixes()
     if name == "add_event":
@@ -977,6 +978,15 @@ def points(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return any(name == "show_me" for name, _ in calls or [])
+
+
+def opens_pen(text, call=None):
+    """Whether you draw on the screen before anything else happens."""
+    try:
+        calls = [call] if call else _direct(text)[0]
+    except Exception:     # handle() runs into it again, and reports it
+        return False
+    return any(name == "hand_off_fix" and fixes.points(text) for name, _ in calls or [])
 
 
 def needs_haiku(text, call=None):

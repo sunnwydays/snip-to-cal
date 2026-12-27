@@ -30,8 +30,10 @@ import ai_usage
 import bookmarks
 import corrections
 import discord_chats
+import fixes
 import muse
 import pcstats
+import pen
 import pointing
 import reminders
 import router
@@ -439,6 +441,7 @@ class Bar:
         self.circled = None     # (x0, y0, x1, y1) it covers while it is up, which cards keep clear of
 
         actions.before_snip = self.clear_screen
+        fixes.draw_on = self.draw_on
 
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
@@ -1058,6 +1061,7 @@ class Bar:
         if not self.pill_lw.shown:
             self.take_shot(front)
         self.hide_circle()
+        pen.cancel()
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
@@ -1208,6 +1212,7 @@ class Bar:
         try:
             self.shot = capture_monitor(hwnd)
             self.shot.info["window"] = pointing.look(hwnd)      # for show_me, as it may move before you ask
+            self.shot.info["ours"] = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 1))["Monitor"]
         except (win32gui.error, win32ui.error):  # e.g. an admin prompt is up
             self.shot = None
             return
@@ -1758,7 +1763,8 @@ class Bar:
             else:
                 self.show_rows([], -1)
         else:
-            snipping = not asking_muse and actions.snip_phrase(text)
+            # Neither gets a loading card, which would only flash before the screen is yours to draw on
+            snipping = not asking_muse and (actions.snip_phrase(text) or not wrong and router.opens_pen(text, call))
             fold_to = None
             if asking_muse:
                 self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True, size=self.sent_size)
@@ -1780,7 +1786,12 @@ class Bar:
         if hold:
             self.root.after(HOLD_MS, give_up)
 
-    def clear_screen(self):
+    def draw_on(self, shot):
+        """Let you circle what you mean on the picture of your screen. Called from a request's thread."""
+        self.clear_screen(settle=0)
+        return pen.ask(self.root, keep_esc, shot)
+
+    def clear_screen(self, settle=0.2):
         """Take the bar and the card off the screen before a snip. Called from a request's thread."""
         done = threading.Event()
 
@@ -1793,7 +1804,7 @@ class Bar:
             done.set()
         self.root.after(0, hide)
         done.wait(2)
-        time.sleep(0.2)     # until Windows has redrawn without them
+        time.sleep(settle)      # until Windows has redrawn without them
 
     def spot(self):
         """Where the bar is, for a card that takes its place."""
