@@ -50,6 +50,7 @@ class Row:
     chat: dict = None       # the Discord chat it is about, which Tab picks
     rest: str = ""          # the message typed after that name
     unsure: bool = False    # that name could be someone else, so dictated words aren't sent by themselves
+    edit: bool = False      # Enter opens edit_prompt instead of running immediately
 
 
 # Shown before anything is typed. Change these freely.
@@ -78,6 +79,12 @@ def start_rows(expanded=False):
     rows, seen = list(START) + timers, {r.title.lower() for r in START}
     limit = MAX_RECENT if expanded else RECENT_PREVIEW
     recent = []
+    latest = next((p for p in reversed(router.history) if p.get("text")), None)
+    if latest and not latest.get("ok"):
+        failed_text = latest["fix"]["said"] if "fix" in latest else latest.get("text", "")
+        if failed_text and failed_text.lower() not in seen:
+            seen.add(failed_text.lower())
+            recent.append(Row(RECENT, failed_text, detail="Failed", ask=failed_text, edit=True))
     for past in reversed(router.history):
         text = past["fix"]["said"] if "fix" in past else past.get("text", "")
         if past.get("ok") and text and text.lower() not in seen:

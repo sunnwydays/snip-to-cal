@@ -317,6 +317,8 @@ class Bar:
         self.fixing = None      # the phrase whose app is being chosen, after "Wrong app"
         self.correcting = None  # the log row being corrected, after "Wrong" or "Fix"
         self.dictating = None   # the clipboard's number when Wispr Flow was started, until its text arrives
+        self._filling = False   # true while pre-filling the box, so heard()/word_by_word() leave it alone
+        self._pasted = False    # true when a paste came from a newer clipboard (Wispr Flow over a selection)
         self.shortcut = None    # the one that is on, e.g. after "yt" and Space
         self.people = None      # your Discord chats while that shortcut is on: a list, or why there is none
         self.picked = ""        # what was typed when one was picked, which Backspace brings back
@@ -411,11 +413,12 @@ class Bar:
         # Keyboard bindings on the hidden Entry
         self.entry.bind("<Return>", self.submit)
         self.entry.bind("<Escape>", self.escape)
-        self.entry.bind("<KeyPress>", lambda e: "break" if win32api.GetKeyState(win32con.VK_LWIN) < 0 else None)
+        self.entry.bind("<<Paste>>", self._on_paste)
+        self.entry.bind("<KeyPress>", self._on_key)
         self.entry.bind("<Control-BackSpace>", lambda e: self.delete_word(-1))
         self.entry.bind("<Control-Delete>", lambda e: self.delete_word(1))
         self.entry.bind("<space>", lambda e: self.shortcut_key())
-        self.entry.bind("<Tab>", lambda e: self.pick_person() or self.shortcut_key() or "break")
+        self.entry.bind("<Tab>", lambda e: self.pick_person() or self.shortcut_key() or self.edit_selected() or "break")
         self.entry.bind("<BackSpace>", lambda e: self.shortcut_off() or self.delete_emoji(-1))
         self.entry.bind("<Delete>", lambda e: self.delete_emoji(1))
         self.entry.bind("<Left>", lambda e: self.step_emoji(-1))
@@ -978,6 +981,8 @@ class Bar:
             self._pill_pressed = "clear" if self._clear_hover else "shot"
             self.render_pill(show=False)
             return
+        self.drop_dictation()
+        self.entry.selection_clear()
         self.entry.focus_force()
         text = self.text.get()
         if text:
@@ -1002,10 +1007,10 @@ class Bar:
 
     # ---- open and close
 
-    def toggle(self, fixing=None, correcting=None, speak=True):
+    def toggle(self, fixing=None, correcting=None, prefill=None, speak=True):
         front = win32gui.GetForegroundWindow()
         ours = front in (self.pill_lw.hwnd, self.sheet_lw.hwnd)
-        if self.pill_lw.shown and ours and not (fixing or correcting):
+        if self.pill_lw.shown and ours and not (fixing or correcting or prefill is not None):
             if self.waiting or not self.can_dictate():
                 self.close()
             else:
@@ -1014,8 +1019,13 @@ class Bar:
             return
         if not ours:
             self.prev = windows.front = front
-        if not self.pill_lw.shown or fixing or correcting:
+        fill_text = prefill if prefill is not None else (
+            (correcting.get("text") or corrections.chain(correcting)["said"]) if correcting else None
+        )
+        if not self.pill_lw.shown or fixing or correcting or prefill is not None:
             self.reset(fixing, correcting)
+            if fill_text is not None:
+                self._prefill(fill_text)
         if not self.pill_lw.shown:
             self.take_shot(front)
         self.hide_circle()
@@ -1090,15 +1100,45 @@ class Bar:
                 press_dictate()
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_paste(self, _e=None):
+        if self.dictating is None:
+            return
+        if win32clipboard.GetClipboardSequenceNumber() != self.dictating:
+            self._pasted = True
+        else:       # manual Ctrl+V with an older clipboard
+            self.drop_dictation()
+
+    def _on_key(self, event):
+        if win32api.GetKeyState(win32con.VK_LWIN) < 0:
+            return "break"
+        if self.dictating is not None:
+            ctrl = bool(event.state & 0x4)
+            alt = bool(event.state & 0x20000) or win32api.GetKeyState(win32con.VK_MENU) < 0
+            nav = event.keysym in ("Left", "Right", "Home", "End", "BackSpace", "Delete")
+            typing = bool(event.char) and event.char >= " " and not ctrl and not alt
+            if nav or typing:
+                self.drop_dictation()
+
     def heard(self):
         """Send the text if this edit was Wispr Flow's: a paste of something copied since it was started."""
-        length, self.length = self.length, len(self.text.get())
+        if self._filling:
+            self.length = len(self.text.get())
+            return
+        text = self.text.get()
+        length, self.length = self.length, len(text)
         if self.sending:
             self.root.after_cancel(self.sending)
             self.sending = None
-        elif self.dictating is None or self.length < length + 2 \
-                or win32clipboard.GetClipboardSequenceNumber() == self.dictating:
+        elif self.dictating is None:
+            self._pasted = False
             return
+        elif not text:      # Tkinter clears a selection before inserting the replacement
+            return
+        elif win32clipboard.GetClipboardSequenceNumber() == self.dictating:
+            return
+        elif self.length < length + 2 and not self._pasted:
+            return
+        self._pasted = False
         self.dictating, self.listening = None, False
         self.sending = self.root.after(DICTATED_MS, self._send_heard)
 
@@ -1180,16 +1220,56 @@ class Bar:
             self.root.after_cancel(self.sending)
             self.sending = None
 
+    def _prefill(self, text):
+        """Fill the box with text, highlighted so speaking or typing replaces it and arrows let you edit."""
+        self._filling = True
+        try:
+            self.entry.delete(0, "end")
+            self.entry.insert(0, text)
+            self.entry.selection_range(0, "end")
+            self.entry.icursor("end")
+            self.before = text
+            self.length = len(text)
+            self._pasted = False
+        finally:
+            self._filling = False
+        self.stale = True
+        self.refresh()
+
     def correct(self, row):
         """Reopen the bar to hear what was meant instead. Esc drops it."""
         self.request += 1
+        fill_text = row.get("text") or corrections.chain(row)["said"]
         if self.pill_lw.shown:  # "Fix" was clicked in the open bar
             self.reset(correcting=row)
+            self._prefill(fill_text)
             self.entry.focus_force()
             if self.dictating is None:
                 self.dictate()
         else:
-            self.toggle(correcting=row)
+            self.toggle(correcting=row, prefill=fill_text)
+
+    def edit_prompt(self, text, speak=True):
+        """Reopen the bar with the prompt pre-filled and highlighted, as a fresh request (no correction saved)."""
+        self.request += 1
+        if self.pill_lw.shown:
+            self.reset()
+            self._prefill(text)
+            set_focus(self.pill_lw.hwnd)
+            self.entry.focus_force()
+            if speak and self.dictating is None:
+                self.dictate()
+        else:
+            self.toggle(prefill=text, speak=speak)
+
+    def edit_selected(self):
+        """Tab on a recent row loads its prompt into the bar instead of running it."""
+        if not self.waiting and not self.fixing and not self.correcting and 0 <= self.pick < len(self.rows):
+            row = self.rows[self.pick]
+            if row.icon == suggest.RECENT and row.ask:
+                self.edit_prompt(row.ask)
+                return True
+        return False
 
     def try_phrase(self, text):
         """Put an example from the help card in the bar, to edit or send. It doesn't run it."""
@@ -1288,6 +1368,9 @@ class Bar:
     def word_by_word(self):
         """Windows voice typing puts words in as you say them, with no Space key. Only whole words count here, and not
         Wispr Flow's text, which comes all at once and is sent as it is."""
+        if self._filling:
+            self.before = self.text.get()
+            return
         old, self.before = self.before, self.text.get()
         new = self.before
         if self.sending or old == new:
@@ -1557,6 +1640,9 @@ class Bar:
             return
         self.drop_dictation()       # typed or clicked instead of speaking
         row, text = self.rows[self.pick], self.request_text()
+        if row.edit and row.ask:
+            self.edit_prompt(row.ask)
+            return
         if row.timer:
             self.show_timers()
             self.close()
@@ -2014,6 +2100,7 @@ class Bar:
 
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
+        said = result.request.get("text", "") if result.request else ""
         copied, error_copied = [], []
         quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
@@ -2186,6 +2273,9 @@ class Bar:
                     card.voice_tips["app"] = ("Say “Wrong”",) * 2
             if by_haiku:
                 card.tool("flag", "Wrong", lambda: (card.close(), clicked("Wrong"), self.correct(result.request)))
+            if said:
+                card.tool("edit", "Edit prompt", lambda s=said: (card.close(), clicked("Edit prompt"),
+                                                                 self.edit_prompt(s)))
             if result.link:
                 card.tool("open", "Open in Dash", open_link)
             if result.chat:
