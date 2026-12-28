@@ -1,9 +1,9 @@
 """Standalone AI usage checker (Claude, Codex, Antigravity) and agent alert reader.
 
-Reads Antigravity live via `agy usage --json`, Codex from its newest session rate_limits
-snapshot, and Claude Code live from Anthropic using its saved login, falling back to
-an estimate from local JSONL logs calibrated by ai_usage.json. A tool that isn't installed
-is left out, and one whose usage can't be known has no numbers and says why in "error".
+Reads Antigravity live via `agy usage --json`, Codex live from its own app server, falling
+back to the newest rate_limits snapshot in its session logs, and Claude Code live from
+Anthropic using its saved login, falling back to an estimate from local JSONL logs calibrated
+by ai_usage.json. A tool that isn't installed is left out, and one whose usage can't be known has no numbers and says why in "error".
 Agent alerts come from ~/.claude/claude-status/*.json and yield while ai-usage-tracker runs.
 """
 from __future__ import annotations
@@ -35,6 +35,7 @@ CONFIG_FILE = ROOT / "ai_usage.json"
 CACHE_FILE = ROOT / "ai_cache.json"
 DISMISSED_FILE = ROOT / "ai_dismissed.json"
 STALE_S = 60
+CODEX_LIVE_TIMEOUT_S = 10
 AWAY_S = 120        # with no key or mouse for this long you may have left, so even the chat in front alerts
 TRACKER_MUTEX = r"Local\AIUsageTrackerOverlayMutex"
 CREATE_NO_WINDOW = 0x08000000
@@ -348,6 +349,51 @@ def _read_antigravity(agy_bin: str | Path | None = None) -> dict | None:
     return pool
 
 
+def _fetch_codex_live() -> dict | None:
+    """Current limits in the shape the session logs use, or None. Logs miss an early reset until Codex next runs."""
+    import fixes    # here, as fixes loads modules that load this one
+    bin_path = fixes.find_binary("codex")
+    if not bin_path:
+        return None
+    try:
+        proc = subprocess.Popen([bin_path, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+    except OSError:
+        return None
+    timer = threading.Timer(CODEX_LIVE_TIMEOUT_S, proc.kill)    # ends the read below if Codex never answers
+    timer.start()
+
+    def send(msg: dict) -> None:
+        proc.stdin.write(json.dumps(msg) + "\n")
+        proc.stdin.flush()
+
+    try:
+        send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "summon", "version": "1"}}})
+        for raw in proc.stdout:
+            msg = json.loads(raw)
+            if msg.get("id") == 1:
+                send({"method": "initialized"})
+                send({"id": 2, "method": "account/rateLimits/read"})
+            elif msg.get("id") == 2:
+                limits = msg["result"]["rateLimits"]
+                rl = {name: {"used_percent": float(limits[name]["usedPercent"]), "resets_at": limits[name].get("resetsAt")}
+                      for name in ("primary", "secondary") if limits.get(name)}
+                return rl or None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+    return None
+
+
 def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None) -> dict | None:
     now = int(time.time() if now_ts is None else now_ts)
     root = Path(codex_root) if codex_root is not None else Path.home() / ".codex" / "sessions"
@@ -358,8 +404,9 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
         pool["error"] = SIGN_IN
         return pool
 
+    live = _fetch_codex_live() if codex_root is None else None
     files: list[tuple[float, Path]] = []
-    for dirpath, _, filenames in os.walk(root, onerror=lambda _e: None):
+    for dirpath, _, filenames in os.walk(root, onerror=lambda _e: None) if live is None else ():
         for fname in filenames:
             if not fname.endswith(".jsonl"):
                 continue
@@ -370,7 +417,7 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
                 continue
     files.sort(key=lambda item: item[0], reverse=True)
 
-    latest: tuple[int, dict] | None = None
+    latest: tuple[int, dict] | None = (now, live) if live else None
     refused = 0     # when Codex last turned a request down for being out of usage
     for _, p in files[:20]:      # read them all: Windows can leave the time old on a log Codex still has open
         try:
@@ -429,12 +476,16 @@ def _read_codex(codex_root: str | Path | None = None, now_ts: int | None = None)
             pool["rem_7d"] = _clamp(100.0 - float(secondary["used_percent"]))
             pool["resets_7d_at"] = s_resets
 
-    # A refused request logs no 100% snapshot, so the last one stops short. The fuller window is the one that ran out.
+    # A refused request logs no 100% snapshot, so the last one stops short. The fuller window at the time is the one
+    # that ran out, even if it has reset since: the other one must not take the blame.
     if refused >= latest[0]:
-        open_windows = [k for k in ("5h", "7d")
-                        if pool[f"rem_{k}"] is not None and (pool[f"resets_{k}_at"] or 0) > refused]
-        if open_windows:
-            pool[f"rem_{min(open_windows, key=lambda k: pool[f'rem_{k}'])}"] = 0.0
+        then = [(float(w["used_percent"]), k, resets)
+                for k, w, resets in (("5h", primary, p_resets), ("7d", secondary, s_resets))
+                if w.get("used_percent") is not None and (resets or 0) > refused]
+        if then:
+            _, key, resets = max(then)
+            if resets > now:
+                pool[f"rem_{key}"] = 0.0
 
     if pool["rem_5h"] is None and pool["rem_7d"] is None:
         pool["error"] = UNAVAILABLE
