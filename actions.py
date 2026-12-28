@@ -2510,16 +2510,24 @@ def _called(paths, said):
     return found
 
 
+def _opens(path):
+    """False for programs and scripts, which are only listed."""
+    return os.path.isdir(path) or os.path.splitext(path)[1].lower() not in RUNS
+
+
+def _opened(path):
+    open_path(path)
+    return Result(f"Opened {os.path.basename(path)}", seconds=2, took_focus=True)
+
+
 def find_files(any_of, also, extensions, folders_only, said=""):
-    """One name search for any_of, plus everything inside folders that match; ranked by also. Lists them, but
-    "open my <name>" opens it if just one has that name."""
+    """One name search for any_of, plus everything inside folders that match; ranked by also. Opens the only one found,
+    or for "open my <name>" the only one with that name. Otherwise lists them."""
     at = folders_at(said)
     if at:      # they gave its path
-        asked = slash_path(said)
-        if len(at) == 1 and not (asked and asked[1] in ("find", "look for")):
-            open_path(str(at[0]))
-            return Result(f"Opened {at[0].name}", seconds=2, took_focus=True)
-        return Result("Files" if len(at) == 1 else "Which one?", files=[str(p) for p in at[:MAX_FILES]], seconds=20)
+        if len(at) == 1:
+            return _opened(str(at[0]))
+        return Result("Which one?", files=[str(p) for p in at[:MAX_FILES]], seconds=20)
     clean = lambda w: re.sub(r'[<>|"!*?:;\\/]', " ", w).strip()
     any_of = [w for w in map(clean, any_of) if w]
     if not any_of:
@@ -2548,9 +2556,8 @@ def find_files(any_of, also, extensions, folders_only, said=""):
         hits.setdefault(path, os.path.isdir(path))
     called = _called([p for p, is_dir in hits.items() if (is_dir if folders_only else not exts or (
         not is_dir and os.path.splitext(p)[1].lower().lstrip(".") in exts))], said)
-    if len(called) == 1 and (hits[called[0]] or os.path.splitext(called[0])[1].lower() not in RUNS):
-        open_path(called[0])
-        return Result(f"Opened {os.path.basename(called[0])}", seconds=2, took_focus=True)
+    if len(called) == 1 and _opens(called[0]):
+        return _opened(called[0])
     if len(called) > 1 and all(hits[p] for p in called):     # below, folders of the same name count once
         return Result("Which one?", files=called[:MAX_FILES], seconds=20)
     for folder in [p for p, is_dir in hits.items() if is_dir]:
@@ -2592,7 +2599,10 @@ def find_files(any_of, also, extensions, folders_only, said=""):
             lines.append("Start Everything for whole-PC search" if everything_stopped
                          else "Searched user folders — install Everything for whole-PC search")
         return Result("No files found", lines, ok=False)
-    return Result("Files", files=list(best.values())[:MAX_FILES], seconds=20)
+    found = list(best.values())
+    if len(found) == 1 and _opens(found[0]):
+        return _opened(found[0])
+    return Result("Files", files=found[:MAX_FILES], seconds=20)
 
 
 def open_path(path):

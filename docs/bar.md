@@ -36,7 +36,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "vscode" | Haiku works out you mean Visual Studio Code, opens it and remembers | First time only |
 | "Settings, Notepad and Gmail" | Opens or switches to each app or [bookmark](#bookmarks) | No for exact names |
 | "find my ECE345 midterm" | Lists up to 5 files; arrows and Enter open one. Spaces, dashes, underscores and dots in names count as the same. Needs Everything running, and says so if it isn't | Yes |
-| "open my recipes folder", "open my resume" | Opens it if exactly one file or folder has that name; a git repo wins over other folders. Otherwise, and for programs and scripts, lists them | Yes |
+| "open my recipes folder", "open my resume" | Opens it if exactly one file or folder has that name; a git repo wins over other folders. Any file search that finds only one thing opens it too. Otherwise, and for programs and scripts, lists them | Yes |
 | "google best ramen" or "search for ramen" | Opens a browser search | No |
 | "search YouTube for ramen", "YouTube, ramen", "YouTube video about ramen" | Searches YouTube for your exact words. Works for any site in your [shortcuts](#shortcuts) | No |
 | "is it going to snow tomorrow" | Haiku opens a browser search for your words | Yes |
