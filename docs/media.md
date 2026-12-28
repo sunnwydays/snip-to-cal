@@ -18,7 +18,7 @@ Open it with the **Media** button in the bar, or say "what's playing". If severa
 | **0.5×** to **2×** | Set that speed |
 | Curved arrow | Take back the last press. It appears after the first one |
 
-The card stays for 10 seconds, at least 3 after a press, and as long as the mouse is on it. **Pin it** to keep it while you watch.
+The card opens pinned in the bottom-right corner, so it stays while you watch. Asking again uses the same card. When there is nothing left to control, such as after you close the tab, it unpins itself and closes 10 seconds later. If something plays before then, in any app, the card switches to it and pins itself again. Something paused keeps its card. Unpin it yourself and it closes after 3 seconds.
 
 A dimmed button is something the app doesn't allow right now, like skipping in a live stream. If a press fails, the line under the title says why for 4 seconds.
 
@@ -86,5 +86,5 @@ The card has one width and, for each app, one height. Titles are cut to fit, and
 | Playing or pausing one tab | `_play_pause_tab` in [actions.py](../actions.py), and `playPause` in [worker.js](../scripts/muse-probe/worker.js). Reload the extension after a change |
 | The layout | `_draw_media` in [glass.py](../glass.py) |
 | Seconds per scroll notch | `SCROLL_S` in [glass.py](../glass.py) |
-| How long it stays after a press, and how often it checks | `PLAYER_PRESS_S` and `PLAYER_EVERY_MS` in [bar.py](../bar.py) |
+| How long it stays once nothing is left to control, how long after a press, and how often it checks | `PLAYER_GONE_S`, `PLAYER_PRESS_S` and `PLAYER_EVERY_MS` in [bar.py](../bar.py) |
 | Finding the video and setting its speed | `mediaSpeed` and `speed` in [worker.js](../scripts/muse-probe/worker.js). Reload the extension after a change |

@@ -164,9 +164,10 @@ Opening the bar also connects to Anthropic, so a request that needs Haiku doesn'
 | Card | Stays |
 | --- | --- |
 | Battery, storage, brightness, current mic or speaker, one app's volume, copied text | 3 seconds |
-| PC usage, RAM, CPU, GPU, specs, what's playing, schedule, to-dos, timers, volumes, clipboard, windows, mic or speaker list, an added event | 10 seconds |
+| PC usage, RAM, CPU, GPU, specs, schedule, to-dos, timers, volumes, clipboard, windows, mic or speaker list, an added event | 10 seconds |
 | Written answers, jokes, Muse, Discord messages | 3 seconds plus 1 per 4 words, from 5 to 30 |
 | Files, and lists that ask which one | 20 seconds |
+| What's playing | Pinned, until 10 seconds after [there is nothing left to control](#what-is-playing) |
 | Most problems | 8 seconds |
 | "What can you do?", a Discord message that wasn't sent | 30 seconds |
 
@@ -224,7 +225,7 @@ This covers any app that shows up in Windows' media controls, such as Spotify or
 
 Click the title to go to the window it plays in, and in a browser to its tab, even on another desktop.
 
-The card follows along when you pause or change video in the app itself. Every press keeps it up for at least 3 more seconds; pin it to keep it while you watch. If something doesn't work, the line under the title says so for a moment. This card doesn't listen for “okay” or “undo”, since the microphone hears the video too. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
+The card follows along when you pause or change video in the app itself. It opens pinned in the corner, and asking again uses the same card. When there is nothing left to control, it unpins itself and closes 10 seconds later, unless something plays before then. Something paused keeps its card. If something doesn't work, the line under the title says so for a moment. This card doesn't listen for “okay” or “undo”, since the microphone hears the video too. Buttons for things the app doesn't allow, such as skipping in a live stream, are dimmed.
 
 **Speed.** For a browser there is a row for the speed: **−** and **+** go by 0.25, from 0.25× to 3×, beside 0.5×, 1×, 1.5× and 2×. Windows can't change a browser's speed, so the [Summon extension](muse.md#video-speed) does it in the page, on any site. The row is dimmed when it can't find the video. It can't change while Muse is answering a question.
 

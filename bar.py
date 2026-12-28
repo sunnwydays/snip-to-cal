@@ -74,6 +74,7 @@ COPIED_MS = 1500            # how long a pinned card's Copy button says "Copied"
 TROUBLE_MS = 4000           # how long a media card says what went wrong
 PLAYER_PRESS_S = 3          # a press on a media card keeps it up at least this long
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
+PLAYER_GONE_S = 10          # a media card unpins itself when nothing is left to control, and closes after this
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
 CORNER_S = 8                # least time in the corner, where you may not be looking when it comes
@@ -1861,7 +1862,8 @@ class Bar:
             if self.card and self.card._icon == "busy":
                 self.card.close()
         else:
-            spot = self.spot() if took <= INSTANT_S and not away else None
+            # what is playing goes to the corner, to stay beside what you watch
+            spot = self.spot() if took <= INSTANT_S and not away and not result.player else None
             fold_to = self.show_card(result, spot=spot, from_bar=in_bar)
         if in_bar:
             self.close(give_back=not result.took_focus, fold_to=fold_to)
@@ -1963,6 +1965,7 @@ class Bar:
                 c.dock()
 
     def toggle_pin(self, card):
+        card.let_go = False     # from now on it's your choice
         if card.pinned:
             router.log_click("Unpin")
             card.unpin()
@@ -1997,9 +2000,19 @@ class Bar:
     def show_card(self, result, pending=False, spot=None, from_bar=False, pin=False, into=None, size=None):
         """pin makes it a pinned card. A pinned card given as pin is replaced by this one. into is a card that is up,
         pinned or not, to show this on instead of a new one. size is a key of CARD_WIDTHS; without it, a card that
-        replaces a loading one is never narrower than that was."""
+        replaces a loading one is never narrower than that was.
+        What is playing opens pinned, on the card that already shows it if there is one."""
         if result.outgoing:
             return self.show_outgoing(result)
+        keep = bool(result.player and not (pending or pin or into))
+        if keep:
+            into = next((c for c in self.pins if c.shown and c.player), None)
+            if into:
+                if self.card and self.card._icon == "busy":
+                    self.card.close()
+                into.let_go = False
+                if not into.pinned:
+                    into.pin()
         from_size = None
         previous = None if into or pin is True else pin if isinstance(pin, Card) else self.card
         if previous and previous.shown and previous._icon == "busy" and previous.spot == spot and not pending:
@@ -2028,6 +2041,11 @@ class Bar:
                 previous.on_closed = None
             else:
                 self.pins.append(card)
+        elif keep:
+            card.pinned = True
+            card.on_closed = lambda: self._pin_closed(card)
+            self.pins.append(card)
+            self.card = None
         else:
             self.card = card
 
@@ -2412,7 +2430,7 @@ class Bar:
             self.restack()
             self._follow(card)
             return None
-        if not (pending or quick or pin or into or result.unlogged):
+        if not (pending or quick or card.pinned or into or result.unlogged):
             opened, place = time.perf_counter(), "middle" if spot else "corner"
             card.on_end = lambda why: router.log_card(
                 result.request, ok=result.ok, place=place, limit=seconds, up=round(time.perf_counter() - opened, 1),
@@ -2437,7 +2455,7 @@ class Bar:
             self._silent_refresh(card, result)
         if previous:
             previous.close(fade=False, why="replaced")
-        if pin:
+        if card.pinned:
             self.restack()
             return fold_to
         if card.dismissible:
@@ -2465,10 +2483,11 @@ class Bar:
         threading.Thread(target=work, daemon=True).start()
 
     def _follow(self, card):
-        """Keep a media card on what is playing, also when it is changed in the app itself."""
+        """Keep a media card on what is playing, also when it is changed in the app itself. Once that is gone, the card
+        unpins itself and soon closes, unless something plays before then."""
         if not card.player or card.following:
             return
-        card.following = True
+        card.following, gone = True, False
         reading = threading.Lock()
 
         def draw(ms):
@@ -2490,16 +2509,30 @@ class Bar:
                 return
 
             def read():
+                other = None
                 with reading:
                     try:
                         now, speed = player.read()
+                        if not now:
+                            other = actions.playing_now()
                     except Exception:       # the app is closing, or Windows is busy. The next one may work
                         return
-                self.root.after(0, got, now, speed)
+                self.root.after(0, got, now, speed, other)
 
-            def got(now, speed):
+            def got(now, speed, other):
+                nonlocal gone
                 if not card.shown or card.player is not player or player.pressed != pressed:
                     return      # you pressed something meanwhile, so this is old
+                was_gone, gone = gone, not (now or other)
+                if gone and not was_gone and card.pinned:
+                    card.let_go = True
+                    card.unpin(PLAYER_GONE_S)
+                elif not gone and card.let_go:
+                    card.let_go = False
+                    card.pin()
+                if other:       # another app took over
+                    self.show_card(other, into=card)
+                    return
                 before, was, player.speed = player.now, player.speed, speed
                 player.now = now or dataclasses.replace(before, position=before.where(), playing=False)
                 same = all(getattr(before, k) == getattr(player.now, k)

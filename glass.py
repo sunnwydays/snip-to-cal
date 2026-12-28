@@ -1713,6 +1713,7 @@ class Card:
         self.arrange = None     # arrange(card) gives (aside, lift), from the app that stacks them
         self.pinnable = False   # it has a pin button
         self.pinned = False     # it stays until unpinned or closed
+        self.let_go = False     # it unpinned itself, as what it controls is gone
         self.on_pin = None      # on_pin(card): the pin was clicked
         self.on_closed = None
         self.on_end = None      # on_end(why): it is closing, and how
@@ -1817,11 +1818,12 @@ class Card:
         self._live.start()
         self._redraw(HOVER_MS)
 
-    def unpin(self):
+    def unpin(self, seconds=LINGER_S):
         """You're done with it, so it goes soon, however long it had left when pinned."""
         self.pinned = False
         del self._live.EVERY_MS
-        self.deadline = self._ticked = time.perf_counter() + LINGER_S
+        self._ticked = time.perf_counter()
+        self.deadline = self._ticked + seconds
         self.timer = self.root.after(500, self._tick)
         self._redraw(HOVER_MS)
 
@@ -2772,6 +2774,8 @@ class Card:
             self.root.after_cancel(self.timer)
             self.timer = None
         self._quick = quick
+        if self.pinned:         # it opens pinned
+            self._live.EVERY_MS = PINNED_EVERY_MS
         self._still = _cursor()
 
         def start_timer():

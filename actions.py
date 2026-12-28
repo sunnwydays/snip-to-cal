@@ -1504,6 +1504,13 @@ def _play_pause_tab(action, name, tab=None):
                   undo=lambda: _play_pause_tab(back, name, got["tab"]) or _nothing_playing(name))
 
 
+def playing_now():
+    """The card for whatever is playing in any app, or None. Something paused doesn't count."""
+    now = media.now()
+    result = control_media("info", now.app_id) if now and now.playing else None
+    return result if result and result.player else None      # it can stop in between
+
+
 def control_media(action="info", app=None, seconds=None):
     """action: "info" shows what is playing. "skip" moves by seconds, back if below 0, and "go_to" goes to a time.
     "show" goes to its window. "speed" takes the speed as seconds, and "faster" and "slower" go a step."""
