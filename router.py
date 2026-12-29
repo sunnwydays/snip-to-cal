@@ -1285,8 +1285,6 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         words, fix, by_haiku = text, None, False
         if wrong and not call:
             fix = row["fix"] = corrections.chain(wrong)     # kept even if this try fails
-            if not connectors.anthropic_available() and not agents.parse(corrections.without_meant(text)):
-                return _anthropic_missing()
             calls, correcting = _reroute(text, fix, row)
             by_haiku = bool(calls) and calls[0][0] != "ask_agent"
             if not correcting:
