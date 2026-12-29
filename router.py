@@ -903,6 +903,12 @@ def _desktop_phrase(words):
 
 UNITS = {"second": 1 / 60, "minute": 1, "hour": 60}
 THIS = r"(?:this|it|this window|the window)"
+# Words before "tabs" that aren't a site or subject, so they must not be looked for in the titles
+NOT_A_SITE = re.compile(r"(?:these|those|this|that|remaining|extra|old|unused|inactive|duplicate|background)\b.*|"
+                        r"(?:(?:web |internet )?browser|(?:google )?chrome|brave|(?:microsoft )?edge|firefox|vivaldi|opera)"
+                        r"(?:['’]?s)?")
+# What is left of "open a new VS Code window" or "open it in VS Code" when no project is named
+NOT_A_PROJECT = re.compile(r"(?:(?:a|an|another|up|my|the|new|current|empty|blank|fresh|it|this|that|these|those|me)(?: |$))+")
 
 
 def phrase_call(text):
@@ -935,7 +941,9 @@ def phrase_call(text):
     if match(r"close (?:this |the |that )?tab"):
         return "close_tabs", {"which": "current", "match": None, "every": False}
     m = match(r"close all(?: of)?(?: the| my)?(?: open)?(?: (.+?))? tabs")
-    if m:
+    if m and re.match(r"others?\b", m[1] or ""):      # Haiku has no tool for it either, and could close them all
+        return "cant_do", {"needs": "other"}
+    if m and not NOT_A_SITE.fullmatch(m[1] or ""):
         return "close_tabs", {"which": "matching" if m[1] else "all", "match": m[1], "every": True}
     if match(rf"(?:make {THIS} )?full ?screen"):
         return "move_windows", {"moves": [{"place": "maximize"}]}
@@ -964,7 +972,7 @@ def phrase_call(text):
             match(rf"open(?: up)?(?: a| my| the)?(?: new)? {code}(?: window| project)? (?:in|for|on) (?:my |the )?(.+?)") or \
             match(rf"open(?: up)?(?: my| the)? (.+?) {code}(?: window| project)?") or \
             match(r"open(?: up)?(?: my| the)? (.+?) project")
-        if m and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
+        if m and not NOT_A_PROJECT.fullmatch(m[1]) and actions.projects_called(m[1]):    # a name it doesn't know is Haiku's to work out
             return "open_project", {"name": m[1]}
         m = match(rf"{code}(?: window| project)?(?: in| for| on)? (?:my |the )?(.+?)(?: project| folder)?") or \
             match(rf"(?:my |the )?(.+?)(?: project| folder)?(?: in| on)? {code}")
