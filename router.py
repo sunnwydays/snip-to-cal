@@ -1344,7 +1344,9 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
     if not (result.quiet or result.phrases):     # looking at the examples leaves "undo" as it was
         _undo = result.undo     # only the latest request can be taken back
         _undo_of = _undo, row
-    if discord_chats.uses(row.get("calls", [])):
+    calls = row.get("calls", [])
+    if discord_chats.uses(calls) or (all(name == "cant_do" for name, _ in calls)     # or Haiku failed
+                                     and discord_chats.looks_like(corrections.without_meant(text))):
         unlogged("discord")
         result.unlogged = True
         return result

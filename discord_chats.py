@@ -38,6 +38,11 @@ SEND = [re.compile(rf"\s*{PLEASE}send\s+{NOT_PEOPLE}(?P<name>\S+(?:\s+\S+){{0,4}
                    r"(?P<text>.+)", re.I | re.S),       # send Alex a message saying hi
         re.compile(rf"\s*{PLEASE}(?:send|write)\s+an?\s+{KIND}\s+to\s+{NOT_PEOPLE}(?P<rest>.+)", re.I | re.S),
         re.compile(rf"\s*{PLEASE}(?:tell|message|dm|text)\s+{NOT_PEOPLE}(?P<rest>.+)", re.I | re.S)]
+# Other ways to ask for a message, which only Haiku can work out
+LIKE_SEND = re.compile(rf"\s*{PLEASE}(?:let\s+{NOT_PEOPLE}.+?\s+know\b|(?:reply|respond|get back)\b|"
+                       rf"(?:send|write|say|forward|pass|answer)\s.*?\bto\s+{NOT_PEOPLE}(?!(?:the|my|this|a|an)\b)|"
+                       rf"ask\s+{NOT_PEOPLE}\S+(?:\s+\S+){{0,3}}?\s+(?:if|whether|to|for|about|what|when|where|who|why|how)\b)|"
+                       r".*\b(?:discord|dm)\b", re.I | re.S)
 # What joins the name and the message. "that" only where it can't be part of the message ("that was fun")
 GAP = r"(?:\s|[,.:;!?–—-]+(?=\s))*"       # punctuation counts only before a space, so ":)" is kept
 JOIN = re.compile(rf"{GAP}(?:(?:on|in) discord\b{GAP})?(?:(?:saying|to say|and say)\b(?:\s+that\b)?{GAP}|"
@@ -90,6 +95,11 @@ def parse(text):
                 return None
             return {"do": "check", "name": None if not name or re.fullmatch(ANYONE, name) else name}
     return None
+
+
+def looks_like(text):
+    """Whether this may hold a name or message for Discord, so it stays out of the log if nothing came of it."""
+    return available() and bool(parse(text) or LIKE_SEND.match(text))
 
 
 def run(asked):
