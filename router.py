@@ -722,8 +722,8 @@ def undo_last():
     return fn() or Result("Undone")
 
 
-def run_tool(name, args, words="", shot=None, front=None):
-    """words is what was said, shot the screen as it was then, front the window you were in."""
+def run_tool(name, args, words="", shot=None, front=None, row=None):
+    """words is what was said, shot the screen as it was then, front the window you were in, row the log row."""
     if name == "watch":  # An old saved correction or "again" from before screen watching was retired.
         return Result("Screen watching is unavailable", ok=False)
     if not _tool_available(name):
@@ -793,7 +793,8 @@ def run_tool(name, args, words="", shot=None, front=None):
             return Result("I don’t repeat Discord messages", ["Say it again in full to send another."], ok=False)
         if not calls:
             return Result("Nothing to do again", ok=False)
-        return merge([run_tool(n, dict(a), said, shot, front) for n, a in calls])
+        row = {} if row is None else row
+        return merge([_safely(row, lambda: run_tool(n, dict(a), said, shot, front)) for n, a in calls])
     return getattr(actions, name)(**args)
 
 
@@ -838,7 +839,7 @@ def merge(results):
     undos = [r.undo for r in results if r.undo]
     if undos:
         def undo_all():
-            done = [x for x in (fn() for fn in reversed(undos)) if x]
+            done = [x for x in (_safely({}, fn) for fn in reversed(undos)) if x]    # one failing mustn't stop the rest
             return merge(done) if done else None
         merged.undo = undo_all
     merged.items, merged.footer = items, " · ".join(r.footer for r in results if r.footer)
@@ -1274,7 +1275,7 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
             corrections.forget(fix["said"])
         # one failing part must not hide what the others already did
         said = f"{fix['said']} {words}" if fix else words
-        results = [_safely(row, lambda: run_tool(n, a, said, shot, front)) for n, a in calls]
+        results = [_safely(row, lambda: run_tool(n, a, said, shot, front, row)) for n, a in calls]
         result = merge(results)
         # events added by several calls are on one card with one Undo, so they are one thing left behind
         left = [r.changed for r in ([result] if result.events else results) if r.changed]
