@@ -80,18 +80,32 @@ def available() -> bool:
     return connectors.enabled("vscode", auto=configured)
 
 
+def _project_first(text):
+    """(project, the rest) for "in summon, ask Claude ...", else (None, text)."""
+    lead = re.match(r"\s*(?:in|an)\s+(?:my\s+|the\s+)?(?=\S)", text, re.I)
+    if lead:
+        names, rest = _project_names(), text[lead.end():]
+        for end in reversed([w.end() for w in re.finditer(r"\S+", rest)][:6]):
+            project = names.get(windows._plain(rest[:end]))
+            after = re.sub(r"^[\s,:;.]*(?:(?:project|window|folder)\b[\s,:;.]*)?", "", rest[end:], flags=re.I)
+            if project and ASK.match(after):
+                return project, after
+    return None, text
+
+
 def parse(text):
     """{agent, question, project, new} if this is a question for an agent, else None."""
     if not available():
         return None
+    project, text = _project_first(text)
     m = ASK.match(text)
     if not m:
         return None
-    question, project = m["question"].strip(), None
+    question = m["question"].strip()
     which = WHICH.match(question)
     question = question[which.end():] if which else question
     where = re.match(r"(?:in|an)\s+(?:my\s+|the\s+)?(?=\S)", question, re.I)
-    if where:
+    if where and not project:
         names = _project_names()
         ends = [w.end() for w in re.finditer(r"\S+", question[where.end():])][:6]
         for end in reversed(ends):  # the longest name that fits

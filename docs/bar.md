@@ -360,7 +360,7 @@ Summon sends only what you ask for, once.
 
 ## Asking an agent
 
-"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into that agent's box in VS Code and never sends it. It goes in a new chat unless you say "in this chat" ("ask Codex in this chat ..."; "the same", "the current" and "the open" chat work too), which uses the one that's open. If the box already holds a draft, the card offers Replace, Append or Cancel. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
+"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into that agent's box in VS Code and never sends it. It goes in a new chat unless you say "in this chat" ("ask Codex in this chat ..."; "the same", "the current" and "the open" chat work too), which uses the one that's open. If the box already holds a draft, the card offers Replace, Append or Cancel. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>", before "ask" or after the agent's name, to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
 
 ## Copying and asking about the screen
 
