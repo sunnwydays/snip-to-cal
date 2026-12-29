@@ -1844,12 +1844,13 @@ def folders_at(text):
     return right_in or inside
 
 
-def path_phrase(text):
-    """(tool, input) for a request that is just the path of a folder there is, else None."""
+def path_phrase(text, search=True):
+    """(tool, input) for a request that is just the path of a folder there is, else None.
+    Without search, only a full path counts: finding any other folder can take seconds."""
     if not re.search(r"[/\\]", text):
         return None
     asked = slash_path(text)
-    if not asked or not folders_at(text):
+    if not asked or not (folders_at(text) if search else folder_in(text)):
         return None
     parts, _, code = asked
     if code:

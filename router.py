@@ -1012,8 +1012,9 @@ def phrase_call(text):
     return None
 
 
-def _direct(text):
-    """(calls, guessed phrase) when Haiku isn't needed, else (None, None)."""
+def _direct(text, search=True):
+    """(calls, guessed phrase) when Haiku isn't needed, else (None, None). Without search, a path like "designs/vibe"
+    isn't looked for on the disk."""
     asked = agents.parse(text)
     if asked:
         return [("ask_agent", asked)], None
@@ -1025,7 +1026,7 @@ def _direct(text):
         return [copied], None
     if muse.asks_to_open(text):
         return [("open_muse", {})], None
-    said = actions.path_phrase(text) or phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
+    said = actions.path_phrase(text, search) or phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
         or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text) \
         or printer.phrase(text) or fixes.phrase(text)
     if said:
@@ -1060,12 +1061,17 @@ def _direct(text):
     return None, None
 
 
+def _peek(text):
+    """The calls as far as they are known at once. The checks below run on the thread that draws, so they use this."""
+    return _direct(text, search=False)[0]
+
+
 def shows_itself(text, call=None):
     """Whether it is known before running that this needs no card, so none is shown while it runs."""
     if not call and corrections.is_correction(text):
         return False
     try:
-        calls = [call] if call else _direct(text)[0]
+        calls = [call] if call else _peek(text)
     except Exception:     # handle() runs into it again, and reports it
         return False
     return bool(calls) and len(calls) == 1 and (
@@ -1085,7 +1091,7 @@ def nearly_ready(text, call=None):
     if not call and corrections.is_correction(text):
         return False
     try:
-        calls = [call] if call else _direct(text)[0]
+        calls = [call] if call else _peek(text)
     except Exception:     # handle() runs into it again, and reports it
         return False
     if not calls or len(calls) != 1:
@@ -1110,7 +1116,7 @@ def card_size(text, call=None):
             return ""
         if not call and (muse.parse(text) is not None or discord_chats.parse(text) is not None):
             return "list"
-        calls = [call] if call else _direct(text)[0]
+        calls = [call] if call else _peek(text)
     except Exception:     # handle() runs into it again, and reports it
         return ""
     if not calls:
@@ -1135,7 +1141,7 @@ def card_size(text, call=None):
 def points(text, call=None):
     """Whether this will circle something on the screen, so its card stays out of the middle."""
     try:
-        calls = [call] if call else _direct(text)[0]
+        calls = [call] if call else _peek(text)
     except Exception:     # handle() runs into it again, and reports it
         return False
     return any(name == "show_me" for name, _ in calls or [])
@@ -1144,7 +1150,7 @@ def points(text, call=None):
 def opens_pen(text, call=None):
     """Whether you draw on the screen before anything else happens."""
     try:
-        calls = [call] if call else _direct(text)[0]
+        calls = [call] if call else _peek(text)
     except Exception:     # handle() runs into it again, and reports it
         return False
     return any(name == "hand_off_fix" and fixes.points(text) for name, _ in calls or [])
@@ -1157,7 +1163,8 @@ def needs_haiku(text, call=None):
     if corrections.is_correction(text):
         return True
     try:
-        return not _direct(text)[0]
+        # a path may be a folder, which only the request itself looks for
+        return not _peek(text) and not actions.slash_path(text)
     except Exception:     # handle() runs into it again, and reports it
         return False
 
