@@ -480,10 +480,7 @@ def log_click(label, request=None, **more):
     row = {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "click": label, **more}
     if request:
         row["of"] = request.get("ts")
-    try:
-        log(row)
-    except OSError:
-        pass
+    log(row)
 
 
 def log_card(request, **row):
@@ -518,8 +515,11 @@ def unlogged(tool):
 def log(row):
     history.append(row)
     memory.note(row, SCHEMAS)
-    with _log_lock, LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    try:
+        with _log_lock, LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:     # a full disk or a locked file mustn't hide what the request did
+        pass
 
 
 def client():
