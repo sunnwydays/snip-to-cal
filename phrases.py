@@ -131,7 +131,6 @@ def pick(last=()):
     import calendar_events
     import connectors
     import discord_chats
-    import fixes
     import muse
     import printer
     import repos
@@ -232,11 +231,6 @@ def pick(last=()):
         bank["3D printer"] = [
             ("how's my print", "printer status", "is my print done"),
             ("tell me when my print is done",),
-        ]
-    if fixes.available():
-        bank["Small fixes"] = [
-            ("show my fixes", "pending fixes"),
-            ("hand off a fix in summon: fix typo in README",),
         ]
     chosen = []
     for area in random.sample(list(bank), len(bank)):

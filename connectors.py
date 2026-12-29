@@ -87,7 +87,6 @@ def status() -> list[dict]:
     import ai_usage
     import calendar_events
     import discord_chats
-    import fixes
     import muse
     import printer
     import repos
@@ -111,8 +110,6 @@ def status() -> list[dict]:
          "Auto-enables when VS Code is installed"),
         ("git", repos.configured, repos.available,
          "Auto-enables when Git is installed"),
-        ("fixes", fixes.configured, fixes.available,
-         "Auto-enables when Git and Claude, Codex, or Antigravity CLI are installed"),
         ("printer", printer.configured, printer.available,
          "Pair in Bambu Studio or add serial & access_code in connectors.json"),
     ]

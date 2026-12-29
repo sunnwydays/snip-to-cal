@@ -64,7 +64,7 @@ Talked through on December 26, 2026, and parked before any code. The design, the
 
 | Idea | What it could look like | First thing to prove |
 | --- | --- | --- |
-| Text Summon | Text a Telegram bot to start a small fix, get a file or add a note while away from the PC | A need that comes up often. The likely one is making code changes while out, so check whether Claude Code’s own phone access already covers it. |
+| Text Summon | Text a Telegram bot to start a code fix ([small fixes](docs/small-fixes.md) was removed), get a file or add a note while away from the PC | A need that comes up often. The likely one is making code changes while out, so check whether Claude Code’s own phone access already covers it. |
 | Phone screenshot to calendar | Save a screenshot to a synced Google Drive folder and the event gets added, with Undo on a card | That the folder gets used. This doesn’t need the Telegram bot. |
 
 ## Teach Summon by demonstration

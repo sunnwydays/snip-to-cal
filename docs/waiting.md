@@ -13,7 +13,7 @@ git show ed430e1:docs/waiting.md
 git worktree add -b experiment/watch-for-done ../snip-to-cal-watch ed430e1
 ```
 
-Use the original checkout's virtual environment for tests. The old checkout has the full version 1.3 Muse worker. Keep experiments in a test profile. Port only the pieces needed to the current branch. Restoring entire files could undo later printer, fix, router or browser changes.
+Use the original checkout's virtual environment for tests. The old checkout has the full version 1.3 Muse worker. Keep experiments in a test profile. Port only the pieces needed to the current branch. Restoring entire files could undo later printer, router or browser changes.
 
 ## What was tried
 
@@ -21,7 +21,7 @@ Use the original checkout's virtual environment for tests. The old checkout has 
 - A completed Codex chat stayed waiting. A follow-up message containing “didn't work” then triggered a false failure. Recognizing a new “Worked for …” summary helped in synthetic tests, but a summary can be absent or scroll away.
 - A VS Code PowerShell command finished without an alert. Windows read the hollow cursor as a short command. A scrollbar tick defeated the first fix. The last patch recognized the real final frame at nine box widths with a simulated preceding frame. A complete live rerun remained unverified.
 - The existing tests passed 100 exact cases. Simulated OCR errors produced 50 misses in 1,200 cases. Rendered text passed 94/100 in dark Consolas and 96/100 in light Segoe UI. These are test cases, not estimates of everyday reliability.
-- The active `watch.py` and `watch_cards.py` still support printer telemetry and isolated coding jobs. Keep their notifications, buttons and undo behavior intact. The printer has its own `watch_print` route. General page polling, screen selection, terminal and download watching are removed.
+- The active `watch.py` and `watch_cards.py` still support printer telemetry. Keep its notifications and undo behavior intact. The printer has its own `watch_print` route. General page polling, screen selection, terminal and download watching are removed.
 
 ## If there is a reason to resume
 

@@ -20,7 +20,6 @@ import calendar_events
 import connectors
 import corrections
 import discord_chats
-import fixes
 import maps
 import media
 import memory
@@ -227,9 +226,10 @@ TOOLS = [
     _tool("undo", "Take back the last thing done, e.g. 'reverse that' or 'reopen it'.", strict=False),
     _tool("again", "Do the last request once more.", strict=False),
     _tool("cant_do", "Anything the other tools don't do: reading, moving or deleting calendar events, sending or "
-                     "searching email, controlling other things inside apps, "
+                     "searching email, controlling other things inside apps, changing or fixing the code of an app, site or "
+                     "project they are building, "
                      "shutting down or restarting.",
-          needs={"type": "string", "enum": ["calendar", "email", "other"]}),
+          needs={"type": "string", "enum": ["calendar", "email", "code", "other"]}),
 ]
 
 DASH_TOOLS = (
@@ -358,33 +358,8 @@ PRINTER_EXAMPLES = (
     '\n- "how\'s my print" or "is the 3D printer done" -> printer_status'
     '\n- "tell me when my print is done" -> watch_print'
 )
-FIXES_TOOLS = (
-    _tool("hand_off_fix", "Hand off a small code fix to Claude, Codex or Antigravity in an isolated git worktree copy. "
-                          "Also when they want an app, site or project they are building changed without saying fix: 'make it so "
-                          "that ...', 'change this'. Not for changing windows, sound, the screen, PC settings or Dash, or "
-                          "opening a project. "
-                          "When done, the user reviews it. Never for drafting a question to send "
-                          "yourself (ask_agent) or running a shell command (open_terminal).", strict=False,
-          task={**STR, "description": "What to fix or change, in their words"},
-          project={**OPT, "description": "The project, spelled as in the project list if it is there, else as they said it. null only if they name none"},
-          agent={"type": ["string", "null"], "enum": ["claude", "opus", "codex", "antigravity", None],
-                 "description": "Only if they name one (Gemini is antigravity). Else null"}),
-    _tool("list_fixes", "Show the small code fixes that are running or waiting to be reviewed.", strict=False),
-)
-FIXES_EXAMPLES = (
-    '\n- "have Codex fix the typo in README in summon" -> hand_off_fix task "fix the typo in README", project "summon", agent "codex"'
-    '\n- "get Opus to sort out the flaky timer in job tracker" -> hand_off_fix task "sort out the flaky timer", project "job-tracker", agent "opus"'
-    '\n- "fix my quick notes so the sync button is below refresh" -> hand_off_fix task "move the sync button below refresh", project "quick-notes", agent null'
-    '\n- "this header is cut off in job tracker, fix it" -> hand_off_fix task "this header is cut off, fix it", project "job-tracker", agent null'
-    '\n- "make it so that the sidebar stays open" -> hand_off_fix task "make it so that the sidebar stays open", project null, agent null'
-    '\n- "change this to a dropdown" -> hand_off_fix task "change this to a dropdown", project null, agent null'
-    '\n- "fix this" -> hand_off_fix task "fix this", project null, agent null'
-    '\n- "just open job tracker in VS Code" -> open_project "job-tracker"'
-    '\n- "show my pending fixes" -> list_fixes'
-)
-
 ALL_EXTRA_TOOLS = (*DASH_TOOLS, *CALENDAR_TOOLS, *DISCORD_TOOLS, *AI_USAGE_TOOLS,
-                   *VSCODE_TOOLS, *GIT_TOOLS, *PRINTER_TOOLS, *FIXES_TOOLS)
+                   *VSCODE_TOOLS, *GIT_TOOLS, *PRINTER_TOOLS)
 corrections.ENUMS.update((t["name"], k) for t in (*TOOLS, *ALL_EXTRA_TOOLS) for k, v in t["input_schema"]["properties"].items()
                          if "enum" in v)
 SCHEMAS = {t["name"]: t["input_schema"] for t in (*TOOLS, *ALL_EXTRA_TOOLS)}
@@ -471,6 +446,7 @@ Examples:
 - "cancel my stretch reminder" -> list_reminders
 - "tell me when this is done" or "tell me when this changes" -> cant_do other
 - "move my dentist appointment to Friday" -> cant_do calendar
+- "fix the typo in the readme in summon", "make it so that the sidebar stays open" or "change this to a dropdown" -> cant_do code
 - "tell me a joke" or "another one about cats" -> tell_joke
 - "show me what you're able to do" -> show_help"""
 
@@ -602,9 +578,6 @@ _OPTIONAL_TOOL_SPECS = {
     **{t["name"]: (printer.available, "3D printer isn’t connected",
                    "Pair it in Bambu Studio or enable it in connectors.json.")
        for t in PRINTER_TOOLS},
-    **{t["name"]: (fixes.available, "Small fixes aren’t available",
-                   "Install Git and Claude, Codex, or Antigravity CLI to enable small fixes.")
-       for t in FIXES_TOOLS},
     "ask_agent": (agents.available, "VS Code isn’t installed", "Install VS Code to ask agents."),
     "open_muse": (muse.available, "Muse isn’t connected",
                   "Load scripts/muse-probe in Brave and run muse.py --install <extension-id>."),
@@ -643,8 +616,6 @@ def _active_tools(fix=False):
         tools.extend(GIT_TOOLS)
     if printer.available():
         tools.extend(PRINTER_TOOLS)
-    if fixes.available():
-        tools.extend(FIXES_TOOLS)
     return tools + [NEW_REQUEST] if fix else tools
 
 
@@ -664,8 +635,6 @@ def _active_system():
         parts.append(GIT_EXAMPLES)
     if printer.available():
         parts.append(PRINTER_EXAMPLES)
-    if fixes.available():
-        parts.append(FIXES_EXAMPLES)
     return "".join(parts)
 
 
@@ -771,6 +740,8 @@ def run_tool(name, args, words="", shot=None, front=None, row=None):
             if muse.available():
                 return Result("Start with “Ask Muse” for email", ok=False)
             return Result("I can’t read or send email yet", ok=False)
+        if args["needs"] == "code" and agents.available():
+            return Result("Start with “Ask Claude” to change code", ok=False)
         return Result("I can’t do that yet", ok=False)
     if name in discord_chats.TOOLS:
         return discord_chats.run_tool(name, args)
@@ -794,10 +765,6 @@ def run_tool(name, args, words="", shot=None, front=None, row=None):
         return watch.stop_watching(**args)
     if name == "printer_status":
         return printer.status()
-    if name == "hand_off_fix":
-        return fixes.hand_off(**args, said=words, front=front, shot=shot)
-    if name == "list_fixes":
-        return fixes.list_fixes()
     if name == "add_event":
         return actions.add_event(**args, said=words, shot=shot)
     if name == "read_schedule":
@@ -1067,7 +1034,7 @@ def _direct(text, search=True):
         return [("open_muse", {})], None
     said = actions.path_phrase(text, search) or phrase_call(text) or actions.dash_phrase(text) or bookmarks.save_phrase(text) \
         or bookmarks.call(text) or maps.phrase(text) or pointing.phrase(text) or watch.phrase(text) \
-        or printer.phrase(text) or fixes.phrase(text)
+        or printer.phrase(text)
     if said:
         return [said], None
     phrase = actions.app_phrase(text)
@@ -1164,7 +1131,7 @@ def card_size(text, call=None):
         return "list"
     name, args = calls[0]
     if (name in ("read_notes", "read_schedule", "add_note", "complete_note", "show_help", "answer", "ask_screen",
-                 "tell_joke", "check_discord", "send_discord", "ai_usage", "printer_status", "list_fixes")
+                 "tell_joke", "check_discord", "send_discord", "ai_usage", "printer_status")
             or name == "pc_info" and args.get("show", "usage") not in ("battery", "storage")
             or name == "close_tabs" and args.get("which") != "current"
             or name == "run_git" and args.get("action") in ("status", "log")
@@ -1184,15 +1151,6 @@ def points(text, call=None):
     except Exception:     # handle() runs into it again, and reports it
         return False
     return any(name == "show_me" for name, _ in calls or [])
-
-
-def opens_pen(text, call=None):
-    """Whether you draw on the screen before anything else happens."""
-    try:
-        calls = [call] if call else _peek(text)
-    except Exception:     # handle() runs into it again, and reports it
-        return False
-    return any(name == "hand_off_fix" and fixes.points(text) for name, _ in calls or [])
 
 
 def needs_haiku(text, call=None):

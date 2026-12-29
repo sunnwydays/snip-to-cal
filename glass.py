@@ -1694,13 +1694,6 @@ SCROLL_S = 5        # seconds one notch of the wheel skips on a media card: down
 CARD_WIDTHS = {"": (280, 410), "text": (410, 410), "list": (468, 468)}
 
 
-class Main(str):
-    """The label of the button you most likely want, which is blue."""
-
-
-DOTS = "•••"        # the button for the ones you need less. The app's font has no "⋯"
-
-
 class Card:
     """True per-pixel alpha Liquid Glass result card (toast, confirmation, or bulleted list).
     With a parent it lives in that app (bar.py) and never takes focus.
@@ -1900,10 +1893,9 @@ class Card:
         self._has_list = True
         self._items.append(("rings", list(pools)))
 
-    def label(self, text, fg=FG, bold=False, size=None, on_click=None):
-        """With on_click the text is a button too, and lights up under the mouse."""
+    def label(self, text, fg=FG, bold=False, size=None):
         size = size or (TITLE_SIZE if bold else BODY_SIZE)
-        self._items.append(("label", text, fg, bold, size, on_click))
+        self._items.append(("label", text, fg, bold, size))
 
     def media(self, player, control):
         """What is playing, its timeline and its buttons: control(action, seconds or speed). It keeps one size for an
@@ -2096,7 +2088,7 @@ class Card:
                 ops.append(("footer", y, text, lh))
                 y += lh + px(4)
             elif kind == "label":
-                _, text, fg, bold, size, on_click = item
+                _, text, fg, bold, size = item
                 fnt = gdi_font("semibold" if bold else "regular", px(size))
                 reserve = 0 if ops else close_reserve
                 lines = wrap_text_gdi(text, fnt, max_body - reserve)
@@ -2104,7 +2096,7 @@ class Card:
                     content_w = max(content_w, min(max_body, fnt.measure(ln) + reserve))
                 lh = fnt.height
                 step = lh + px(3)
-                ops.append(("label", y, lines, fnt, fg, step, on_click))
+                ops.append(("label", y, lines, fnt, fg, step))
                 y += lh + (len(lines) - 1) * step + px(4)
             elif kind in ("buttons", "option", "every"):
                 roomy = ""      # an "all" button keeps one width, whatever it says
@@ -2141,8 +2133,7 @@ class Card:
                         prefix, label = _file_label(label, f_sub, f_btn, max_body - padding)
                         bw = max_body
                     else:
-                        fitted = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
-                        label = Main(fitted) if isinstance(label, Main) else fitted
+                        label = fit_text_gdi(label, f_btn, max_body - padding, middle=True)
                         bw = max(f_btn.measure(label), f_btn.measure(roomy)) + padding
                     if bx and bx + bw > max_body:
                         ops.append(("buttons", y + lead, btn_infos, bh, style))
@@ -2173,9 +2164,9 @@ class Card:
         # A lone message (e.g. while a request runs) sits level with its icon
         icon_mid = None
         if self._icon and not self._has_list and len(ops) == 1 and ops[0][0] == "label":
-            _, _, lines, fnt, fg, step, on_click = ops[0]
+            _, _, lines, fnt, fg, step = ops[0]
             block = fnt.height + (len(lines) - 1) * step
-            ops[0] = ("label", (card_h - block) // 2, lines, fnt, fg, step, on_click)
+            ops[0] = ("label", (card_h - block) // 2, lines, fnt, fg, step)
             icon_mid = card_h // 2
         elif ops and ops[0][0] == "hero":       # no header, so level with the large number
             icon_mid = pad_y + ops[0][9].height // 2
@@ -2203,7 +2194,7 @@ class Card:
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 179, 64, 42), border=(255, 179, 64, 130), top_sheen=(255, 224, 150, 95))
                 draw_icon(canvas, "alert", ic_cx, ic_cy, px(14), color=(255, 198, 92, 255))
-            elif self._icon in ("list", "schedule", "timer", "media", "pc", "watch", "printer", "edit"):
+            elif self._icon in ("list", "schedule", "timer", "media", "pc", "watch", "printer"):
                 draw_glass_pill(canvas, ic_cx - ic_sz // 2, ic_cy - ic_sz // 2, ic_sz, ic_sz, ic_sz // 2,
                                 fill=(255, 255, 255, 26), border=(255, 255, 255, 56), top_sheen=(255, 255, 255, 96))
                 draw_icon(canvas, self._icon, ic_cx, ic_cy, px(14), color=(255, 255, 255, 238))
@@ -2371,14 +2362,8 @@ class Card:
                 _, oy, text, _ = op
                 text_ops.append((bx_start, pad + oy, text, f_footer, SECONDARY))
             elif kind == "label":
-                _, oy, lines, fnt, fg, step, on_click = op
+                _, oy, lines, fnt, fg, step = op
                 col = _hex_rgba(fg, 250 if fg == FG else 240)
-                if on_click:
-                    if self._hover_key == ("btn", btn_global_idx):
-                        col = PRIMARY
-                    self._btn_hits.append((bx_start - px(4), pad + oy - px(3), bx_start + max(map(fnt.measure, lines)) + px(4),
-                                           pad + oy + len(lines) * step + px(1), on_click))
-                    btn_global_idx += 1
                 for li, ln in enumerate(lines):
                     text_ops.append((bx_start, pad + oy + li * step, ln, fnt, col))
             elif kind == "rings":
@@ -2505,7 +2490,7 @@ class Card:
                         fill = (255, 255, 255, 190 if down else 250 if hov else 230)
                         bdr = (255, 255, 255, 255)
                         tcol = (14, 16, 24, 255)
-                    elif style == "chosen" or isinstance(label, Main):
+                    elif style == "chosen":
                         fill = (10, 132, 255, 255 if down else 245 if hov else 220)
                         bdr = (150, 205, 255, 255)
                         tcol = (255, 255, 255, 255)

@@ -6,13 +6,11 @@ They live in shortcuts.json, which the tray menu opens. Until that file exists, 
 import itertools
 import json
 import re
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
 import actions
-import connectors
 import maps
 
 FILE = Path(__file__).resolve().parent / "shortcuts.json"
@@ -25,7 +23,6 @@ DEFAULTS = {
     "f": {"name": "Files", "find": True},
     "m": {"name": "Muse", "muse": True, "words": ["ask muse", "arlo", "ask arlo"]},
     "d": {"name": "Discord", "discord": True, "words": ["dm"]},
-    "fx": {"name": "Fix", "fix": True},
 }
 GOOGLE = DEFAULTS["s"]["url"]
 FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
@@ -35,7 +32,7 @@ FILLER = {"find", "open", "the", "a", "my", "file", "files", "folder", "for"}
 class Shortcut:
     key: str
     name: str
-    kind: str       # "add_to", "url", "maps", "find", "muse", "discord" or "fix"
+    kind: str       # "add_to", "url", "maps", "find", "muse" or "discord"
     target: str     # the Dash category, or the address with %s where the words go
     words: tuple = ()   # whole words that turn it on too, besides its name
     chat: dict = None   # for Discord, the person or group you picked
@@ -45,7 +42,7 @@ class Shortcut:
         if self.chat:
             return self.chat["title"]
         return {"add_to": f"Add to {self.name}", "url": f"Search {self.name}", "maps": "Google Maps", "find": "Files and folders",
-                "muse": "Ask Muse", "discord": "Discord", "fix": "Fix"}[self.kind]
+                "muse": "Ask Muse", "discord": "Discord"}[self.kind]
 
     @property
     def listed(self):
@@ -74,12 +71,12 @@ class Shortcut:
         return {"add_to": "Type or say what to add", "url": "Type or say what to search for",
                 "maps": "A place, or “to” and where you’re going",
                 "find": "Type or say part of the name", "muse": "Type or say your question",
-                "discord": "A name, then your message", "fix": "What to change, and in which project"}[self.kind]
+                "discord": "A name, then your message"}[self.kind]
 
     @property
     def icon(self):
         return {"add_to": "list", "url": "search" if self.target == GOOGLE else "web", "maps": "place", "find": "file",
-                "muse": "ask", "discord": "person", "fix": "edit"}[self.kind]
+                "muse": "ask", "discord": "person"}[self.kind]
 
     def title(self, text):
         """The row that says what Enter does."""
@@ -93,14 +90,12 @@ class Shortcut:
         if self.kind == "add_to" and text.lower() == "list":
             return f"Show the {self.name} list"
         return {"add_to": f"Add “{text}” to {self.name}", "url": f"Search {self.name} for “{text}”",
-                "find": f"Find files and folders named “{text}”", "fix": f"Fix: {text}"}[self.kind]
+                "find": f"Find files and folders named “{text}”"}[self.kind]
 
     def said(self, text):
         """The same request in words, for the log. Choosing it again under Recent sends these."""
         if self.kind == "muse":
             return f"Ask Muse {text}"
-        if self.kind == "fix":
-            return _fixes().after_shortcut(text)[0]
         if self.kind == "maps":
             return maps.after_shortcut(text)[0]
         if self.target == GOOGLE:
@@ -114,8 +109,6 @@ class Shortcut:
         """(tool, input), or None to send what said() gives through the router instead."""
         if self.kind == "muse":
             return None
-        if self.kind == "fix":
-            return _fixes().after_shortcut(text)[1]
         if self.kind == "maps":
             return maps.after_shortcut(text)[1]
         if self.kind == "add_to" and text.lower() == "list":    # "buy list" is asking for it
@@ -132,22 +125,6 @@ class Shortcut:
         if self.target == GOOGLE:
             return "search_web", {"query": actions.CLIPBOARD if this else text}
         return "open_url", {"url": self.target.replace("%s", actions.CLIPBOARD if this else quote_plus(text))}
-
-
-def _fixes():
-    import fixes        # it imports modules that import this one
-    return fixes
-
-
-_fix_on = {"key": None, "on": False}
-
-
-def _can_fix():
-    """Whether small fixes are on. Kept for a minute (or until connectors.json changes)."""
-    key = (connectors.stamp(), int(time.monotonic() // 60))
-    if _fix_on["key"] != key:
-        _fix_on.update(key=key, on=_fixes().available())
-    return _fix_on["on"]
 
 
 def _muse():
@@ -167,8 +144,6 @@ def _kind_enabled(kind: str) -> bool:
         return _muse().available()
     if kind == "discord":
         return _discord().available()
-    if kind == "fix":
-        return _can_fix()
     return True
 
 
@@ -183,7 +158,7 @@ def _parse(data):
         return [], "It should be a list of shortcuts in { }"
     found, problem = [], None
     for key, item in data.items():
-        kinds = [k for k in ("add_to", "url", "maps", "find", "muse", "discord", "fix") if isinstance(item, dict) and item.get(k)]
+        kinds = [k for k in ("add_to", "url", "maps", "find", "muse", "discord") if isinstance(item, dict) and item.get(k)]
         name = item.get("name") if isinstance(item, dict) else None
         words = item.get("words", []) if isinstance(item, dict) else []
         if not key or key.split() != [key]:
@@ -193,7 +168,7 @@ def _parse(data):
         elif not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
             problem = f"“{key}”: words should look like [\"search\", \"look up\"]"
         elif len(kinds) != 1:
-            problem = f"“{key}” needs one of add_to, url, maps, find, muse, discord or fix"
+            problem = f"“{key}” needs one of add_to, url, maps, find, muse or discord"
         elif kinds[0] in ("add_to", "url") and not isinstance(item[kinds[0]], str):
             problem = f"“{key}”: {kinds[0]} should be text in quotes"
         elif kinds[0] == "url" and ("%s" not in item["url"] or not actions.web_link(item["url"])):

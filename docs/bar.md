@@ -67,14 +67,9 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 | "what's 320 x 3", "18% of 64", "5 miles in km" | [Works it out](#answers) on a card, with Copy | No |
 | "capital of Australia" | [Answers on a card](#answers), with Copy and Search | Yes |
 | "set a 10 minute timer" | A [countdown](#timers-and-reminders) in the corner, then a popup | No for this form |
-| "what are you waiting for?", "stop watching" | Shows or stops active print notifications and small fixes | No |
+| "what are you waiting for?", "stop watching" | Shows or stops active print notifications | No |
 | "how's my print", "printer status", "is my print done" | Shows live [3D printer status](#3d-printer) (only when paired/enabled) | No for these forms |
 | "tell me when my print is done", "watch my print" | Watches the active 3D print and pops up when it finishes, pauses or fails | No for these forms |
-| "hand off a fix in <project>: <task>", "have Opus fix ...", "have Codex fix ..." | Hands a small fix to a coding CLI in an isolated worktree copy, [to commit and push with a click](#small-fixes) | No for these forms |
-| "change ... in <project>", "change <project> so ...", "make it so that ... in <project>", "in <project>, make ..." | Also a small fix, since you named the project. Its window, branch and opening it still work as before | No for these forms |
-| "make it so that ...", "change this", "fix this" | A small fix if that is what you mean, in the project of the VS Code window in front, or it asks which | Yes |
-| "fix this in <project>, the button overlaps" | [Circle what you mean](#small-fixes) on the screen, and a coding CLI fixes it | No for this form |
-| "show my fixes", "pending fixes" | Shows running and finished small fixes waiting for review | No |
 | "undo", "again" | [Takes back or repeats the last request](#undo-and-again) | No |
 | "google this", "open this link" | Searches for, or opens, what you copied | No |
 | "add this to Buy" | Adds what you copied to Dash | Yes, without seeing what you copied |
@@ -100,7 +95,7 @@ Written December 22, 2026. The reasons behind the design are in [ARCHITECTURE.md
 
 Clicking the tray icon opens the bar too. Its right-click menu has **Edit** (bookmarks, shortcuts, app nicknames, Discord names and corrections), **What can I say?** and **Start with Windows**.
 
-**Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, and shutting down. The bar says so and logs the request.
+**Not possible yet:** sending or searching email, controlling things inside apps other than tabs, moving or deleting calendar events, changing code, and shutting down. The bar says so and logs the request.
 
 ## What can you do?
 
@@ -181,7 +176,7 @@ For recognised media controls, the bar stays in place while the key is sent. For
 
 **No card** for successful web searches, opening a website, setting the volume, brightness, Night light, mute, lock, sleep or hibernate. You get a card if the action fails or has a correction to report. To correct a request with no card, use **Fix** in the bar.
 
-**Sounds** mean “look over here”, so a success makes none when it shows within 1 second where the bar was, or when you click a button on a card. Spoken and typed requests work the same way. You still hear one for anything slower, anything that lands in the corner, every failure, and what comes by itself (reminders, agents, Discord, prints, finished fixes). Volume changes and mute always play it, so you can hear the new level.
+**Sounds** mean “look over here”, so a success makes none when it shows within 1 second where the bar was, or when you click a button on a card. Spoken and typed requests work the same way. You still hear one for anything slower, anything that lands in the corner, every failure, and what comes by itself (reminders, agents, Discord, prints). Volume changes and mute always play it, so you can hear the new level.
 
 For requests with "open", "find", "show" or similar words, the bar stays open until the answer is ready, because you may need to pick a file.
 
@@ -286,24 +281,6 @@ Optional read-only status and print watching for a Bambu Lab printer on your loc
 - **Read only:** the only message sent to the printer is Bambu's `pushall` status request. Your access code is never logged, cached, displayed or sent anywhere else.
 - **Optional connectors:** `connectors.json` (gitignored) can enable or disable optional connectors (`true`, `false`, or `{"enabled": true, ...}`). For a printer without Bambu Studio installed, set `serial`, `access_code`, and optional `ip`/`name`.
 
-## Small fixes
-
-Optional connector for handing off small code fixes to Claude, Codex or Antigravity CLIs in isolated git worktrees. It turns on automatically when at least one CLI is installed, and stays hidden if none is found or `"fixes": false` is set in `connectors.json`.
-
-- **Isolated copy:** each fix runs in a detached git worktree under `%LOCALAPPDATA%\Summon\Fixes`, so your real working tree is untouched while the agent works.
-- **Circle what you mean:** when your words point at the screen ("this", "here", "looks", "let me circle it"), it freezes as it was when you pressed the hotkey, so a menu that has closed since is still there. Circle one or more things; it sends 1.5 seconds after you stop. A click sends the picture without a circle. Esc or a right click cancels the fix. Without such words it starts straight away, with no picture.
-- **What the agent sees:** the window that was in front, once clean and once with your circles, and where they are. If you circle something outside that window, the whole screen. The pictures go to that agent's company, and are deleted from this PC as soon as it is done.
-- **Model:** Claude does it unless you name another agent, on Sonnet 5.6 at medium effort. "Have Opus fix ..." or "... with Opus" uses Opus 5.6, also at medium. Codex and Antigravity use their own settings. The names are at the top of `fixes.py`.
-- **Review first:** when it finishes, the popup says what changed in one line, which is also the commit message, and anything the agent wasn't sure of. Click that line, or the "1 file, +3 −1" under it, for the diff under the agent's own explanation.
-- **Buttons:** **Commit & push**, **Commit**, and behind **•••** **Keep** (leaves it uncommitted) and **Discard**. The blue one is always one that should work now:
-  - A push sends every commit GitHub doesn't have, so it says "(+2)" if two others would go too. If there are more by the time you click, it commits and asks first.
-  - It is **Commit** when the branch can't be pushed: it isn't on GitHub yet, or GitHub had newer commits at the last fetch.
-  - It is **Keep** when you have your own uncommitted edits in the same file, aren't on a branch, or a merge is under way.
-  - It is **Open copy** when the agent stopped early or ran for an hour, which is the limit. The card has a **Stop** button until then.
-- **Safe with your work:** it checks with `git apply --check` before modifying your repo and refuses on conflicts without touching your files. A commit holds only the fix's files, not what else you changed or staged. Your hooks run; if one refuses, the fix is kept uncommitted. Nothing force pushes. The agent itself never commits or pushes.
-- **Undo** takes back a kept or committed fix, until it is on GitHub or has commits after it.
-- **After a restart:** unfinished running workers are stopped when Summon quits; finished unreviewed fixes stay on disk and appear under `"show my fixes"`.
-
 ## Undo and again
 
 **Dash lists** on a card can be worked from it. Click a row or its box to tick it off, and again to bring it back (as a copy, like Dash's own Undo). The arrow button at the top, or saying "open in browser" while the card is listening, opens the same list in Dash, which also shows the items past the first 10. Schedule cards have the button too; their rows aren't clickable. Today's starts with the time left in the current block, or the time until the next one. It doesn't count down while the card is up.
@@ -393,7 +370,6 @@ Type a shortcut's letters or its word, then Space. The bar shows its name, and w
 | `gm` | "maps", "google maps" | [Google Maps](#google-maps): "to Union by transit" is a route, and anything else is a place |
 | `m` | "muse", "ask muse", "arlo", "ask arlo" | Shows the Ask Muse chip. Type the question and press Enter to send it |
 | `d` | "discord", "dm" | [Discord](#discord): Enter shows anything new. A name shows what's new from them, and a name and a message sends it, with the same popup |
-| `fx` | "fix" | Hands off a [small fix](#small-fixes), however you word it. Without a project's name it uses the VS Code window in front, or asks. Hidden when small fixes are off |
 | `f` | "files" | Finds files and folders by name, listing matches as you type |
 
 - Before you type, the bottom line shows each one with its letters in blue inside the name: the Y and T of YouTube. Google is listed as **Search**, and Todo as **Add todo**, since the **Todo** button at the top opens the list. If the letters aren't in the name, they get a small key in front.
@@ -413,7 +389,6 @@ To change them, right-click the tray icon and choose **Edit › Shortcuts** (`sh
 | `"find": true` | File search |
 | `"muse": true` | Ask Muse |
 | `"discord": true` | Send and check Discord messages |
-| `"fix": true` | Hand off a small fix |
 
 The name turns the shortcut on as a whole word. Add more with `"words": ["look up"]`.
 
@@ -540,12 +515,10 @@ For the first minute or so after starting, requests can be slow while the app li
 | `actions.py` | What the bar can do: apps, files, web, PC controls, clipboard, calendar, reminders and Dash |
 | `screen.py` | Snips part of the screen, reads text from it and answers questions about it |
 | `pointing.py` | Finds what to click in the window in front, and draws the circle |
-| `watch.py` | Shared job list and notification controls for prints and small fixes |
+| `watch.py` | Shared job list and notification controls for prints |
 | `watch_cards.py` | The card, the pill and the popup for what it's waiting for |
 | `connectors.py` | Enables or disables optional connectors via `connectors.json` |
 | `printer.py` | Optional read-only Bambu Lab 3D printer status and print watching (`data/bambu.cert` for TLS) |
-| `pen.py` | Circling something on a still of the screen, for a small fix |
-| `fixes.py` | Optional small-fix handoff to Claude/Codex/Antigravity in isolated git worktrees |
 | `nightlight.py` | Reads and sets Windows Night light in the registry |
 | `brightness.py` | Reads and sets the brightness of the laptop screen and other monitors |
 | `media.py` | Reads and controls what is playing, in any app |

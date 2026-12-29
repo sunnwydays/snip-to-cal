@@ -349,10 +349,18 @@ def _read_antigravity(agy_bin: str | Path | None = None) -> dict | None:
     return pool
 
 
+def _codex_cli() -> str | None:
+    """The Codex program: CODEX_BIN, the installed one, or the one inside its VS Code extension."""
+    env = os.environ.get("CODEX_BIN", "").strip()
+    if env and Path(env).is_file():
+        return env
+    inside = Path.home().glob(".vscode/extensions/openai.chatgpt-*/bin/windows-x86_64/codex.exe")
+    return shutil.which("codex") or max(map(str, inside), default=None)
+
+
 def _fetch_codex_live() -> dict | None:
     """Current limits in the shape the session logs use, or None. Logs miss an early reset until Codex next runs."""
-    import fixes    # here, as fixes loads modules that load this one
-    bin_path = fixes.find_binary("codex")
+    bin_path = _codex_cli()
     if not bin_path:
         return None
     try:

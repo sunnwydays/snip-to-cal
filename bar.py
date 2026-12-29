@@ -31,10 +31,8 @@ import bookmarks
 import connectors
 import corrections
 import discord_chats
-import fixes
 import muse
 import pcstats
-import pen
 import pointing
 import reminders
 import router
@@ -44,7 +42,7 @@ import voice_commands
 import voice_dismiss
 import watch_cards
 import windows
-from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, DOTS, HOVER_MS, PANEL_RADIUS, PRIMARY,
+from glass import (AT_ONCE, BADGE_SIZE, BODY_SIZE, CAPTION_SIZE, CONTROL_GAP, DIM, HOVER_MS, PANEL_RADIUS, PRIMARY,
                    SECONDARY, WARN, Card, LayeredWindow, LiveBackdrop, SHADOW_PAD, capture_behind, capture_monitor,
                    draw_glass_pill, draw_icon, fit_text_gdi, gdi_font, glass_surface, load_fonts, make_dpi_aware,
                    render_gdi_texts, scale_of, steady_ops, steady_width, clusters)
@@ -445,7 +443,6 @@ class Bar:
         self.circled = None     # (x0, y0, x1, y1) it covers while it is up, which cards keep clear of
 
         actions.before_snip = self.clear_screen
-        fixes.draw_on = self.draw_on
 
         # ---- detached floating Liquid Glass results sheet (never steals focus)
         self.sheet_lw = LayeredWindow(self.root, no_focus_flag=True)
@@ -1065,7 +1062,6 @@ class Bar:
         if not self.pill_lw.shown:
             self.take_shot(front)
         self.hide_circle()
-        pen.cancel()
         area = win32api.GetMonitorInfo(win32api.MonitorFromWindow(front, win32con.MONITOR_DEFAULTTOPRIMARY))["Work"]
         self.x = (area[0] + area[2] - self.width) // 2
         self.y = area[1] + (area[3] - area[1]) // 4
@@ -1216,7 +1212,6 @@ class Bar:
         try:
             self.shot = capture_monitor(hwnd)
             self.shot.info["window"] = pointing.look(hwnd)      # for show_me, as it may move before you ask
-            self.shot.info["ours"] = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 1))["Monitor"]
         except (win32gui.error, win32ui.error):  # e.g. an admin prompt is up
             self.shot = None
             return
@@ -1778,8 +1773,7 @@ class Bar:
             else:
                 self.show_rows([], -1)
         else:
-            # Neither gets a loading card, which would only flash before the screen is yours to draw on
-            snipping = not asking_muse and (actions.snip_phrase(text) or not wrong and router.opens_pen(text, call))
+            snipping = not asking_muse and actions.snip_phrase(text)
             fold_to = None
             if asking_muse:
                 self.show_card(actions.Result("Asking Muse…", seconds=75), pending=True, size=self.sent_size)
@@ -1801,12 +1795,7 @@ class Bar:
         if hold:
             self.root.after(HOLD_MS, give_up)
 
-    def draw_on(self, shot):
-        """Let you circle what you mean on the picture of your screen. Called from a request's thread."""
-        self.clear_screen(settle=0)
-        return pen.ask(self.root, keep_esc, shot)
-
-    def clear_screen(self, settle=0.2):
+    def clear_screen(self):
         """Take the bar and the card off the screen before a snip. Called from a request's thread."""
         done = threading.Event()
 
@@ -1819,7 +1808,7 @@ class Bar:
             done.set()
         self.root.after(0, hide)
         done.wait(2)
-        time.sleep(settle)      # until Windows has redrawn without them
+        time.sleep(0.2)     # until Windows has redrawn without them
 
     def spot(self):
         """Where the bar is, for a card that takes its place."""
@@ -2195,7 +2184,7 @@ class Bar:
 
         # Without Haiku it did what it was taught or told exactly; "Fix" in the bar still corrects it
         by_haiku = result.request is not None and bool(result.request.get("haiku"))
-        copied, error_copied, unfolded = [], [], []     # unfolded: "•••" is open
+        copied, error_copied = [], []
         quick = bool(spot and not into and not pending and not by_haiku and only_confirms(result))
 
         def copy():
@@ -2225,11 +2214,6 @@ class Bar:
                 tone(False)
             error_copied[:] = [ok]
             redraw()
-
-        def show_more():
-            unfolded[:] = [] if unfolded else [True]
-            card.update(build)
-            self.restack()
 
         def try_it(text):
             if not card.pinned:
@@ -2299,8 +2283,7 @@ class Bar:
                     if i:
                         card.separator()
                     card.label(title, bold=True)
-                    card.label(detail, fg=DIM, on_click=(lambda fn=detail.fn: press(fn, "Diff"))
-                               if isinstance(detail, actions.Link) else None)
+                    card.label(detail, fg=DIM)
                     if warning:
                         card.label("Which one?" if buttons else "Please check · " + warning, fg=DIM, size=CAPTION_SIZE)
                     if buttons:
@@ -2339,10 +2322,6 @@ class Bar:
                     card.label(line, fg=DIM, size=CAPTION_SIZE)
             elif result.body:
                 card.header(result.title)
-                for i, line in enumerate(result.intro):
-                    card.label(line, **{"fg": DIM} if i else {})
-                if result.intro:
-                    card.divider()
                 card.body(result.body)
                 for line in result.lines:
                     card.label(line, fg=DIM)
@@ -2364,11 +2343,7 @@ class Bar:
                 card.choices(options, every, verb,
                              lambda picked, label: press(lambda: act(picked), label))
             else:
-                if result.more:
-                    specs = specs + [(DOTS, show_more)]
                 groups = [specs] if result.row else []
-                if result.more and unfolded:
-                    groups.append([(text, lambda fn=fn, text=text: press(fn, text)) for text, fn in result.more])
                 for spec in [] if result.row else specs:    # one to a line, but pictures side by side
                     if groups and not isinstance(spec[0], str) and not isinstance(groups[-1][-1][0], str):
                         groups[-1].append(spec)

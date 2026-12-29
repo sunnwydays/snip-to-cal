@@ -68,15 +68,6 @@ LOOK_S = 10             # a card to look over, like the schedule. Hovering or pi
 WALK_LIMIT = 20000          # most files looked at inside matching folders
 
 
-class Link(str):
-    """Text on a card that is a button too: fn() is what a click on it does."""
-
-    def __new__(cls, text, fn):
-        link = super().__new__(cls, text)
-        link.fn = fn
-        return link
-
-
 class Head(str):
     """An item that is a heading for the ones under it."""
 
@@ -122,8 +113,6 @@ class Result:
     request: dict = None        # the log row, so the card can offer "Wrong"
     entries: list = field(default_factory=list)   # dated things: (title, detail, warning or None, buttons)
     row: bool = False           # buttons side by side
-    more: list = field(default_factory=list)      # with row: the ones you need less, behind "•••"
-    intro: list = field(default_factory=list)     # lines above the body, the first one brighter
     body: str = ""              # long text, scrolled if it doesn't fit
     copy: str = ""              # what the card's Copy button copies
     quiet: bool = False         # nothing to show, e.g. a cancelled snip
@@ -1935,7 +1924,7 @@ ON_SCREEN = re.compile(r"\bon (?:the |my |this )?screen\b|\bscreenshot\b", re.I)
 POINTS = re.compile(r"\b(this|that|these|those|it|them|link|url|clipboard|copy|copied)\b", re.I)
 # What may be taken from the clipboard into each input, in characters
 CLIPBOARD_MAX = {"place": 300, "origin": 300, "text": 2000, "query": 500, "url": 2000, "command": 1000,
-                 "message": 2000, "task": 2000}
+                 "message": 2000}
 
 
 def clipboard_phrase(text):
@@ -1995,8 +1984,8 @@ def fill_clipboard(args, said):
         return None, Result("What you copied is more than one line", ["I can only type one command at a time."], ok=False)
     filled = dict(args)
     for key in wanting:
-        # notes keep one item per line, and messages and tasks their lines
-        value = text if key in ("text", "message", "task") else " ".join(text.split())
+        # notes keep one item per line, and messages their lines
+        value = text if key in ("text", "message") else " ".join(text.split())
         if len(value) > CLIPBOARD_MAX.get(key, 100):
             return None, Result("What you copied is too long for that", [f"{len(value)} characters"], ok=False)
         if key == "url" and args[key] == CLIPBOARD and not web_link(value):

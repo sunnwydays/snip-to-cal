@@ -1,4 +1,4 @@
-"""Shared background jobs and notification cards for printer.py and fixes.py."""
+"""Background jobs that tell you when they are done: prints, from printer.py. watch_cards.py draws them."""
 import re
 from dataclasses import dataclass
 
@@ -18,10 +18,6 @@ class News:
     final: bool = True      # a paused print can still send another update
     then: str = OVER
     picture: object = None
-    buttons: list = None    # optional [(label, fn)] replacing the default popup buttons
-    more: list = None       # the ones you need less, behind "•••"
-    aside: tuple = None     # (small text under the line, what a click on either does)
-    warn: str = ""          # something to know before you press a button
 
 
 CHANGED = "It is waiting for something, until you press Stop"
@@ -50,7 +46,7 @@ def stop_watching(what=None):
         return Result("I’m not waiting for anything", ok=False)
     word = windows._plain(what or "")
     found = [w for w in running if any(word in name or name in word for name in (windows._plain(w.name), w.also) if name)]
-    if word and not found:  # A request about a retired watch must never cancel an unrelated fix.
+    if word and not found:  # A request about a retired watch must never cancel an unrelated one.
         return show_watches()
     found = found or list(running)
     for w in found:

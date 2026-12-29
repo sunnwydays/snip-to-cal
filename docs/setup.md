@@ -51,9 +51,6 @@ To override auto-detection or add settings, right-click the tray icon and choose
   },
   "dash": {
     "url": "https://your-dash-instance.example.com"
-  },
-  "fixes": {
-    "agent": "claude"
   }
 }
 ```
@@ -70,7 +67,6 @@ Use `true` or `false` to force any connector on or off. Leaving a connector out 
 | `vscode` | Open projects, pre-type terminal commands, ask Claude/Codex/Antigravity in VS Code | VS Code is installed or has `globalStorage` |
 | `git` | Safe `pull`, `push`, `fetch`, `status`, and `log` in projects | Git is installed |
 | `ai_usage` | 5-hour/7-day quota rings and corner agent done/needs-input alerts | Claude Code, Codex, or Antigravity is installed |
-| `fixes` | Small code fixes in isolated git worktrees with review popup | Git and at least one coding CLI are installed |
 | `discord` | Send and check Discord messages via BetterDiscord (`d` shortcut) | `SummonLink.plugin.js` is installed in BetterDiscord |
 | `muse` | Send questions to Muse/Arlo in Brave (`m` shortcut) browser video speed, and pausing one tab of several | Muse Native Messaging host and `pipe.key` exist |
 | `dash` | Read/add/tick off Dash notes and view schedule (`t`/`b` shortcuts, **Today**/**Todo** chips) | `DASH_API_KEY` is in `.env` |
@@ -132,11 +128,7 @@ Both auto-enable when VS Code and Git are installed. They power project switchin
 
 Auto-enables when Claude Code (`~/.claude`), Codex (`~/.codex`), or Antigravity (`agy`) is installed. Shows the **AI** chip in the bar and polls `~/.claude/claude-status/` for done/needs-input alerts (yielding when AI Usage Tracker is open).
 
-### 7. `fixes`
-
-Auto-enables when Git and at least one of the `claude`, `codex`, or `agy` CLIs are installed. Runs small fixes in detached git worktrees under `%LOCALAPPDATA%\Summon\Fixes`. Set `"fixes": {"agent": "codex"}` (or `"claude"` / `"antigravity"`) in `connectors.json` to pick the default agent.
-
-### 8. `discord`
+### 7. `discord`
 
 1. Install [BetterDiscord](https://betterdiscord.app/).
 2. Install the plugin:
@@ -148,7 +140,7 @@ Auto-enables when Git and at least one of the `claude`, `codex`, or `agy` CLIs a
 3. Enable **SummonLink** in Discord under **Settings › BetterDiscord › Plugins**.
 4. Restart Summon. Use **Edit › Discord names** in the tray menu to add short names or server channel links.
 
-### 9. `muse`
+### 8. `muse`
 
 See [docs/muse.md](muse.md#enable-muse-in-brave) for the full walkthrough:
 
@@ -163,7 +155,7 @@ See [docs/muse.md](muse.md#enable-muse-in-brave) for the full walkthrough:
 
 This bridge also powers browser video speed controls on the media card. Without it, media playback controls and tab jumping still work, and the speed row stays hidden.
 
-### 10. `dash`
+### 9. `dash`
 
 Add your Dash API key (and optional URL) to `.env`:
 
@@ -174,7 +166,7 @@ DASH_URL=https://your-dash-instance.example.com
 
 You can also set `dash.url` in `connectors.json`. When `dash` is off, the **Today**/**Todo** chips, `t`/`b` shortcuts, and default `Dash` bookmark stay hidden.
 
-### 11. `printer` (Bambu Lab, read-only)
+### 10. `printer` (Bambu Lab, read-only)
 
 Auto-enables when a printer is paired in Bambu Studio (reads Bambu Studio's local config and uses `data/bambu.cert` for TLS verification). Without Bambu Studio, configure `serial`, `access_code`, and optional `ip`/`name` under `"printer"` in `connectors.json`, or set `BAMBU_SERIAL`, `BAMBU_ACCESS_CODE`, and `BAMBU_PRINTER_IP` in `.env`. Only Bambu's read-only `pushall` status request is ever published, and your access code is never logged, cached, or shown.
 
