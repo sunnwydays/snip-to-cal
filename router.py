@@ -812,6 +812,14 @@ def _now(result):
     return fresh if fresh.ok else result
 
 
+def _quota(pool):
+    """One AI tool's usage as a row, for a card with no room for its rings."""
+    about = "~" if pool.get("est") else ""
+    left = [f"{name} {about}{pool[key]:.0f}% left" for name, key in (("5h", "rem_5h"), ("7d", "rem_7d"))
+            if pool.get(key) is not None]
+    return pool["label"], pool.get("error") or " · ".join(left) or "No numbers"
+
+
 def merge(results):
     """Several results on one card."""
     if len(results) == 1:
@@ -823,14 +831,14 @@ def merge(results):
     same = len({r.title for r in results}) == 1
     loose, items, lines, last = [], [], [], None
     for r in results:
-        rows = [(title, detail) for title, detail, _, _ in r.entries] + r.items
+        rows = [(title, detail) for title, detail, _, _ in r.entries] + r.items + [_quota(p) for p in r.rings]
         rows = rows or r.body.splitlines() or r.lines
         name = f"{r.title} · {r.hero['value']} {r.hero.get('unit', '')}".rstrip() if r.hero else r.title
         if rows:
             if not same and r.title != last:
                 items.append(actions.Head(name))
             items += rows
-            if r.items or r.entries or r.body:
+            if r.items or r.entries or r.rings or r.body:
                 lines += [x for x in r.lines if x not in lines]     # asides, under the list
             last = r.title
         else:       # the title says it all
@@ -840,7 +848,10 @@ def merge(results):
     logged = results[0].logged if same else ""
     title = results[0].title if same else "Done" if all(r.ok for r in results) else "Partly done"
     merged = Result(title, lines, all(r.ok for r in results),
-                    [f for r in results for f in r.files], [b for r in results for b in r.buttons],
+                    [f for r in results for f in r.files],
+                    # away from its entry, a button has to say what it is for
+                    [b for r in results for b in [(f"{label} “{title[:40]}”", fn) for title, _, _, buttons in r.entries
+                                                  for label, fn in buttons] + r.buttons],
                     max(r.seconds for r in results), any(r.took_focus for r in results))
     undos = [r.undo for r in results if r.undo]
     if undos:
