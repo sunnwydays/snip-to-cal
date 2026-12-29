@@ -9,8 +9,8 @@ Windows UI Automation finds buttons and text boxes by name. Screen size, scaling
 | Agent | How it works | Box to look for | Time |
 | --- | --- | --- | --- |
 | Claude | Open `vscode://anthropic.claude-code/open?prompt=<encoded text>`, a new chat. For "in this chat", paste into the box on screen | Edit, "Message input" | 3-8 s |
-| Codex | Press "Open Codex Sidebar" if needed, then set the text directly. Needs no focus | Edit, class `ProseMirror` | About 1 s |
-| Antigravity | Select its icon if needed, focus the box, type the text | ComboBox, "Message input" | About 2 s |
+| Codex | Press "Open Codex Sidebar" if needed and "New chat", then set the text directly. Needs no focus | Edit, class `ProseMirror` | About 1 s |
+| Antigravity | Select its icon if needed, press "New Conversation", focus the box, type the text | ComboBox, "Message input" | About 2 s |
 
 Claude is slower because each link loads a new chat page. Its box is writable, so filling in a tab that is already open should be faster, but that is untested.
 

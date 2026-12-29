@@ -297,10 +297,8 @@ def _claude_has_draft(box):
     return True  # no button to go by: leave the box alone
 
 
-def _box(agent, get_box, get_opener, hwnd, mode, has_draft=_text_of):
-    """The agent's box, focused, and whether it holds a draft. Opens its panel if needed.
-    Without a mode (replace or append), a draft stops it."""
-    import uiautomation as auto
+def _open(agent, get_box, get_opener):
+    """The agent's box, opening its panel if needed."""
     found = _wait(lambda: get_box() or get_opener(), PANEL_S)
     if not found:
         raise Problem(f"Couldn't find {agent} in VS Code", "Check it's installed, or open a file and ask again")
@@ -310,6 +308,24 @@ def _box(agent, get_box, get_opener, hwnd, mode, has_draft=_text_of):
         box = _wait(get_box, PANEL_S)
     if not box:
         raise Problem(f"{agent} didn't open in time", "Ask again once it's open")
+    return box
+
+
+def _new_chat(agent, win, get_box, get_opener, is_button):
+    """Press the panel's own new-chat button. Without it, stop: the question would go into an old chat."""
+    _open(agent, get_box, get_opener)
+    button = _wait(lambda: _find(win, BUTTON, lambda n, c: is_button(n)), 5)
+    if not button:
+        raise Problem(f"Couldn't start a new {agent} chat", f'Say "ask {agent} in this chat" to use the open one')
+    _press(button)
+    time.sleep(0.6)     # the old chat's box stays up for a moment
+
+
+def _box(agent, get_box, get_opener, hwnd, mode, has_draft=_text_of):
+    """The agent's box, focused, and whether it holds a draft. Opens its panel if needed.
+    Without a mode (replace or append), a draft stops it."""
+    import uiautomation as auto
+    box = _open(agent, get_box, get_opener)
     draft = bool(has_draft(box))
     if draft and not mode:
         raise Draft(f"{agent} already has a draft", "Left it alone")
@@ -412,8 +428,15 @@ def _fill_claude(win, hwnd, text, mode, new):
 
 def _fill_codex(win, hwnd, text, mode, new):
     import uiautomation as auto
-    box, draft = _box(CODEX, lambda: _find(win, EDIT, lambda n, c: "ProseMirror" in c),
-                      lambda: _find(win, BUTTON, lambda n, c: n == "Open Codex Sidebar"), hwnd, mode)
+
+    def get_box():
+        return _find(win, EDIT, lambda n, c: "ProseMirror" in c)
+
+    def get_opener():
+        return _find(win, BUTTON, lambda n, c: n == "Open Codex Sidebar")
+    if new:
+        _new_chat(CODEX, win, get_box, get_opener, lambda n: n == "New chat")
+    box, draft = _box(CODEX, get_box, get_opener, hwnd, mode)
     if draft:
         return _add_to_draft(box, text, mode)
     box.GetPattern(auto.PatternId.ValuePattern).SetValue(text)
@@ -421,8 +444,14 @@ def _fill_codex(win, hwnd, text, mode, new):
 
 
 def _fill_antigravity(win, hwnd, text, mode, new):
-    box, draft = _box(ANTIGRAVITY, lambda: _find(win, COMBO, lambda n, c: n == "Message input"),
-                      lambda: _find(win, TAB, lambda n, c: n.startswith("Antigravity")), hwnd, mode)
+    def get_box():
+        return _find(win, COMBO, lambda n, c: n == "Message input")
+
+    def get_opener():
+        return _find(win, TAB, lambda n, c: n.startswith("Antigravity"))
+    if new:     # the button's name can end with its shortcut
+        _new_chat(ANTIGRAVITY, win, get_box, get_opener, lambda n: n.startswith("New Conversation"))
+    box, draft = _box(ANTIGRAVITY, get_box, get_opener, hwnd, mode)
     if draft:
         return _add_to_draft(box, text, mode)
     _paste(box, text, lambda: _text_of(box) == text)  # it ignores set text
