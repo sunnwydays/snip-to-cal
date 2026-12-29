@@ -714,12 +714,18 @@ def forget_undo(fn):
         _undo = None
 
 
+_undo_of = None, None   # what _undo was after the last request, and that request's log row
+
+
 def undo_last():
     global _undo
     if not _undo:
         return Result("Nothing to undo", ["I can only take back the last thing, and not every kind"], ok=False)
     fn, _undo = _undo, None
-    return fn() or Result("Undone")
+    done = fn() or Result("Undone")
+    if done.ok and fn is _undo_of[0]:
+        _undo_of[1].pop("left", None)   # so correcting that request doesn't ask you to clean it up
+    return done
 
 
 def run_tool(name, args, words="", shot=None, front=None, row=None):
@@ -1177,8 +1183,30 @@ def _save_shot(shot, ts):
     return str(path)
 
 
+def _undo_or_again(calls):
+    return any(name in ("undo", "again") for name, _ in calls or [])
+
+
 def _last_request():
-    return next((row for row in reversed(history) if row.get("text")), None)
+    """The row "no, I meant ..." corrects. "Undo" and "again" are about the request before them. None after something
+    kept out of the log, such as a Discord message: an older request isn't what was meant."""
+    for row in reversed(history):
+        if _undo_or_again(row.get("calls")):
+            continue
+        if row.get("text"):
+            return row
+        if row.get("calls"):
+            return None
+    return None
+
+
+def muse_question(text, wrong=None):
+    """The question if this is for Muse, also when it corrects something, else None."""
+    words = corrections.without_meant(text)
+    question = muse.parse(words)
+    if not question and (wrong or words != text):   # "no, I meant Muse" asks nothing
+        return None
+    return question
 
 
 def _reroute(text, fix, row=None):
@@ -1197,6 +1225,8 @@ def _reroute(text, fix, row=None):
 
 def _save(fix, calls, row, result):
     """After a corrected action works, remember it."""
+    if _undo_or_again([phrase_call(fix["said"]) or ("", {})]):   # a saved pair would replace the word for good
+        return
     wanted = [(name, {k: v for k, v in args.items() if k != "image"}) for name, args in calls]
     if json.dumps(wanted) in [json.dumps(t["calls"]) for t in fix["tried"]]:     # it did the wrong thing again
         result.notes.append("Not saved: that is what it did before")
@@ -1222,8 +1252,12 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
     wrong is the log row of a result that text corrects; "no, I meant ..." corrects the last request.
     local: voice_commands.py heard it, which the log says so misfires can be counted."""
     # Only explicit handoffs go to Muse. Skip history, replay and screen/clipboard expansion.
-    if not call and not wrong and (question := muse.parse(text)) is not None:
+    if not call and (question := muse_question(text, wrong)) is not None:
         return _safely({}, lambda: muse.ask(question))
+    if not wrong and not call and corrections.is_correction(text):
+        wrong = _last_request()
+        if not wrong:       # nothing to correct, so it is a request of its own
+            text = corrections.without_meant(text)
     # Discord messages are kept out of the same things
     if not call and not wrong and (asked := discord_chats.parse(text)):
         unlogged("discord")
@@ -1234,8 +1268,6 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
     if local:
         row["local"] = True
     front = windows.front      # as it was when this was asked, whatever you do while it runs
-    if not wrong and not call and corrections.is_correction(text):
-        wrong = _last_request()
 
     def go():
         calls, guess = ([call], None) if call else (None, None)
@@ -1298,10 +1330,11 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         if result.ok and guess and by_haiku:
             result.guess, result.seconds = guess, 6
         return result
-    global _undo
+    global _undo, _undo_of
     result = _safely(row, go)
     if not (result.quiet or result.phrases):     # looking at the examples leaves "undo" as it was
         _undo = result.undo     # only the latest request can be taken back
+        _undo_of = _undo, row
     if discord_chats.uses(row.get("calls", [])):
         unlogged("discord")
         result.unlogged = True

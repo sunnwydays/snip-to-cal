@@ -1733,7 +1733,7 @@ class Bar:
         self.sent = text
         # Keep the text in place for local media keys. Don't flash a loading card or
         # run the full router on the Tk thread just to decide whether to show one.
-        asking_muse = not call and not wrong and muse.parse(text) is not None
+        asking_muse = not call and router.muse_question(text, wrong) is not None
         if asking_muse:
             control = None
         elif call:
