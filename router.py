@@ -2,6 +2,7 @@
 Night light, timers and undo, bookmarks, Google Maps, what to click, app names, nicknames, system controls, web addresses, searches of the web or one site,
 "google this" and "copy text" go directly, everything else through Haiku."""
 import datetime as dt
+import itertools
 import json
 import queue
 import re
@@ -500,24 +501,32 @@ def log_card(request, **row):
 
 def pressed(result):
     """A card button did something: it can be undone, or it just was."""
-    global _undo
     if result.undid:
-        _undo = None
+        _set_undo(None, next(_numbers))
     elif result.undo:
-        _undo = result.undo
+        _set_undo(result.undo, next(_numbers))
 
 
-def unlogged(tool):
+def _remember(row, number=0):
+    """Add to history by when it was asked: a slow request can finish after a newer one."""
+    if number:
+        row["n"] = number       # only in memory: log() leaves it out
+    with _history_lock:
+        at = next((i for i, r in enumerate(history) if number and r.get("n", 0) > number), len(history))
+        history.insert(at, row)
+
+
+def unlogged(tool, number=0):
     """Remember, for "again", that something was done, but nothing about it. Not written to the log."""
-    history.append({"calls": [[tool, {}]]})
+    _remember({"calls": [[tool, {}]]}, number)
 
 
-def log(row):
-    history.append(row)
+def log(row, number=0):
+    _remember(row, number)
     memory.note(row, SCHEMAS)
     try:
         with _log_lock, LOG.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.write(json.dumps({k: v for k, v in row.items() if k != "n"}, ensure_ascii=False) + "\n")
     except OSError:     # a full disk or a locked file mustn't hide what the request did
         pass
 
@@ -696,6 +705,9 @@ def ask_haiku(text, fix=None, examples=True, row=None):
 
 
 _undo = None    # takes back the last request, if it can be
+_undo_at = 0    # the number of the request or button that set it
+_numbers = itertools.count(1)       # counts requests and undoable buttons in the order they came
+_undo_lock, _history_lock = threading.Lock(), threading.Lock()
 
 
 def _last_done():
@@ -716,6 +728,14 @@ def forget_undo(fn):
 
 
 _undo_of = None, None   # what _undo was after the last request, and that request's log row
+
+
+def _set_undo(fn, number, row=None):
+    """What "undo" takes back from now on, unless something newer has set it already."""
+    global _undo, _undo_at, _undo_of
+    with _undo_lock:
+        if number > _undo_at:
+            _undo, _undo_at, _undo_of = fn, number, (fn, {} if row is None else row)
 
 
 def undo_last():
@@ -1270,10 +1290,12 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         wrong = _last_request()
         if not wrong:       # nothing to correct, so it is a request of its own
             text = corrections.without_meant(text)
+    number = next(_numbers)
     # Discord messages are kept out of the same things
     if not call and not wrong and (asked := discord_chats.parse(text)):
-        unlogged("discord")
+        unlogged("discord", number)
         result = _safely({}, lambda: discord_chats.run(asked))
+        _set_undo(result.undo, number)      # so "undo" doesn't reach past it to an older request
         result.unlogged = True
         return result
     t0, row = time.time(), {"ts": f"{dt.datetime.now():%Y%m%d_%H%M%S}", "text": text}
@@ -1340,18 +1362,16 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         if result.ok and guess and by_haiku:
             result.guess, result.seconds = guess, 6
         return result
-    global _undo, _undo_of
     result = _safely(row, go)
     if not (result.quiet or result.phrases):     # looking at the examples leaves "undo" as it was
-        _undo = result.undo     # only the latest request can be taken back
-        _undo_of = _undo, row
+        _set_undo(result.undo, number, row)     # only the latest request can be taken back
     calls = row.get("calls", [])
     if discord_chats.uses(calls) or (all(name == "cant_do" for name, _ in calls)     # or Haiku failed
                                      and discord_chats.looks_like(corrections.without_meant(text))):
-        unlogged("discord")
+        unlogged("discord", number)
         result.unlogged = True
         return result
     row.update(ok=result.ok, title=result.logged or result.title, s=round(time.time() - t0, 1))
     result.request = row
-    log(row)
+    log(row, number)
     return result
