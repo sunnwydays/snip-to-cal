@@ -703,7 +703,8 @@ def _last_done():
     for row in reversed(history):
         calls = row.get("calls")
         if calls and not any(n in ("undo", "again", "cant_do", "show_help") for n, _ in calls):
-            return row.get("text", ""), calls
+            said = row.get("text", "")      # a correction ran with the first words as well, such as "add this"
+            return f"{row['fix']['said']} {said}" if row.get("fix") else said, calls
     return "", []
 
 
