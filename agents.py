@@ -34,11 +34,14 @@ NAMES = {"claude": CLAUDE, "claud": CLAUDE, "cloud": CLAUDE, "codex": CODEX, "co
          "gemini": ANTIGRAVITY, "antigravity": ANTIGRAVITY,
          "sonnet": CLAUDE, "opus": CLAUDE, "fable": CLAUDE, "haiku": CLAUDE, "astra": CODEX, "gpt": CODEX}
 # A model named after the agent ("claude sonnet") is dropped: the chat keeps the model it has
-ASK = re.compile(r"\s*(?:hey\s+|please\s+)?ask\s+(?P<new>(?:a\s+)?new\s+(?=claude?\b|cloud|sonnet|opus|fable|haiku))?"
+ASK = re.compile(r"\s*(?:hey\s+|please\s+)?ask\s+(?:(?:a\s+)?new\s+(?=claude?\b|cloud|sonnet|opus|fable|haiku))?"
                  r"(?P<name>claude?|cloud|codex|codecs|gemini|anti[- ]?gravity|sonnet|opus|fable|haiku|astra|gpt)"
                  r"\b(?!['’])(?:(?:(?<=gpt)|(?<=opus)|(?<=sonnet)|(?<=fable)|(?<=haiku))[- ]?\d+(?:\.\d+)?)?(?!-)(?-i:\s+Code\b)?"
                  r"(?:\s+(?:sonnet|opus|fable|haiku|astra|neon)\b(?:\s+\d+(?:\.\d+)?)?)?"
                  r"[\s,:;.]*(?P<question>.*)", re.I | re.S)
+# "in a new chat", "in this chat": which chat, said before the question. A new one unless the open one is named
+WHICH = re.compile(r"(?:in|on)\s+(?:(?P<new>(?:a\s+)?(?:new|fresh)\s+)|(?:this|that|(?:(?:the|my)\s+)?"
+                   r"(?:same|current|open|existing))\s+)(?:chat|conversation|tab)\b[\s,:;.]*", re.I)
 # Words that point at the screen. Without one, no screenshot goes with the question
 ON_SCREEN = re.compile(r"\b(this|that|these|those|here|errors?|looks?|see|screen|screenshot)\b", re.I)
 WRAPPED = re.compile(r'["“]([^"“”]*)["”][.?!]?')     # dictation sometimes quotes the whole question
@@ -85,6 +88,8 @@ def parse(text):
     if not m:
         return None
     question, project = m["question"].strip(), None
+    which = WHICH.match(question)
+    question = question[which.end():] if which else question
     where = re.match(r"(?:in|an)\s+(?:my\s+|the\s+)?(?=\S)", question, re.I)
     if where:
         names = _project_names()
@@ -95,11 +100,14 @@ def parse(text):
                 rest = question[where.end():][end:]
                 question = re.sub(r"^\s*(?:(?:project|window|folder)\b)?[\s,:;]*", "", rest, flags=re.I)
                 break
+    if not which:   # "in summon, in this chat, ..."
+        which = WHICH.match(question)
+        question = question[which.end():] if which else question
     quoted = WRAPPED.fullmatch(question)
     if quoted:
         question = quoted[1].strip()
     return {"agent": NAMES[re.sub(r"[- ]", "", m["name"].lower())], "question": question, "project": project,
-            "new": bool(m["new"])}
+            "new": not which or bool(which["new"])}
 
 
 def wants_screen(question):

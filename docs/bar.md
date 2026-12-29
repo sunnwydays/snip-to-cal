@@ -360,7 +360,7 @@ Summon sends only what you ask for, once.
 
 ## Asking an agent
 
-"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into the chat that agent has open in VS Code and never sends it. If there is already a draft, the card offers Replace, Append or Cancel. "Ask new Claude ..." starts a new chat, and so does asking Claude when no chat is on screen. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
+"Ask Claude ...", "ask Codex ..." or "ask Gemini ..." fills your question into that agent's box in VS Code and never sends it. Claude gets a new chat unless you say "ask Claude in this chat ..." (or "the same", "the current" or "the open" chat), which uses the one on screen if there is one. Codex and Antigravity always use the chat they have open. If the box already holds a draft, the card offers Replace, Append or Cancel. "Sonnet", "Opus", "Fable" and "Haiku" mean Claude, and "Astra" and "GPT" mean Codex; this doesn't switch models. Add "in <project>" to pick the window; otherwise it's the one you used last. A screenshot goes with it only if the question says "this", "that", "these", "those", "here", "error", "look", "see", "screen" or "screenshot", and the thumbnail's x leaves it out. Quotation marks around the whole question are removed.
 
 ## Copying and asking about the screen
 
