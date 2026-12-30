@@ -35,6 +35,7 @@ import muse
 import pcstats
 import pointing
 import reminders
+import retries
 import router
 import shortcuts
 import suggest
@@ -74,6 +75,7 @@ PLAYER_PRESS_S = 3          # a press on a media card keeps it up at least this 
 PLAYER_SETTLE_S = 0.7       # an app takes this long to report a press
 PLAYER_GONE_S = 10          # a media card unpins itself when nothing is left to control, and closes after this
 QUICK_CARD_S = 1            # time fully visible after the entrance animation
+LEARNED_S = 10              # how long the card about something it learned by itself stays, to undo it
 SEND_TICK_MS = 100      # how often a message's countdown looks at the clock
 CORNER_S = 8                # least time in the corner, where you may not be looking when it comes
 DOCK_MS = 5000              # an answer where the bar was moves to the corner after this
@@ -362,6 +364,10 @@ class Bar:
         self.ai_dismissed = ai_usage.load_dismissed() if ai_usage.available() else {}
         self._ai_presence_at = 0
         self.watches = watch_cards.WatchCards(self, tone)
+        self.retries = retries.Tracker(lambda s, fn: self.root.after(int(s * 1000), fn), self._in_background,
+                                       self.show_learned)
+        self.learned = None     # the card that says what it saved by itself
+        self.learned_save = None    # that save
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
         self.tooltip = ""
         self.sent_at, self.sent_middle = 0, False
@@ -1050,6 +1056,10 @@ class Bar:
                 self.listen_for_commands()
                 self.dictate()      # the second tap stops Wispr Flow, which then puts the text in
             return
+        if fixing or correcting:
+            self.retries.stop()
+        elif not self.pill_lw.shown:
+            self.retries.opened()
         if not ours:
             self.prev = windows.front = front
         fill_text = prefill if prefill is not None else (
@@ -1231,6 +1241,7 @@ class Bar:
     def close(self, give_back=True, fade=True, fold_to=None):
         if fold_to == AT_ONCE:
             fade, fold_to = False, None
+        self.retries.closed()
         self.request += 1
         self.typed += 1
         self.hover_idx = -1
@@ -1282,6 +1293,7 @@ class Bar:
 
     def correct(self, row):
         """Reopen the bar to hear what was meant instead. Esc drops it."""
+        self.retries.stop()
         self.request += 1
         fill_text = row.get("text") or corrections.chain(row)["said"]
         if self.pill_lw.shown:  # "Fix" was clicked in the open bar
@@ -1295,6 +1307,7 @@ class Bar:
 
     def edit_prompt(self, text, speak=True):
         """Reopen the bar with the prompt pre-filled and highlighted, as a fresh request (no correction saved)."""
+        self.retries.stop()
         self.request += 1
         if self.pill_lw.shown:
             self.reset()
@@ -1701,10 +1714,12 @@ class Bar:
             self.edit_prompt(row.ask)
             return
         if row.timer:
+            self.retries.stop()
             self.show_timers()
             self.close()
             return
         if row.path:
+            self.retries.stop()
             router.log_click("open file", path=row.path, typed=text)
             self.open_path(row.path)
             self.close(give_back=False)
@@ -1723,6 +1738,9 @@ class Bar:
     def send(self, text, call=None, local=False):
         text = actions.unquoted(text)
         wrong, self.correcting = self.correcting, None
+        attempt = self.retries.sent()
+        if wrong or local or not call and corrections.is_correction(text):
+            self.retries.stop()
         self.asked = None if call else self._parse_agent(text)
         shot = self.shot
         self.sent = text
@@ -1785,7 +1803,11 @@ class Bar:
         def work():
             more = {"wrong": wrong} if wrong else {"local": True} if local else {}
             result = self.handle(text, call, shot, **more)
-            self.root.after(0, lambda: self.done(result, request, stay, start, corner))
+
+            def show():
+                self.done(result, request, stay, start, corner)
+                self.retries.done(attempt, result.tried)
+            self.root.after(0, show)
         threading.Thread(target=work, daemon=True).start()
 
         def give_up():
@@ -1911,12 +1933,49 @@ class Bar:
         corrections.forget(phrase)
         self.toggle(fixing=phrase)
 
+    # ---- learning from a second try
+
+    def _in_background(self, work, then):
+        """Give then what work returns, on tkinter's thread."""
+        def run():
+            got = work()
+            self.root.after(0, then, got)
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_learned(self, saved):
+        """Say what retries.py saved, on a card of its own beside the answer. A better save for the same words changes
+        the card that is up."""
+        router.log_click("Learned", said=saved["said"], does=saved["label"])
+        up = self.learned if self.learned and self.learned.shown and self.learned_save["id"] == saved["id"] else None
+        if self.learned and not up:
+            self.learned.close(fade=False)
+        card, self.learned_save = up or Card(self.root), saved
+
+        def build():
+            card.label(f"Automatically saved “{saved['said']}” → {saved['label']}")
+            card.buttons([("Undo save", undo)])
+
+        def undo():
+            gone = self.retries.undo(saved)
+            router.log_click("Undo save", ok=gone)
+            tell = lambda: card.label("Forgotten" if gone else "Couldn’t undo it: check corrections.json")
+            card.change(tell, "good" if gone else "bad", 2 if gone else CORNER_S)
+            self.restack()
+        if up:
+            card.change(build, "good", LEARNED_S)
+        else:
+            self.learned = card
+            card.arrange, card.dismissible = self.arrange, True
+            card.on_closed = self.restack
+            card.show(build, close_after=LEARNED_S, icon="good")
+        self.restack()      # the answer moves up to make room
+
     # ---- pinned cards
 
     def _in_corner(self):
         """Every card that has a place in the corner, bottom first."""
         return [c for c in (*self.pins, *self.outgoing, self.popup, self.watches.popup, self.countdown, self.watches.card,
-                            self.ai_alert, self.card) if c]
+                            self.ai_alert, self.learned, self.card) if c]
 
     def arrange(self, card):
         """How far left of the corner and above it a card goes: pins at the bottom, then the reminders, the
@@ -2122,6 +2181,8 @@ class Bar:
 
         def press(fn, label, whole=False):
             """whole: it takes back everything the request did."""
+            if label != "Refresh":
+                self.retries.stop()
             if not (card.pinned or result.live):
                 card.close()
 
@@ -2172,6 +2233,7 @@ class Bar:
             press(lambda: fn() or actions.Result("Undone"), "Undo", whole=True)
 
         def undo_save():
+            self.retries.stop()
             card.close()
             clicked("Undo save")
             said = result.saved

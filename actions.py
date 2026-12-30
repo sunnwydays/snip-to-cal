@@ -136,6 +136,7 @@ class Result:
     player: object = None       # a Player, for a card with media controls
     outgoing: object = None     # a message that sends itself unless cancelled: discord_chats.Outgoing
     discord: object = None      # a function that brings Discord up, for the card's "Show in Discord" arrow
+    tried: dict = None          # {said, calls, how, ok, trouble}: how the request was read, for retries.py
     info: bool = False          # it tells you something you asked, however short, so it isn't gone in a second
     circle: dict = None         # what to circle on the screen, from pointing.py
     logged: str = ""            # its title in the log, when the real one says what is on the screen

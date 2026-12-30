@@ -51,13 +51,27 @@ The [research on automatic corrections](automatic-corrections.md) explores when 
 
 ### Rules
 
-- Closing a card or rephrasing without flagging it doesn't make it forget anything.
+- Closing a card doesn't make it forget anything. Rephrasing without flagging it only counts as [a quick second try](#asking-again).
 - A correction is saved only after the corrected action works.
 - If you give up and ask for something unrelated, Haiku treats it as a new request: it runs, and nothing is saved. Esc drops the flag.
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
 - **Wrong** shows on a card only when Haiku picked the action. The **flag** icon beside recent requests in the bar covers the rest and stays available after a card disappears.
 - **Edit prompt** (pencil icon, right of the flag icon on recent requests in the bar; cards don't have it) retries or tweaks your prompt as a fresh request without saving a correction pair. Both **Edit prompt** and **Wrong** pre-fill your original words highlighted with Wispr Flow listening: speak to replace and send, or click / press arrows / type to edit first. The latest failed request also appears at the top of Recent as **Failed**, and **Tab** on any Recent row loads it into the bar to edit.
+
+### Asking again
+
+If the first answer was wrong and you just ask again, it can learn from that too (`retries.py`).
+
+1. You say "how much memory is left for installing games?" and it shows RAM.
+2. You reopen the bar and say "show my disk space", which is right.
+3. Three seconds later Haiku gets both requests and the name of what each one did, never what the cards said. It decides whether the second one fixes what the first one missed.
+4. If it's sure, the first words show disk space from then on. A small card says so, with **Undo save**.
+
+- **When it compares:** you reopened the bar within 2 seconds of seeing the result, or within 12 if the first one failed or both name the same thing. It looks at up to the last 4 tries, and only the first wording of the same goal is saved.
+- **What it can learn:** cards that only show something (AI usage, Dash lists, PC stats, audio, printer, reminders), and an app you then opened by its exact name or picked. Anything else in between, such as a search, a note or a message, ends the group.
+- **What it leaves alone:** set phrases, app nicknames and corrections you made yourself always win. These saves only count for exactly those words, and Haiku doesn't see them as examples.
+- Reopening the bar cancels a save that is about to happen. If it's unsure, offline or too slow, nothing is saved. **Undo save** also stops it from learning that pair again until a restart.
 
 ### Around it
 

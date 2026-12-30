@@ -443,6 +443,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click the **flag
 
 - After "undo" or "again", "no, I meant" corrects the request before it. After a Discord message, it is a new request.
 - When the new action works, the card says it saved what you meant, with **Undo save**.
+- Asking again right away also works: if the second try clearly fixes the first, a small card says it saved the first words, with **Undo save**. [How it decides](voice-and-learning.md#asking-again).
 - The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.
 - The wrong action isn't reversed. The card says what was left in Dash or an agent's box.
 - To see or change what's saved, right-click the tray icon and choose **Edit › Corrections** (`corrections.json`).
@@ -527,6 +528,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `reminders.py` | Saved popup reminders |
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |
+| `retries.py` | Learns from a quick second try |
 | `windows.py` | Finds, switches to and moves windows |
 | `tabs.py` | Reads, switches to and closes browser tabs |
 | `repos.py` | Runs git in your projects, and types commands into a terminal |

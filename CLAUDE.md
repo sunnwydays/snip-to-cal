@@ -33,6 +33,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - `voice_commands.py` hears a fixed list of commands with a local Vosk model, beside Wispr Flow. Keep it to ones that do no harm if misheard ("close window", "close tab" and "close app" are the exceptions, at Sunny's request) and that `_direct` handles. A phrase that often starts a longer request belongs in `CARDS` or `APPS`, which wait longer.
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
+- `retries.py` learns from a quick second try (pairs with `auto` in `corrections.json`). Only read-only cards with fixed inputs and exact app names belong in its `_read`. When unsure it saves nothing, and anything set or taught on purpose wins over it.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
 - "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Summon circles; it never clicks.
 - `watch.py` and `watch_cards.py` support printer notifications. General screen and page watching is parked.

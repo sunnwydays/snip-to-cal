@@ -1019,12 +1019,25 @@ def phrase_call(text):
 
 
 def _direct(text, search=True):
-    """(calls, guessed phrase) when Haiku isn't needed, else (None, None). Without search, a path like "designs/vibe"
-    isn't looked for on the disk."""
+    """(calls, guessed phrase, how) when Haiku isn't needed, else (None, None, None). how is "set" for anything written
+    in the code or taught on purpose, "auto" for what retries.py learned, "cached" for an old pick of Haiku's.
+    Without search, a path like "designs/vibe" isn't looked for on the disk."""
+    calls, guess = _set_call(text, search)
+    if calls:
+        return calls, guess, "set"
+    # after the set phrases, so what it learned by itself or picked before never wins over one, or over a nickname
+    for how, before in (("auto", corrections.replay(text, auto=True)), ("cached", memory.recall(text))):
+        if before and all(_tool_available(n) for n, _ in before):
+            return before, None, how
+    return None, None, None
+
+
+def _set_call(text, search=True):
+    """(calls, guessed phrase) for a set phrase, a name or something taught on purpose, else (None, None)."""
     asked = agents.parse(text)
     if asked:
         return [("ask_agent", asked)], None
-    saved = corrections.replay(text)
+    saved = corrections.replay(text, auto=False)
     if saved and all(_tool_available(n) for n, _ in saved):
         return saved, None
     copied = actions.clipboard_phrase(text)
@@ -1061,9 +1074,6 @@ def _direct(text, search=True):
     query = actions.web_query(text)
     if query:
         return [("search_web", {"query": query})], None
-    before = memory.recall(text)     # last, so a set phrase added since wins over an old pick
-    if before and all(_tool_available(n) for n, _ in before):
-        return before, None
     return None, None
 
 
@@ -1260,8 +1270,10 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
     if local:
         row["local"] = True
     front = windows.front      # as it was when this was asked, whatever you do while it runs
+    how = "pick" if call else "haiku"
 
     def go():
+        nonlocal how
         calls, guess = ([call], None) if call else (None, None)
         words, fix, by_haiku = text, None, False
         if wrong and not call:
@@ -1273,7 +1285,8 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
                 del row["fix"]
                 row["text"] = words
         if not calls:
-            calls, guess = _direct(words)
+            calls, guess, found = _direct(words)
+            how = found or "haiku"
             by_haiku = not calls
             if by_haiku:
                 if not connectors.anthropic_available():
@@ -1331,5 +1344,7 @@ def handle(text, call=None, shot=None, wrong=None, local=False):
         return result
     row.update(ok=result.ok, title=result.logged or result.title, s=round(time.time() - t0, 1))
     result.request = row
+    if not (wrong or local or result.private):
+        result.tried = {"said": row["text"], "calls": calls, "how": how, "ok": result.ok, "trouble": "error" in row}
     log(row, number)
     return result

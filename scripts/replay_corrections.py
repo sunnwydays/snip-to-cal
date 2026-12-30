@@ -1,5 +1,5 @@
 """Sends every saved correction's first words to Haiku and lists those that now come out differently.
-Runs no tool and writes nothing.
+Runs no tool and writes nothing. Leaves out what Summon saved by itself, which Haiku isn't shown and got wrong.
 
 .venv\\Scripts\\python scripts\\replay_corrections.py [--no-examples]
 
@@ -32,7 +32,7 @@ def plain(calls):
 def main():
     load_dotenv(ROOT / ".env")
     actions.categories()    # requests don't wait for these
-    pairs = corrections.pairs()
+    pairs = [p for p in corrections.pairs() if "auto" not in p]
     wrong = 0
     for p in pairs:
         try:
