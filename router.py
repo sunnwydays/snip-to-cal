@@ -942,7 +942,7 @@ def phrase_call(text):
         return "undo", {}
     if match(r"(?:do (?:that|it) )?again|repeat that"):
         return "again", {}
-    if match(r"close (?:this|the) window|close window"):
+    if match(r"close (?:this |the )?(?:window|app)"):
         return "close_app", {"name": None, "all_windows": False, "window": None}
     if match(r"close (?:this |the |that )?tab"):
         return "close_tabs", {"which": "current", "match": None, "every": False}

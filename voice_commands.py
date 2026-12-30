@@ -22,7 +22,7 @@ import win32event
 MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 
-# Only ones that do no harm if misheard, so nothing that sends, saves or deletes. CLOSE is the one exception.
+# Only ones that do no harm if misheard, so nothing that sends, saves or deletes. CLOSE is the exception.
 # router._direct must know every one, so none waits for Haiku.
 MEDIA = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
          "volume up", "volume down", "louder", "quieter", "mute", "unmute",
@@ -40,7 +40,7 @@ WINDOWS = ("minimize", "minimize this", "maximize", "maximize this", "full scree
            *(f"{put} the {side}" for put in ("put this on", "move this to") for side in ("left", "right", "top", "bottom")),
            *(f"{put} {my} {which} {screen}" for put in ("put this on", "move this to") for my in ("my", "the")
              for which in ("left", "right", "main", "second", "other") for screen in ("monitor", "screen")))
-CLOSE = ("close window", "close this window", "close the window")     # these wait like CARDS, to be surer nothing follows
+CLOSE = tuple(f"close {which}{what}" for what in ("window", "tab", "app") for which in ("", "this ", "the "))     # these wait like CARDS, to be surer nothing follows
 DESKTOPS = ("next desktop", "previous desktop", "move this to the next desktop", "move this to the previous desktop",
             *(f"{go} desktop {n}" for go in ("switch to", "go to", "move this to") for n in ("one", "two", "three")))
 CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "today's schedule", "buy list", "media",
