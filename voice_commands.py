@@ -22,7 +22,7 @@ import win32event
 MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-en-us-0.15"
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL.name}.zip"
 
-# Only ones that do no harm if misheard, so nothing that closes, sends, saves or deletes.
+# Only ones that do no harm if misheard, so nothing that sends, saves or deletes. CLOSE is the one exception.
 # router._direct must know every one, so none waits for Haiku.
 MEDIA = ("pause", "play", "resume", "unpause", "next", "next song", "skip", "previous",
          "volume up", "volume down", "louder", "quieter", "mute", "unmute",
@@ -40,6 +40,7 @@ WINDOWS = ("minimize", "minimize this", "maximize", "maximize this", "full scree
            *(f"{put} the {side}" for put in ("put this on", "move this to") for side in ("left", "right", "top", "bottom")),
            *(f"{put} {my} {which} {screen}" for put in ("put this on", "move this to") for my in ("my", "the")
              for which in ("left", "right", "main", "second", "other") for screen in ("monitor", "screen")))
+CLOSE = ("close window", "close this window", "close the window")     # these wait like CARDS, to be surer nothing follows
 DESKTOPS = ("next desktop", "previous desktop", "move this to the next desktop", "move this to the previous desktop",
             *(f"{go} desktop {n}" for go in ("switch to", "go to", "move this to") for n in ("one", "two", "three")))
 CARDS = ("to do", "to do list", "my to do list", "schedule", "my schedule", "today's schedule", "buy list", "media",
@@ -56,7 +57,7 @@ _SPEED_MEDIA = ("faster", "slower", "normal speed")
 APPS = ("open discord", "open spotify", "open notepad", "open settings", "open brave", "open wispr flow",
         "check discord")
 QUICK = MEDIA + NAMED + SCREEN + WINDOWS + DESKTOPS
-PHRASES = QUICK + CARDS + APPS
+PHRASES = QUICK + CLOSE + CARDS + APPS
 
 
 def active_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -77,7 +78,7 @@ def active_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
         cards += _PRINTER_CARDS
     apps = APPS if discord_chats.available() else tuple(p for p in APPS if p != "check discord")
     every = media_phrases + SCREEN + WINDOWS + DESKTOPS
-    return tuple(p for p in every if p not in STARTS), every + cards + apps
+    return tuple(p for p in every if p not in STARTS), every + CLOSE + cards + apps
 
 
 # How a phrase sounds in words the model knows, where that differs
@@ -92,7 +93,7 @@ SOUNDS = {"unpause": ("un pause", "on pause"), "unmute": ("un mute", "on mute"),
           "Antigravity usage": ("anti gravity usage", "anti gravity")}
 MIC = "intel"           # in the name of the mic to use. Without one like it, Windows' default
 QUIET_MS = 200          # this much quiet ends a command
-LONGER_MS = 500         # and this much one of STARTS, CARDS or APPS, which often start a longer request: "to do, email Alex"
+LONGER_MS = 500         # and this much one of STARTS, CLOSE, CARDS or APPS, which often start a longer request: "to do, email Alex"
 ALONE_MS = 1100         # a command said sooner than this after something else is part of that. The model makes words
                         # out about 400 ms late, so it is a gap of about 700
 NOISE_MS = 300          # a sound that is no word and is shorter than this is a click or a key, and doesn't count

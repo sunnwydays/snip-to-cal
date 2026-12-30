@@ -113,7 +113,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | --- | --- |
 | Media and volume | "pause", "next", "volume up", "mute", "faster", "go to the video", "pause my YouTube Music", "resume my music" |
 | Screen | "night light on", "turn off the night light", "toggle night light", "brighter", "brightness down" |
-| Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back" |
+| Windows | "minimize", "full screen", "snap left", "put this on the right", "move this to my other monitor", "pin this", "go back", "close window" |
 | Desktops | "next desktop", "switch to desktop two", "move this to the next desktop" |
 | Cards | "to do", "schedule", "buy list", "what's playing", "clipboard", "copy text" |
 | PC | "my PC", "PC usage", "CPU", "GPU", "memory", "what's using my RAM", "battery", "storage", "PC specs" |
@@ -121,7 +121,7 @@ The examples are in `phrases.py`, grouped by area. To add a feature, add a tuple
 | Discord | "check Discord", "Discord messages" |
 | AI usage | "AI usage" or just "usage", "Claude usage", "Codex usage", "Antigravity usage", or just "Claude", "Codex" or "Antigravity" |
 
-Nothing on the list closes, sends, saves or deletes. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "next" already runs it. "Pause", "play", "resume", cards and apps wait for half a second, so "pause, my YouTube Music" or "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
+Nothing on the list sends, saves or deletes, and only "close window" (or "close this window") closes anything: the window you were in, which may ask to save first. A longer sentence is left to Wispr Flow, but stopping for a fifth of a second after "next" already runs it. "Pause", "play", "resume", "close window", cards and apps wait for half a second, so "pause, my YouTube Music" or "to do, email Alex" said with a short stop still reaches Wispr Flow. Over loud music they may not be heard; the others are. It's all ignored once there is text in the bar, a shortcut is on, or you're correcting something. It uses the laptop's Intel Microphone Array if there is one, otherwise the default mic, and lets go of it when the bar closes or something is sent.
 
 **Before you type**, the bar offers **Today** (the schedule), **Todo**, **Media** (what's playing), **AI** (usage rings), **PC** ([how busy it is](#pc-stats)) and **Copy text** buttons, your last three distinct successful requests, with your [shortcuts](#shortcuts) on a line at the bottom, the letters to type in blue (**Buy** works but isn't listed). When there are older requests, **Show more** expands Recent to six. **Show less** brings it back to three.
 
