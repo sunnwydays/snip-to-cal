@@ -47,6 +47,8 @@ You can correct any request by saying it again your way.
 5. It saves the pair to `corrections.json`. The card says so, with Undo.
 6. Next time, the same words run straight away. Similar words go to Haiku with that pair as an example.
 
+The [research on automatic corrections](automatic-corrections.md) explores when a quick retry could teach Summon without pressing **Wrong**. This is still a proposal.
+
 ### Rules
 
 - Closing a card or rephrasing without flagging it doesn't make it forget anything.
