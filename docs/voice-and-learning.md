@@ -71,7 +71,7 @@ If the first answer was wrong and you just ask again, it can learn from that too
 - **When it compares:** you reopened the bar within 2 seconds of seeing the result, or within 12 if the first one failed or both name the same thing. It looks at up to the last 4 tries, and only the first wording of the same goal is saved.
 - **What it can learn:** cards that only show something (AI usage, Dash lists, PC stats, audio, printer, reminders), and an app you then opened by its exact name or picked. Anything else in between, such as a search, a note or a message, ends the group.
 - **What it leaves alone:** set phrases, app nicknames and corrections you made yourself always win. These saves only count for exactly those words, and Haiku doesn't see them as examples.
-- Reopening the bar cancels a save that is about to happen. If it's unsure, offline or too slow, nothing is saved. **Undo save** also stops it from learning that pair again until a restart.
+- Reopening the bar cancels a save that is about to happen. If it's unsure, offline or too slow, nothing is saved. **Undo save** also stops it from learning that pair again, even after a restart (it's read back from `bar.jsonl`).
 
 ### Around it
 

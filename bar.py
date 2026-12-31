@@ -365,7 +365,7 @@ class Bar:
         self._ai_presence_at = 0
         self.watches = watch_cards.WatchCards(self, tone)
         self.retries = retries.Tracker(lambda s, fn: self.root.after(int(s * 1000), fn), self._in_background,
-                                       self.show_learned)
+                                       self.show_learned, undone=retries.taken_back(router._logged))
         self.learned = None     # the card that says what it saved by itself
         self.learned_save = None    # that save
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
@@ -1957,7 +1957,7 @@ class Bar:
 
         def undo():
             gone = self.retries.undo(saved)
-            router.log_click("Undo save", ok=gone)
+            router.log_click("Undo save", ok=gone, said=saved["said"], action=saved["does"])
             tell = lambda: card.label("Forgotten" if gone else "Couldn’t undo it: check corrections.json")
             card.change(tell, "good" if gone else "bad", 2 if gone else CORNER_S)
             self.restack()

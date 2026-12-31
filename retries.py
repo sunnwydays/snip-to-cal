@@ -94,17 +94,24 @@ def _can_become(final):
     return name != "open_app" or final["how"] == "pick" or bool(actions.exact_app(final["said"]))
 
 
+def taken_back(rows):
+    """(words, action) of every save you undid, going by the log's rows."""
+    return {(corrections._norm(r["said"]), tuple(r["action"])) for r in rows
+            if r.get("click") == "Undo save" and isinstance(r.get("said"), str) and isinstance(r.get("action"), list)
+            and all(isinstance(x, (str, bool, type(None))) for x in r["action"])}
+
+
 class Tracker:
     """later(seconds, fn) runs fn after a while, and ask(work, then) runs work in the background and gives then what
     it returned. Both come back on the thread that made this. notice(saved) shows {id, said, label}."""
 
-    def __init__(self, later, ask, notice, clock=time.monotonic, judge=None):
+    def __init__(self, later, ask, notice, clock=time.monotonic, judge=None, undone=()):
         self.later, self.ask, self.notice, self.clock = later, ask, notice, clock
         self.judge = judge or ask_haiku
         self.now = 0            # goes up on anything that makes a waiting comparison out of date
         self.chain = []         # tries that may be at the same thing, oldest first
         self.saved = None       # what this chain has saved: {id, said, does}
-        self.undone = set()     # (words, action) you took back, never learned again until a restart
+        self.undone = set(undone)    # (words, action) you took back, never learned again
         self.typing = False     # the bar is open for a new request
         self.opened_at = None   # when it opened, until something is sent
         self.flying = None      # the request whose result isn't in yet
