@@ -57,7 +57,7 @@ The [research on automatic corrections](automatic-corrections.md) explores when 
 - Requests with dates or free text ("dentist tomorrow") are never replayed as saved. They stay examples. "Today" and "tomorrow" replay when the words don't name a particular day.
 - Correcting doesn't reverse the wrong action. The card offers Undo where it can, and says what's left to clean up.
 - **Wrong** shows on a card only when Haiku picked the action. The **flag** icon beside recent requests in the bar covers the rest and stays available after a card disappears.
-- **Edit prompt** (pencil icon, right of the flag icon on recent requests in the bar; cards don't have it) retries or tweaks your prompt as a fresh request without saving a correction pair. Both **Edit prompt** and **Wrong** pre-fill your original words highlighted with Wispr Flow listening: speak to replace and send, or click / press arrows / type to edit first. The latest failed request also appears at the top of Recent as **Failed**, and **Tab** on any Recent row loads it into the bar to edit.
+- **Edit prompt** (pencil icon, right of the flag icon on recent requests in the bar; cards don't have it) retries or tweaks your prompt as a fresh request without saving a correction pair (a typed word fix can still be [remembered](#misheard-words)). Both **Edit prompt** and **Wrong** pre-fill your original words highlighted with Wispr Flow listening: speak to replace and send, or click / press arrows / type to edit first. The latest failed request also appears at the top of Recent as **Failed**, and **Tab** on any Recent row loads it into the bar to edit.
 
 ### Asking again
 
@@ -72,6 +72,20 @@ If the first answer was wrong and you just ask again, it can learn from that too
 - **What it can learn:** cards that only show something (AI usage, Dash lists, PC stats, audio, printer, reminders), and an app you then opened by its exact name or picked. Anything else in between, such as a search, a note or a message, ends the group.
 - **What it leaves alone:** set phrases, app nicknames and corrections you made yourself always win. These saves only count for exactly those words, and Haiku doesn't see them as examples.
 - Reopening the bar cancels a save that is about to happen. If it's unsure, offline or too slow, nothing is saved. **Undo save** also stops it from learning that pair again, even after a restart (it's read back from `bar.jsonl`).
+
+### Misheard words
+
+Fix a word with **Edit prompt**, and it can be fixed in everything you dictate later (`mishearings.py`).
+
+1. "code X quota" comes out wrong.
+2. You press **Edit prompt**, type "Codex" over "code X" and press Enter.
+3. The request works, and a small card says it saved the fix, with **Undo**.
+4. Next time, "open code X" shows as "open Codex" and runs.
+
+- **What counts:** one typed change of 1 to 3 words that look alike, with at least one other word left as it was. Saying it again, adding or removing words, changing a number, day or everyday word, and replacing a name it already knows (an app, project, AI tool or word in `words.txt`) don't count.
+- **When it saves:** at once if the new word is a known name and the old one was several words or had a digit. Anything else, such as "cloud" → "Claude", after the same fix twice.
+- **What it changes:** dictated text only, whole words only. Typed text, Muse and Discord requests, and words with their own correction stay as they are.
+- **Taking it back:** **Undo** stops it for good. Editing it back ("Codex" → "code X") removes it. The list is `mishearings.json`.
 
 ### Around it
 

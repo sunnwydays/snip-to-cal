@@ -31,6 +31,7 @@ import bookmarks
 import connectors
 import corrections
 import discord_chats
+import mishearings
 import muse
 import pcstats
 import pointing
@@ -368,6 +369,9 @@ class Bar:
                                        self.show_learned, undone=retries.taken_back(router._logged))
         self.learned = None     # the card that says what it saved by itself
         self.learned_save = None    # that save
+        self.swaps = mishearings.Swaps()    # words dictation gets wrong
+        self.editing = None     # the prompt as Edit prompt put it in the box, until it is sent
+        self.swapped = None     # the card that says a dictation fix was saved
         self.on_timers = None   # tray.py sets it: what to show on hovering the tray icon
         self.tooltip = ""
         self.sent_at, self.sent_middle = 0, False
@@ -1189,12 +1193,32 @@ class Bar:
         self.sending = None
         if not self.pill_lw.shown:
             return
+        self.editing = None     # spoken, so there is no typed change to learn from
+        self._fix_heard()
         self.refresh()
         row = self.rows[self.pick] if self.pick >= 0 else None
         if row and row.unsure:      # you haven't seen who it would go to, so Enter is yours to press
             self.pick_person(row)
         else:
             self.submit()
+
+    def _fix_heard(self):
+        """Make the saved dictation fixes in the box. Muse and Discord requests stay as dictated, and so do words that
+        have a correction of their own."""
+        text = self.text.get()
+        fixed = self.swaps.apply(text)
+        if fixed == text or self.shortcut and self.shortcut.kind in ("discord", "muse"):
+            return
+        words = corrections.without_meant(text)
+        if muse.parse(words) is not None or discord_chats.looks_like(words) or corrections.replay(text):
+            return
+        self._filling = True        # or heard() would take it for new dictation
+        try:
+            self.entry.delete(0, "end")
+            self.entry.insert(0, fixed)
+            self.entry.icursor("end")
+        finally:
+            self._filling = False
 
     def listen_for_commands(self):
         if LOCAL_COMMANDS:
@@ -1259,7 +1283,7 @@ class Bar:
         self.sheet_lw.hide(fade=fade, fold_to=fold_to)
         self.pill_lw.hide(fade=fade and not fold_to)
         self.shot = None
-        self.correcting = None
+        self.correcting = self.editing = None
         self.drop_dictation()
         if self.sending:
             self.root.after_cancel(self.sending)
@@ -1318,6 +1342,7 @@ class Bar:
                 self.dictate()
         else:
             self.toggle(prefill=text, speak=speak)
+        self.editing = text     # after reset() and toggle(), which clear it
 
     def edit_selected(self):
         """Tab on a recent row loads its prompt into the bar instead of running it."""
@@ -1344,6 +1369,7 @@ class Bar:
 
     def reset(self, fixing=None, correcting=None):
         self.waiting, self.fixing, self.correcting = False, fixing, correcting
+        self.editing = None
         self._quick_control = False
         if fixing or correcting:
             self.commands.stop()
@@ -1737,6 +1763,9 @@ class Bar:
 
     def send(self, text, call=None, local=False):
         text = actions.unquoted(text)
+        # what Edit prompt filled in and what the box says now, which the bar closing forgets
+        before, self.editing = None if self.shortcut else self.editing, None
+        after = actions.unquoted(self.request_text())
         wrong, self.correcting = self.correcting, None
         attempt = self.retries.sent()
         if wrong or local or not call and corrections.is_correction(text):
@@ -1807,6 +1836,8 @@ class Bar:
             def show():
                 self.done(result, request, stay, start, corner)
                 self.retries.done(attempt, result.tried)
+                if before:
+                    self._learn_swap(before, after, result)
             self.root.after(0, show)
         threading.Thread(target=work, daemon=True).start()
 
@@ -1970,12 +2001,53 @@ class Bar:
             card.show(build, close_after=LEARNED_S, icon="good")
         self.restack()      # the answer moves up to make room
 
+    # ---- learning misheard words from an edit
+
+    def _learn_swap(self, before, after, result):
+        """An edited prompt worked, so see whether the edit fixed a misheard word. Muse, Discord, private and unlogged
+        requests are never compared."""
+        if not result.ok or result.request is None or result.private or result.unlogged \
+                or not mishearings.changed(before, after):
+            return
+        for text in map(corrections.without_meant, (before, after)):
+            if muse.parse(text) is not None or discord_chats.looks_like(text):
+                return
+
+        def learn(names):
+            swap = self.swaps.learn(before, after, *names)
+            if swap:
+                self.show_swapped(swap)
+        self._in_background(mishearings.known_names, learn)     # listing the apps and projects can take a second
+
+    def show_swapped(self, swap):
+        """Say which dictation fix was saved, on a card of its own."""
+        router.log_click("Dictation fix", heard=swap["heard"], written=swap["written"])
+        if self.swapped:
+            self.swapped.close(fade=False)
+        card = self.swapped = Card(self.root)
+
+        def build():
+            card.label(f"Dictation fix saved: “{swap['heard']}” → “{swap['written']}”")
+            card.buttons([("Undo", undo)])
+
+        def undo():
+            gone = self.swaps.undo(swap)
+            router.log_click("Undo dictation fix", ok=gone)
+            tell = lambda: card.label("Forgotten" if gone else "Couldn’t undo it: check mishearings.json")
+            card.change(tell, "good" if gone else "bad", 2 if gone else CORNER_S)
+            self.restack()
+        card.arrange, card.dismissible = self.arrange, True
+        card.on_closed = self.restack
+        card.show(build, close_after=LEARNED_S, icon="good")
+        self.restack()
+
     # ---- pinned cards
 
     def _in_corner(self):
         """Every card that has a place in the corner, bottom first."""
         return [c for c in (*self.pins, *self.outgoing, self.popup, self.watches.popup, self.countdown, self.watches.card,
-                            self.ai_alert, self.learned, self.card) if c]
+                            self.ai_alert, self.learned, self.swapped,
+                            self.card) if c]
 
     def arrange(self, card):
         """How far left of the corner and above it a card goes: pins at the bottom, then the reminders, the

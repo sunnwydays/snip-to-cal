@@ -34,6 +34,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 - To add a tool: an entry in `TOOLS` and an example in `SYSTEM` (both in `router.py`), and a function of the same name in `actions.py` that returns a `Result`. Tools that need the user's words or the screenshot also need a line in `run_tool`.
 - Corrections pick up new tools by themselves. Text inputs make a saved correction an example only; list an input in `NAMES` in `corrections.py` if it only ever names something fixed.
 - `retries.py` learns from a quick second try (pairs with `auto` in `corrections.json`). Only read-only cards with fixed inputs and exact app names belong in its `_read`. When unsure it saves nothing, and anything set or taught on purpose wins over it.
+- `mishearings.py` learns word swaps from typed changes after **Edit prompt** and makes them in dictated text only. Never compare or change Muse or Discord requests.
 - Set `Result.changed` when a tool leaves something behind, so a correction can say what to clean up.
 - "Where should I click" goes through `pointing.py`: one full-size picture of the window in front, never saved, and what it shows stays out of the log (`Result.logged`). Summon circles; it never clicks.
 - `watch.py` and `watch_cards.py` support printer notifications. General screen and page watching is parked.
@@ -45,7 +46,7 @@ A Windows tray app Sunny builds and uses every day. Alt+Space opens a small bar,
 ## Testing
 There is no test suite. Write a small temporary script outside the repo for what you changed, and use stand-ins for Dash, Calendar, the clipboard and agents.
 - Never test against real Dash, Calendar or Discord data, and never lock, sleep or mute the PC.
-- Keep tests away from the real `bar.jsonl`, `cards.jsonl`, `nicknames.json`, `project_names.json`, `corrections.json`, `reminders.json`, `bookmarks.json` and `shortcuts.json`.
+- Keep tests away from the real `bar.jsonl`, `cards.jsonl`, `nicknames.json`, `project_names.json`, `corrections.json`, `mishearings.json`, `reminders.json`, `bookmarks.json` and `shortcuts.json`.
 - Send Haiku only made-up content, never Sunny's real screen, and keep the number of calls small.
 - Sunny may be using the PC. Avoid real key presses and taking focus unless the test needs them.
 - After changing `SYSTEM` or `TOOLS`, `scripts/replay_corrections.py` shows which saved corrections now come out differently. It sends the saved phrases to Haiku and runs nothing.

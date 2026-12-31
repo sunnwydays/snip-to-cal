@@ -447,6 +447,7 @@ Say "no, I meant my to-dos", press the **flag** on the card, or click the **flag
 - The same words then run without Haiku, unless the action has a date or free text (a search, a note). Those, and similar words, use the latest 30 pairs as examples for Haiku.
 - The wrong action isn't reversed. The card says what was left in Dash or an agent's box.
 - To see or change what's saved, right-click the tray icon and choose **Edit › Corrections** (`corrections.json`).
+- Fix a misheard word with **Edit prompt** by typing over it, and if the request then works, the fix can be saved for everything you dictate later (“open code X” becomes “open Codex”). A card says so, with **Undo**. [When it saves](voice-and-learning.md#misheard-words).
 - Put course codes and names that dictation mishears in `words.txt`, one per line.
 - `.venv\Scripts\python scripts\replay_corrections.py` asks Haiku for each saved phrase again, runs nothing, and lists what now comes out differently.
 
@@ -529,6 +530,7 @@ For the first minute or so after starting, requests can be slow while the app li
 | `memory.py` | What Haiku picked before, so the same words skip it |
 | `corrections.py` | Saved corrections and the word list |
 | `retries.py` | Learns from a quick second try |
+| `mishearings.py` | Misheard words learned from **Edit prompt** |
 | `windows.py` | Finds, switches to and moves windows |
 | `tabs.py` | Reads, switches to and closes browser tabs |
 | `repos.py` | Runs git in your projects, and types commands into a terminal |
@@ -540,7 +542,7 @@ The tools and fixed rules sent to Haiku are cached: [caching.md](caching.md). Ho
 
 Words Haiku has handled successfully before [skip it next time](voice-and-learning.md), even where a table here says they go to Haiku.
 
-`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `reminders.json`, `shortcuts.json`, `bookmarks.json`, `discord_names.json`, `project_names.json` and `words.txt` stay on this PC.
+`bar.jsonl` records what you said, what ran and how long it took. It skips explicit Muse handoffs and Discord requests. `"local": true` marks a command heard on this PC instead of by Wispr Flow. It also logs what you click, except what clipboard items say (a card's button, a file, a row picked instead of your words), with `of` naming the request it was on. Requests it couldn't do show what to build next. It, `nicknames.json`, `corrections.json`, `mishearings.json`, `reminders.json`, `shortcuts.json`, `bookmarks.json`, `discord_names.json`, `project_names.json` and `words.txt` stay on this PC.
 
 `cards.jsonl` records how each answer went away, to show which ones stay too long or too short: its kind, where it was, its time limit, how long it was up and hovered, and how it ended (timeout, ×, esc, click away, voice, pinned, button or replaced). It never has what the card said, and skips Discord, Muse and the 1 second confirmations.
 
